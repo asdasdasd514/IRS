@@ -237,6 +237,7 @@ function App() {
           }
         />
         <Route path="locations/:schoolId" element={<AdminSchoolDetailPage />} />
+        <Route path="schools/:schoolId" element={<AdminSchoolDetailPage />} />
         <Route
           path="members"
           element={

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -76,7 +77,7 @@ export const MAP_LAYERS: MapLayerConfig[] = [
   {
     id: 'streets',
     name: 'Bản đồ chuẩn (OpenStreetMap)',
-    url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     icon: '🗺️',
   },
@@ -115,6 +116,7 @@ function MapController({
 }
 
 export function AdminMapPage() {
+  const navigate = useNavigate();
   const [schools, setSchools] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedSchool, setSelectedSchool] = useState<any | null>(null);
@@ -439,27 +441,37 @@ export function AdminMapPage() {
                           </div>
                         )}
 
-                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                          <a
-                            href={getGoogleMapsPlaceUrl(school)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[11px] font-bold text-blue-600 hover:underline flex items-center gap-1"
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/admin/locations/${school.id || school._id}`)}
+                            className="text-[11px] font-bold text-[#0f3b7d] hover:text-blue-700 hover:underline flex items-center gap-1 cursor-pointer"
                           >
-                            <span>Xem Google Maps</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                          {school.website && (
+                            <Building2 className="w-3 h-3" />
+                            <span>Xem hồ sơ trường</span>
+                          </button>
+                          <div className="flex items-center gap-2.5">
                             <a
-                              href={school.website.startsWith('http') ? school.website : `https://${school.website}`}
+                              href={getGoogleMapsPlaceUrl(school)}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-[11px] text-slate-500 hover:text-slate-800 flex items-center gap-1"
+                              className="text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-0.5"
                             >
-                              <Globe className="w-3 h-3" />
-                              <span>Web</span>
+                              <span>Google Maps</span>
+                              <ExternalLink className="w-3 h-3" />
                             </a>
-                          )}
+                            {school.website && (
+                              <a
+                                href={school.website.startsWith('http') ? school.website : `https://${school.website}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[11px] text-slate-500 hover:text-slate-800 flex items-center gap-0.5"
+                              >
+                                <Globe className="w-3 h-3" />
+                                <span>Web</span>
+                              </a>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </Popup>

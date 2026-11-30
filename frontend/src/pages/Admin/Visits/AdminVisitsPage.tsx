@@ -368,8 +368,11 @@ export const AdminVisitsPage: React.FC = () => {
                       )}
                     </td>
 
-                    <td className="py-3 px-3">
-                      <p className="text-slate-800 leading-relaxed font-normal whitespace-pre-wrap max-w-lg text-xs">
+                    <td className="py-3 px-3 max-w-xs">
+                      <p
+                        className="text-slate-800 leading-relaxed font-normal line-clamp-2 text-xs"
+                        title={visit.visit_content}
+                      >
                         {visit.visit_content}
                       </p>
                     </td>
@@ -486,7 +489,7 @@ export const AdminVisitsPage: React.FC = () => {
 
                 <div className="pt-2.5 border-t border-slate-200">
                   <span className="text-slate-400 font-semibold block text-[11px]">NỘI DUNG GHI NHẬN</span>
-                  <p className="mt-1 text-slate-800 leading-relaxed font-normal bg-white p-2.5 rounded-[5px] border border-slate-200">
+                  <p className="mt-1 text-slate-800 leading-relaxed font-normal whitespace-pre-wrap bg-white p-2.5 rounded-[5px] border border-slate-200">
                     {selectedVisitDetail.visit_content}
                   </p>
                 </div>
