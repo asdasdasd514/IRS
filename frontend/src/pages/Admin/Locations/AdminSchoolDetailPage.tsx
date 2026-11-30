@@ -737,16 +737,24 @@ export function AdminSchoolDetailPage() {
     );
   }
 
+  const handleGoBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate(isAdmin ? '/admin/locations' : '/staff/campaigns');
+    }
+  };
+
   if (!school) {
     return (
       <div className="max-w-4xl mx-auto text-center py-20 bg-white rounded-[5px] border border-slate-200">
         <Building2 className="w-12 h-12 text-slate-300 mx-auto mb-3" />
         <h2 className="text-lg font-bold text-slate-800">Không tìm thấy thông tin trường học</h2>
         <button
-          onClick={() => navigate('/admin/locations')}
+          onClick={handleGoBack}
           className="mt-4 px-4 py-2 bg-[#0f3b7d] text-white text-xs font-semibold rounded-[5px]"
         >
-          Quay lại danh mục trường
+          Quay lại
         </button>
       </div>
     );
@@ -787,9 +795,9 @@ export function AdminSchoolDetailPage() {
       <div className="bg-white border-b border-slate-200/80 px-4 sm:px-6 py-2.5 flex items-center justify-between shrink-0 z-30 shadow-2xs overflow-x-hidden">
         <div className="flex items-center gap-3 min-w-0">
           <button
-            onClick={() => navigate('/admin/locations')}
+            onClick={handleGoBack}
             className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-[5px] transition shrink-0"
-            title="Quay lại danh mục trường"
+            title="Quay lại trang trước"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -2301,6 +2309,47 @@ export function AdminSchoolDetailPage() {
   );
 }
 
+// Ảnh an toàn có fallback lịch sự khi link ảnh bị lỗi
+function SafeSchoolImage({
+  src,
+  alt = '',
+  className = '',
+  darkFallback = false,
+}: {
+  src: string;
+  alt?: string;
+  className?: string;
+  darkFallback?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div
+        className={`w-full h-full flex flex-col items-center justify-center gap-1.5 select-none ${
+          darkFallback ? 'bg-slate-800/60 text-white/50' : 'bg-slate-100 text-slate-400'
+        }`}
+      >
+        <ImageIcon className="w-7 h-7 opacity-60" />
+        <span className="text-[11px] font-medium">Không tải được hình ảnh</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
+}
+
 // Bố cục thông minh tự căn cho Thư viện ảnh (Collage phong cách Facebook/Google Photos)
 function GalleryCollage({
   images,
@@ -2319,9 +2368,9 @@ function GalleryCollage({
         onClick={() => onOpenLightbox(0)}
         className="relative rounded-[5px] overflow-hidden h-72 sm:h-96 w-full cursor-pointer group shadow-2xs border border-slate-200/80"
       >
-        <img
+        <SafeSchoolImage
           src={images[0].url}
-          alt=""
+          alt={images[0].caption || ''}
           className="w-full h-full object-cover group-hover:scale-102 transition duration-300"
         />
       </div>
@@ -2338,9 +2387,9 @@ function GalleryCollage({
             onClick={() => onOpenLightbox(idx)}
             className="relative overflow-hidden cursor-pointer group rounded-[5px] border border-slate-200/80 h-full bg-slate-100"
           >
-            <img
+            <SafeSchoolImage
               src={img.url}
-              alt=""
+              alt={img.caption || ''}
               className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
             />
           </div>
@@ -2357,9 +2406,9 @@ function GalleryCollage({
           onClick={() => onOpenLightbox(0)}
           className="relative overflow-hidden cursor-pointer group rounded-[5px] border border-slate-200/80 h-full bg-slate-100"
         >
-          <img
+          <SafeSchoolImage
             src={images[0].url}
-            alt=""
+            alt={images[0].caption || ''}
             className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
           />
         </div>
@@ -2370,9 +2419,9 @@ function GalleryCollage({
               onClick={() => onOpenLightbox(idx + 1)}
               className="relative overflow-hidden cursor-pointer group rounded-[5px] border border-slate-200/80 h-full bg-slate-100"
             >
-              <img
+              <SafeSchoolImage
                 src={img.url}
-                alt=""
+                alt={img.caption || ''}
                 className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
               />
             </div>
@@ -2392,9 +2441,9 @@ function GalleryCollage({
             onClick={() => onOpenLightbox(idx)}
             className="relative overflow-hidden cursor-pointer group rounded-[5px] border border-slate-200/80 h-full bg-slate-100"
           >
-            <img
+            <SafeSchoolImage
               src={img.url}
-              alt=""
+              alt={img.caption || ''}
               className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
             />
           </div>
@@ -2417,9 +2466,9 @@ function GalleryCollage({
             onClick={() => onOpenLightbox(idx)}
             className="relative overflow-hidden cursor-pointer group rounded-[5px] border border-slate-200/80 h-full bg-slate-100"
           >
-            <img
+            <SafeSchoolImage
               src={img.url}
-              alt=""
+              alt={img.caption || ''}
               className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
             />
           </div>
@@ -2434,9 +2483,9 @@ function GalleryCollage({
             onClick={() => onOpenLightbox(idx + 2)}
             className="relative overflow-hidden cursor-pointer group rounded-[5px] border border-slate-200/80 h-full bg-slate-100"
           >
-            <img
+            <SafeSchoolImage
               src={img.url}
-              alt=""
+              alt={img.caption || ''}
               className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
             />
           </div>
@@ -2447,9 +2496,9 @@ function GalleryCollage({
           onClick={() => onOpenLightbox(4)}
           className="relative overflow-hidden cursor-pointer group rounded-[5px] border border-slate-200/80 h-full bg-slate-100"
         >
-          <img
+          <SafeSchoolImage
             src={visibleImages[4].url}
-            alt=""
+            alt={visibleImages[4].caption || ''}
             className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
           />
           {remainingCount > 0 && (
@@ -2492,9 +2541,10 @@ function BlockRenderer({ block, school, isEditing, onOpenLightbox }: BlockRender
           <div className="h-64 sm:h-80 w-full relative overflow-hidden bg-gradient-to-r from-slate-900 via-[#0f3b7d] to-slate-900 flex items-center justify-center">
             {bannerUrl ? (
               <>
-                <img
+                <SafeSchoolImage
                   src={bannerUrl}
                   alt={title || ''}
+                  darkFallback
                   className="w-full h-full object-cover opacity-85"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-900/40 to-transparent" />

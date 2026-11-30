@@ -470,8 +470,11 @@ export const AdminNotesPage: React.FC = () => {
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-3">
-                      <p className="text-slate-800 leading-relaxed font-normal whitespace-pre-wrap max-w-xl">
+                    <td className="py-3 px-3 max-w-xs">
+                      <p
+                        className="text-slate-800 leading-relaxed font-normal line-clamp-2 text-xs"
+                        title={note.content}
+                      >
                         {note.content}
                       </p>
                     </td>

@@ -333,7 +333,7 @@ function CampaignRouteMap({
                     <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-end">
                       <button
                         type="button"
-                        onClick={() => navigate(`/admin/schools/${point.school_id || point.id}`)}
+                        onClick={() => navigate(`/admin/locations/${point.school_id || point.id}`)}
                         className="text-xs font-semibold text-blue-700 hover:text-blue-900 hover:underline flex items-center gap-1"
                       >
                         <span>Xem hồ sơ trường</span>
@@ -2634,7 +2634,7 @@ export function AdminCampaignsPage() {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    navigate(`/admin/schools/${dest.school_id || dest.id}`);
+                                    navigate(`/admin/locations/${dest.school_id || dest.id}`);
                                   }}
                                   title="Xem trang thông tin trường"
                                   className="p-1.5 text-blue-700 hover:text-blue-900 hover:bg-blue-100/60 rounded-[5px] transition"
@@ -4046,7 +4046,7 @@ export function AdminCampaignsPage() {
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          navigate(`/admin/schools/${dest.school_id || dest.id}`);
+                                          navigate(`/admin/locations/${dest.school_id || dest.id}`);
                                         }}
                                         className="p-1 text-blue-700 hover:text-blue-900 hover:bg-blue-100/60 rounded-[5px] transition"
                                         title="Xem hồ sơ trường"
