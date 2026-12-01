@@ -504,10 +504,34 @@ export interface SurveyQuestion {
 export interface SurveyConfig {
   title: string;
   description: string;
+  mode?: 'internal' | 'google_form';
+  external_google_form_url?: string | null;
+  prefill_entry_id?: string | null;
+  webhook_secret?: string | null;
+  google_form_id?: string | null;
+  google_form_name?: string | null;
+  google_owner_user_id?: string | null;
+  google_sync_since?: string | null;
+  include_historical_responses?: boolean;
+  last_google_sync_at?: string | null;
+  redirect_url?: string | null;
   questions: SurveyQuestion[];
   majors?: string[];
   fields_enabled?: Record<string, boolean>;
   is_custom?: boolean;
   school_id?: string | null;
   school_name?: string | null;
+}
+
+export interface RouteAlternativeOption {
+  index: number;
+  label: string;
+  summary?: string;
+  distance_meters: number;
+  distance_text: string;
+  duration_seconds: number;
+  duration_text: string;
+  route_geometry: number[][];
+  polyline?: string;
+  is_recommended?: boolean;
 }

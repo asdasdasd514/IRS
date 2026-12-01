@@ -12,6 +12,7 @@ import { Portal } from '../common/Portal';
 interface WaypointInfoModalProps {
   waypoint: Waypoint | null;
   isOpen: boolean;
+  readOnly?: boolean;
   onClose: () => void;
   onEditSchool?: (schoolId: string) => void;
 }
@@ -21,6 +22,7 @@ type TabType = 'detail' | 'visits' | 'tickets';
 export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
   waypoint,
   isOpen,
+  readOnly = false,
   onClose,
   onEditSchool,
 }) => {
@@ -180,6 +182,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
               waypointId={waypoint.id}
               logs={visitLogs}
               isLoading={logsLoading}
+              readOnly={readOnly}
               onUpdate={invalidateAll}
             />
           )}
@@ -188,6 +191,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
               waypointId={waypoint.id}
               tickets={tickets}
               isLoading={ticketsLoading}
+              readOnly={readOnly}
               onUpdate={invalidateAll}
             />
           )}

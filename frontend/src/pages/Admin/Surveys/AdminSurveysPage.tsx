@@ -19,6 +19,7 @@ import { surveyApi } from '../../../services/api';
 import { AnimatedCounter } from '../../../components/common/AnimatedCounter';
 import { exportSurveysToExcel } from '../../../utils/surveyExcelExporter';
 import { Portal } from '../../../components/common/Portal';
+import { SearchableSelect } from '../../../components/common/SearchableSelect';
 
 export function AdminSurveysPage() {
   const [loading, setLoading] = useState(true);
@@ -255,50 +256,50 @@ export function AdminSurveysPage() {
 
           {/* Select Campaign */}
           <div className="md:col-span-3">
-            <select
+            <SearchableSelect
               value={selectedCampaign}
-              onChange={(e) => setSelectedCampaign(e.target.value)}
-              className="w-full py-2 px-3 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 focus:outline-none focus:border-[#0f3b7d] bg-white cursor-pointer"
-            >
-              <option value="all">Tất cả chiến dịch</option>
-              {data.filters_meta.campaigns.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedCampaign}
+              clearValue="all"
+              placeholder="Tất cả chiến dịch"
+              searchPlaceholder="Tìm chiến dịch..."
+              options={[
+                { value: 'all', label: 'Tất cả chiến dịch' },
+                ...data.filters_meta.campaigns.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+              buttonClassName="py-2 text-xs sm:text-sm"
+            />
           </div>
 
           {/* Select School */}
           <div className="md:col-span-3">
-            <select
+            <SearchableSelect
               value={selectedSchool}
-              onChange={(e) => setSelectedSchool(e.target.value)}
-              className="w-full py-2 px-3 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 focus:outline-none focus:border-[#0f3b7d] bg-white cursor-pointer"
-            >
-              <option value="all">Tất cả điểm trường</option>
-              {data.filters_meta.schools.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSchool}
+              clearValue="all"
+              placeholder="Tất cả điểm trường"
+              searchPlaceholder="Tìm điểm trường..."
+              options={[
+                { value: 'all', label: 'Tất cả điểm trường' },
+                ...data.filters_meta.schools.map((s) => ({ value: s.id, label: s.name })),
+              ]}
+              buttonClassName="py-2 text-xs sm:text-sm"
+            />
           </div>
 
           {/* Select Major */}
           <div className="md:col-span-2">
-            <select
+            <SearchableSelect
               value={selectedMajor}
-              onChange={(e) => setSelectedMajor(e.target.value)}
-              className="w-full py-2 px-3 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 focus:outline-none focus:border-[#0f3b7d] bg-white cursor-pointer"
-            >
-              <option value="all">Tất cả ngành</option>
-              {data.filters_meta.majors.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedMajor}
+              clearValue="all"
+              placeholder="Tất cả ngành"
+              searchPlaceholder="Tìm ngành học..."
+              options={[
+                { value: 'all', label: 'Tất cả ngành' },
+                ...data.filters_meta.majors.map((m) => ({ value: m, label: m })),
+              ]}
+              buttonClassName="py-2 text-xs sm:text-sm"
+            />
           </div>
         </div>
 

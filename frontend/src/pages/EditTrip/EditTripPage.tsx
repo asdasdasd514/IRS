@@ -6,6 +6,7 @@ import { tripApi, mapsApi, schoolApi } from '../../services/api';
 import { useGeolocation } from '../../hooks';
 import type { Waypoint, CreateWaypointInput } from '../../types';
 import { Portal } from '../../components/common/Portal';
+import { TimePicker } from '../../components/common/TimePicker';
 
 export const EditTripPage: React.FC = () => {
   const { tripId } = useParams<{ tripId: string }>();
@@ -732,13 +733,14 @@ export const EditTripPage: React.FC = () => {
                           <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                             Giờ ghé thăm dự kiến (Tùy chọn)
                           </label>
-                          <input
-                            type="time"
+                          <TimePicker
                             value={(newWaypoint as any).preferred_visit_time || ''}
-                            onChange={(e) =>
-                              setNewWaypoint({ ...newWaypoint, preferred_visit_time: e.target.value } as any)
+                            onChange={(val) =>
+                              setNewWaypoint({ ...newWaypoint, preferred_visit_time: val } as any)
                             }
-                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-blue-200 rounded-[5px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                            placeholder="Chọn giờ hẹn"
+                            className="w-full"
+                            inputClassName="bg-white border-blue-200"
                           />
                         </div>
                         <div>

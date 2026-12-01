@@ -161,6 +161,22 @@ async def delete_trip(
         )
 
 
+# === Guard Helper: Khóa sổ Read-Only cho chuyến đi đã hoàn thành ===
+
+async def _ensure_trip_not_completed(trip_id: str) -> None:
+    from app.core.database import get_database
+    db = get_database()
+    trip_doc = await db.admission_trips.find_one(
+        {"id": trip_id, "is_deleted": {"$ne": True}},
+        {"status": 1}
+    )
+    if trip_doc and str(trip_doc.get("status") or "").lower() == "completed":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Chuyến đi đã hoàn thành và chốt sổ (chế độ chỉ xem), không thể chỉnh sửa hoặc thao tác thêm."
+        )
+
+
 # === Waypoint Endpoints ===
 
 @router.post("/{trip_id}/waypoints", response_model=WaypointResponse, status_code=status.HTTP_201_CREATED)
@@ -169,6 +185,7 @@ async def add_waypoint(
     waypoint_data: WaypointCreate,
     current_user: Optional[dict] = Depends(get_current_user_optional)
 ):
+    await _ensure_trip_not_completed(trip_id)
     waypoint = await trip_service.add_waypoint(trip_id, waypoint_data, actor_user=current_user)
     if not waypoint:
         raise HTTPException(
@@ -186,6 +203,7 @@ async def update_waypoint(
     waypoint_data: WaypointUpdate,
     current_user: Optional[dict] = Depends(get_current_user_optional)
 ):
+    await _ensure_trip_not_completed(trip_id)
     waypoint = await trip_service.update_waypoint(waypoint_id, waypoint_data, actor_user=current_user)
     if not waypoint:
         raise HTTPException(
@@ -202,6 +220,7 @@ async def delete_waypoint(
     waypoint_id: str,
     current_user: Optional[dict] = Depends(get_current_user_optional)
 ):
+    await _ensure_trip_not_completed(trip_id)
     success = await trip_service.delete_waypoint(waypoint_id, actor_user=current_user)
     if not success:
         raise HTTPException(
@@ -272,6 +291,7 @@ async def check_in(
     request: CheckInRequest,
     current_user: Optional[dict] = Depends(get_current_user_optional)
 ):
+    await _ensure_trip_not_completed(trip_id)
     result = await trip_service.check_in(trip_id, request, actor_user=current_user)
     if not result:
         raise HTTPException(
@@ -289,6 +309,7 @@ async def undo_check_in(
     waypoint_id: str = Query(..., description="ID của waypoint cần undo"),
     current_user: dict = Depends(get_current_user)
 ):
+    await _ensure_trip_not_completed(trip_id)
     result = await trip_service.undo_check_in(trip_id, waypoint_id, actor_user=current_user)
     if not result:
         raise HTTPException(
@@ -307,6 +328,7 @@ async def reset_day(
     current_lng: Optional[float] = None
 ):
     """Đặt lại vị trí của đoàn khi bắt đầu ngày công tác mới"""
+    await _ensure_trip_not_completed(trip_id)
     trip = await trip_service.reset_day(trip_id, current_lat, current_lng)
     if not trip:
         raise HTTPException(
@@ -482,11 +504,46 @@ async def create_next_trip(
 ):
     """
     Tạo chuyến đi mới tiếp theo cho đợt tuyển sinh tiếp theo:
+    - Chặn nếu chiến dịch gốc đã quá ngày kết thúc (end_date < hôm nay theo giờ VN)
     - Lưu thêm 1 bản ghi mới vào admission_trips
     - Sinh mã chuyến đi mới TRIP-XXXXXX-0X
     - Giữ lại các điểm trường, loại bỏ các điểm dừng ăn uống cũ
     - Bảo lưu nguyên vẹn đợt 1 và báo cáo cũ
     """
+    from app.core.database import get_database
+    from datetime import timedelta
+    db = get_database()
+
+    old_trip = await db.admission_trips.find_one({"id": trip_id, "is_deleted": {"$ne": True}})
+    if not old_trip:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy chuyến đi gốc để tạo chuyến tiếp theo"
+        )
+
+    # Mức 2: Kiểm tra hạn ngày kết thúc của chiến dịch theo giờ Việt Nam (UTC+7)
+    end_date_raw = old_trip.get("end_date")
+    camp_id = old_trip.get("campaign_id")
+    if camp_id:
+        camp = await db.campaigns.find_one(
+            {"$or": [{"id": camp_id}, {"_id": camp_id}], "is_deleted": {"$ne": True}},
+            {"end_date": 1}
+        )
+        if camp and camp.get("end_date"):
+            end_date_raw = camp.get("end_date")
+
+    if end_date_raw:
+        end_date_str = str(end_date_raw).strip()[:10]
+        if len(end_date_str) == 10 and end_date_str[4] == "-" and end_date_str[7] == "-":
+            today_vn = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+            if today_vn > end_date_str:
+                parts = end_date_str.split("-")
+                vn_display = f"{parts[2]}/{parts[1]}/{parts[0]}"
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Chiến dịch đã quá ngày kết thúc ({vn_display}), không thể tạo thêm chuyến đi mới."
+                )
+
     new_trip = await trip_service.create_next_trip(trip_id, actor_user=current_user)
     if not new_trip:
         raise HTTPException(

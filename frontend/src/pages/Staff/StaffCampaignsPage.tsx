@@ -22,11 +22,13 @@ import {
   Award,
   X,
   FileSpreadsheet,
+  Eye,
 } from 'lucide-react';
 
 import { useAppStore } from '../../store/useAppStore';
 import { campaignApi, authApi, tripApi } from '../../services/api';
 import { buildGoogleMapsDirectionsUrl } from '../../utils';
+import { SearchableSelect } from '../../components/common/SearchableSelect';
 
 const formatDateDisplay = (dateStr?: string) => {
   if (!dateStr) return null;
@@ -640,11 +642,9 @@ export function StaffCampaignsPage() {
             <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
               {/* Dropdown chọn chiến dịch (Bên trái) */}
               <div className="sm:w-72 shrink-0">
-                <select
-                  aria-label="Chọn chiến dịch"
+                <SearchableSelect
                   value={selectedCampaignId || ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
+                  onChange={(val) => {
                     if (!val) {
                       setSelectedCampaignId(null);
                       setExpandedCampaignId(null);
@@ -653,22 +653,27 @@ export function StaffCampaignsPage() {
                       handleSelectCampaign(val);
                     }
                   }}
-                  className="w-full px-3 py-2 text-xs font-semibold rounded-[5px] bg-blue-50/80 border border-blue-200 text-[#0f3b7d] focus:bg-white focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] outline-hidden transition cursor-pointer"
-                >
-                  <option value="">
-                    ▼ Chọn xem bản đồ ({activeTab === 'deploying' ? 'Đang triển khai' : 'Đã hoàn thành'})...
-                  </option>
-                  {filteredCampaigns.map((camp) => {
-                    const cId = camp.id || camp._id;
-                    const codeText = camp.trip_code ? ` [${camp.trip_code}]` : (camp.deployed_trip_id ? ` [${camp.deployed_trip_id}]` : '');
-                    const leaderText = camp.team?.leader_name ? ` (Trưởng đoàn: ${camp.team.leader_name})` : '';
-                    return (
-                      <option key={cId} value={cId}>
-                        {camp.name}{codeText}{leaderText}
-                      </option>
-                    );
-                  })}
-                </select>
+                  clearValue=""
+                  placeholder={`Chọn xem bản đồ (${activeTab === 'deploying' ? 'Đang triển khai' : 'Đã hoàn thành'})...`}
+                  searchPlaceholder="Tìm chuyến đi..."
+                  options={[
+                    {
+                      value: '',
+                      label: `Chọn xem bản đồ (${activeTab === 'deploying' ? 'Đang triển khai' : 'Đã hoàn thành'})...`,
+                    },
+                    ...filteredCampaigns.map((camp) => {
+                      const cId = camp.id || camp._id;
+                      const codeText = camp.trip_code || camp.deployed_trip_id || '';
+                      const leaderText = camp.team?.leader_name ? `Trưởng đoàn: ${camp.team.leader_name}` : '';
+                      return {
+                        value: cId,
+                        label: camp.name,
+                        sublabel: [codeText, leaderText].filter(Boolean).join(' · ') || undefined,
+                      };
+                    }),
+                  ]}
+                  buttonClassName="py-2 bg-blue-50/80 border-blue-200 text-[#0f3b7d] font-semibold"
+                />
               </div>
 
               {/* Thanh tìm kiếm (Bên phải) */}
@@ -1076,15 +1081,27 @@ export function StaffCampaignsPage() {
                           <span>Báo cáo</span>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/trips/${camp.id || camp.deployed_trip_id}`)}
-                          className="px-2.5 py-1 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                          title="Mở ứng dụng điều hướng thực địa"
-                        >
-                          <Play className="w-3 h-3 fill-current" />
-                          <span>Vào công tác</span>
-                        </button>
+                        {camp.status === 'completed' ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/trips/${camp.id || camp.deployed_trip_id}`)}
+                            className="px-2.5 py-1 rounded-[5px] bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                            title="Xem lại lộ trình chuyến đi đã hoàn thành (chế độ chỉ xem)"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>Xem lại</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/trips/${camp.id || camp.deployed_trip_id}`)}
+                            className="px-2.5 py-1 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                            title="Mở ứng dụng điều hướng thực địa"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Vào công tác</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

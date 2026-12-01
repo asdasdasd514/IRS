@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { DatePicker } from '../../../components/common/DatePicker';
+import { TimePicker } from '../../../components/common/TimePicker';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -2935,14 +2937,14 @@ export function AdminCampaignsPage() {
                                     </span>
 
                                     {/* Giờ đến */}
-                                    <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-[5px] px-2 py-1 shadow-2xs">
+                                    <div className="flex items-center gap-1.5">
                                       <span className="text-[11px] text-slate-500 font-medium">Giờ đến:</span>
-                                      <input
-                                        type="time"
+                                      <TimePicker
                                         value={vTime}
-                                        onChange={(e) => updateDestinationVisitTime(school.id, e.target.value, vDur)}
-                                        className="text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
-                                        title="Nhập hoặc chọn giờ muốn ghé thăm trường"
+                                        onChange={(val) => updateDestinationVisitTime(school.id, val, vDur)}
+                                        placeholder="07:30"
+                                        className="w-[104px]"
+                                        inputClassName="py-1 bg-white border-slate-300 shadow-2xs"
                                       />
                                     </div>
 
@@ -3755,11 +3757,14 @@ export function AdminCampaignsPage() {
                       <Calendar className="w-3.5 h-3.5 text-blue-600" />
                       <span>Ngày bắt đầu (*)</span>
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={allocationStartDate}
-                      onChange={(e) => setAllocationStartDate(e.target.value)}
-                      className="w-full h-10 px-3 bg-white border border-slate-200 rounded-[5px] text-xs font-medium text-slate-800 focus:outline-none focus:border-[#0f3b7d] shadow-2xs"
+                      max={allocationEndDate || undefined}
+                      onChange={setAllocationStartDate}
+                      placeholder="Chọn ngày bắt đầu"
+                      clearable={false}
+                      className="w-full"
+                      inputClassName="h-10 px-3 bg-white border-slate-200 shadow-2xs"
                     />
                   </div>
 
@@ -3769,11 +3774,13 @@ export function AdminCampaignsPage() {
                       <Calendar className="w-3.5 h-3.5 text-blue-600" />
                       <span>Ngày kết thúc</span>
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={allocationEndDate}
-                      onChange={(e) => setAllocationEndDate(e.target.value)}
-                      className="w-full h-10 px-3 bg-white border border-slate-200 rounded-[5px] text-xs font-medium text-slate-800 focus:outline-none focus:border-[#0f3b7d] shadow-2xs"
+                      min={allocationStartDate || undefined}
+                      onChange={setAllocationEndDate}
+                      placeholder="Chọn ngày kết thúc"
+                      className="w-full"
+                      inputClassName="h-10 px-3 bg-white border-slate-200 shadow-2xs"
                     />
                   </div>
                 </div>

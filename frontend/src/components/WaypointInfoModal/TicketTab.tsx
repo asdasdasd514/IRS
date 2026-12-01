@@ -8,10 +8,11 @@ interface TicketTabProps {
   waypointId: string;
   tickets: Ticket[];
   isLoading: boolean;
+  readOnly?: boolean;
   onUpdate: () => void;
 }
 
-export const TicketTab: React.FC<TicketTabProps> = ({ tickets, isLoading, onUpdate }) => {
+export const TicketTab: React.FC<TicketTabProps> = ({ tickets, isLoading, readOnly = false, onUpdate }) => {
   const deleteMutation = useMutation({
     mutationFn: (ticketId: string) => ticketApi.delete(ticketId),
     onSuccess: () => {
@@ -120,17 +121,19 @@ export const TicketTab: React.FC<TicketTabProps> = ({ tickets, isLoading, onUpda
                     </div>
                   </div>
 
-                  <button
-                    onClick={() => {
-                      if (window.confirm(`Xác nhận xóa phiếu của "${studentDisplayName}"?`)) {
-                        deleteMutation.mutate(ticket.id);
-                      }
-                    }}
-                    title="Xóa phiếu này"
-                    className="text-slate-400 hover:text-red-600 p-1.5 hover:bg-red-50 rounded transition shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {!readOnly && (
+                    <button
+                      onClick={() => {
+                        if (window.confirm(`Xác nhận xóa phiếu của "${studentDisplayName}"?`)) {
+                          deleteMutation.mutate(ticket.id);
+                        }
+                      }}
+                      title="Xóa phiếu này"
+                      className="text-slate-400 hover:text-red-600 p-1.5 hover:bg-red-50 rounded transition shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
 
                 {/* SĐT Học sinh */}

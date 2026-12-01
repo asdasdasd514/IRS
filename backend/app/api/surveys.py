@@ -1,14 +1,19 @@
 import uuid
 import re
+import csv
+import io
+import secrets
 import logging
+from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
 from datetime import datetime, timezone, timedelta
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 
-from fastapi import APIRouter, HTTPException, status, Depends, Query
+from fastapi import APIRouter, HTTPException, status, Depends, Query, Header, UploadFile, File, Form
 from app.core.database import get_database
 from app.schemas.schemas import (
     SurveyConfigSchema,
     PublicSurveySubmitRequest,
+    GoogleFormWebhookRequest,
     SurveyResponseItem,
     DEFAULT_MAJORS_LIST
 )
@@ -37,10 +42,210 @@ def to_vietnam_time_str(dt) -> str:
 def clean_phone_number(raw_phone: str) -> str:
     if not raw_phone:
         return ""
-    cleaned = re.sub(r"[\s\.\-\(\)]", "", raw_phone)
+    cleaned = re.sub(r"[\s\.\-\(\)]", "", str(raw_phone))
     if cleaned.startswith("+84"):
         cleaned = "0" + cleaned[3:]
+    elif cleaned.startswith("84") and len(cleaned) == 11:
+        cleaned = "0" + cleaned[2:]
     return cleaned
+
+
+def normalize_prefill_entry_id(raw_entry: Optional[str]) -> str:
+    """Chuẩn hóa mã entry của Google Form (VD: '123456' hoặc 'entry.123456' -> 'entry.123456')."""
+    if not raw_entry:
+        return ""
+    cleaned = raw_entry.strip()
+    if not cleaned:
+        return ""
+    # Nếu người dùng dán cả URL pre-fill thì trích xuất entry.xxx đầu tiên
+    match = re.search(r"(entry\.\d+)", cleaned)
+    if match:
+        return match.group(1)
+    if cleaned.isdigit():
+        return f"entry.{cleaned}"
+    return cleaned
+
+
+def build_google_form_redirect_url(
+    base_url: Optional[str],
+    prefill_entry_id: Optional[str],
+    trip_id: str,
+    waypoint_id: str
+) -> Optional[str]:
+    """Tạo URL Google Form (có gắn sẵn Pre-filled parameter nếu được cấu hình)."""
+    if not base_url or not isinstance(base_url, str):
+        return None
+    url_str = base_url.strip()
+    if not (url_str.startswith("http://") or url_str.startswith("https://")):
+        return None
+
+    entry_id = normalize_prefill_entry_id(prefill_entry_id)
+    if not entry_id:
+        return url_str
+
+    parsed = urlparse(url_str)
+    query_pairs = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    query_pairs["usp"] = query_pairs.get("usp", "pp_url")
+    query_pairs[entry_id] = f"{trip_id}|{waypoint_id}"
+    new_query = urlencode(query_pairs)
+    return urlunparse((
+        parsed.scheme,
+        parsed.netloc,
+        parsed.path,
+        parsed.params,
+        new_query,
+        parsed.fragment
+    ))
+
+
+async def _resolve_survey_target(
+    db,
+    trip_id: Optional[str],
+    waypoint_id: Optional[str],
+    campaign_id_hint: Optional[str] = None,
+    school_name_hint: Optional[str] = None
+) -> Tuple[Optional[dict], str]:
+    """Tìm đúng điểm trường mục tiêu (campaign_waypoints / waypoints / campaigns) để lưu phiếu."""
+    wp = None
+    col_name = "campaign_waypoints"
+
+    if waypoint_id:
+        wp = await db.campaign_waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}})
+        if not wp:
+            wp = await db.waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}})
+            if wp:
+                col_name = "waypoints"
+        if not wp:
+            wp = await db.campaign_waypoints.find_one({
+                "$or": [{"school_id": waypoint_id}, {"id": waypoint_id}],
+                "is_deleted": {"$ne": True}
+            })
+            if wp:
+                col_name = "campaign_waypoints"
+
+    if not wp:
+        or_clauses = []
+        if trip_id:
+            or_clauses.extend([{"id": trip_id}, {"_id": trip_id}, {"deployed_trip_id": trip_id}, {"trip_id": trip_id}])
+        if campaign_id_hint:
+            or_clauses.extend([{"id": campaign_id_hint}, {"_id": campaign_id_hint}])
+        if waypoint_id:
+            or_clauses.extend([{"destinations.id": waypoint_id}, {"destinations.school_id": waypoint_id}])
+
+        camp = None
+        if or_clauses:
+            camp = await db.campaigns.find_one({"$or": or_clauses, "is_deleted": {"$ne": True}})
+
+        if camp:
+            camp_id = camp.get("id") or str(camp.get("_id"))
+            # Ưu tiên tìm campaign_waypoints thuộc chiến dịch này nếu có school_name_hint
+            if school_name_hint and not waypoint_id:
+                wp = await db.campaign_waypoints.find_one({
+                    "campaign_id": camp_id,
+                    "name": {"$regex": re.escape(school_name_hint.strip()), "$options": "i"},
+                    "is_deleted": {"$ne": True}
+                })
+                if wp:
+                    return wp, "campaign_waypoints"
+
+            dest = None
+            for d in camp.get("destinations") or []:
+                if waypoint_id and (d.get("id") == waypoint_id or d.get("school_id") == waypoint_id):
+                    dest = d
+                    break
+                if school_name_hint and school_name_hint.strip().lower() in (d.get("name") or "").lower():
+                    dest = d
+                    break
+            if not dest and camp.get("destinations"):
+                dest = camp["destinations"][0]
+            if dest:
+                wp = {
+                    "id": dest.get("id") or dest.get("school_id") or waypoint_id or str(uuid.uuid4()),
+                    "school_id": dest.get("school_id") or dest.get("id"),
+                    "name": dest.get("name") or school_name_hint or "Điểm trường",
+                    "campaign_id": camp_id
+                }
+                col_name = "campaigns"
+
+    if not wp and waypoint_id:
+        school = await db.schools.find_one({
+            "$or": [{"id": waypoint_id}, {"code": waypoint_id}],
+            "is_deleted": {"$ne": True}
+        })
+        if school:
+            wp = {
+                "id": school.get("id") or waypoint_id,
+                "school_id": school.get("id") or waypoint_id,
+                "name": school.get("name") or "Điểm trường",
+                "campaign_id": campaign_id_hint or trip_id
+            }
+            col_name = "campaigns"
+
+    return wp, col_name
+
+
+async def _persist_survey_ticket(
+    db,
+    wp: dict,
+    col_name: str,
+    trip_id: str,
+    waypoint_id: str,
+    student_name: str,
+    phone: str,
+    grade: Optional[str] = "",
+    interested_majors: Optional[List[str]] = None,
+    answers: Optional[Dict[str, Any]] = None,
+    notes: Optional[str] = "",
+    source: str = "QR_ONLINE"
+) -> str:
+    """Lưu phiếu khảo sát vào collection tương ứng và đồng bộ bộ đếm trường học."""
+    now = datetime.now(timezone.utc)
+    ticket_id = str(uuid.uuid4())
+    effective_wp_id = wp.get("id") or waypoint_id
+
+    ticket_doc = {
+        "id": ticket_id,
+        "waypoint_id": effective_wp_id,
+        "school_id": wp.get("school_id"),
+        "school_name": wp.get("name"),
+        "student_name": student_name.strip(),
+        "phone": phone,
+        "grade": (grade or "").strip(),
+        "interested_majors": interested_majors or [],
+        "answers": answers or {},
+        "notes": (notes or "").strip(),
+        "source": source,
+        "tickets_collected": 1,
+        "collection_date": now,
+        "created_at": now,
+        "is_deleted": False
+    }
+
+    if col_name == "campaign_waypoints":
+        await db.campaign_waypoints.update_one(
+            {"id": effective_wp_id},
+            {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
+        )
+    elif col_name == "waypoints":
+        await db.waypoints.update_one(
+            {"id": effective_wp_id},
+            {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
+        )
+    else:
+        target_camp_id = wp.get("campaign_id") or trip_id
+        await db.campaigns.update_one(
+            {"$or": [{"id": target_camp_id}, {"_id": target_camp_id}]},
+            {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
+        )
+
+    school_id = wp.get("school_id")
+    if school_id:
+        try:
+            await increment_school_tickets(db, school_id, 1)
+        except Exception as e:
+            logger.warning(f"Could not increment school tickets for {school_id}: {e}")
+
+    return ticket_id
 
 
 def build_default_questions(majors=None, fields_enabled=None):
@@ -203,6 +408,9 @@ async def get_public_survey_info(trip_id: str, waypoint_id: str):
         survey_config = {
             "title": "Khảo Sát Nguyện Vọng Tuyển Sinh 2026",
             "description": "Vui lòng để lại thông tin để nhận tư vấn học bổng và xét tuyển sớm.",
+            "mode": "internal",
+            "external_google_form_url": None,
+            "prefill_entry_id": None,
             "questions": build_default_questions(list(DEFAULT_MAJORS_LIST)),
             "majors": list(DEFAULT_MAJORS_LIST),
             "fields_enabled": {
@@ -220,6 +428,21 @@ async def get_public_survey_info(trip_id: str, waypoint_id: str):
                 survey_config.get("majors"),
                 survey_config.get("fields_enabled")
             )
+        survey_config["mode"] = survey_config.get("mode") or "internal"
+
+    # Tuyệt đối không lộ webhook_secret ra API công khai
+    survey_config.pop("webhook_secret", None)
+
+    # Nếu đang dùng Google Form ngoài, tự động tạo link điền sẵn (Pre-filled link) theo điểm trường
+    redirect_url = None
+    if survey_config.get("mode") == "google_form" and survey_config.get("external_google_form_url"):
+        redirect_url = build_google_form_redirect_url(
+            survey_config.get("external_google_form_url"),
+            survey_config.get("prefill_entry_id"),
+            trip_id,
+            wp.get("id") or waypoint_id
+        )
+    survey_config["redirect_url"] = redirect_url
 
     return {
         "success": True,
@@ -262,120 +485,139 @@ async def submit_public_survey(data: PublicSurveySubmitRequest):
             detail="Số điện thoại không hợp lệ. Vui lòng nhập số điện thoại gồm 10 chữ số."
         )
 
-    # 1. Tìm waypoint
-    wp = await db.campaign_waypoints.find_one({"id": data.waypoint_id, "is_deleted": {"$ne": True}})
-    col_name = "campaign_waypoints"
-    if not wp:
-        wp = await db.waypoints.find_one({"id": data.waypoint_id, "is_deleted": {"$ne": True}})
-        col_name = "waypoints"
-    if not wp:
-        wp = await db.campaign_waypoints.find_one({
-            "$or": [{"school_id": data.waypoint_id}, {"id": data.waypoint_id}],
-            "is_deleted": {"$ne": True}
-        })
-        if wp:
-            col_name = "campaign_waypoints"
-
-    camp = None
-    if not wp:
-        camp = await db.campaigns.find_one({
-            "$or": [
-                {"id": data.trip_id},
-                {"_id": data.trip_id},
-                {"destinations.id": data.waypoint_id},
-                {"destinations.school_id": data.waypoint_id}
-            ],
-            "is_deleted": {"$ne": True}
-        })
-        if camp:
-            dest = None
-            for d in camp.get("destinations") or []:
-                if d.get("id") == data.waypoint_id or d.get("school_id") == data.waypoint_id:
-                    dest = d
-                    break
-            if not dest and camp.get("destinations"):
-                dest = camp["destinations"][0]
-            if dest:
-                wp = {
-                    "id": dest.get("id") or dest.get("school_id") or data.waypoint_id,
-                    "school_id": dest.get("school_id") or dest.get("id"),
-                    "name": dest.get("name") or "Điểm trường",
-                    "campaign_id": camp.get("id") or str(camp.get("_id"))
-                }
-                col_name = "campaigns"
-
-    if not wp:
-        school = await db.schools.find_one({
-            "$or": [{"id": data.waypoint_id}, {"code": data.waypoint_id}],
-            "is_deleted": {"$ne": True}
-        })
-        if school:
-            wp = {
-                "id": school.get("id") or data.waypoint_id,
-                "school_id": school.get("id") or data.waypoint_id,
-                "name": school.get("name") or "Điểm trường",
-                "campaign_id": data.trip_id
-            }
-            col_name = "campaigns"
-
+    wp, col_name = await _resolve_survey_target(db, data.trip_id, data.waypoint_id)
     if not wp:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy điểm trường của chuyến đi."
         )
 
-    now = datetime.now(timezone.utc)
-    ticket_id = str(uuid.uuid4())
-
-    ticket_doc = {
-        "id": ticket_id,
-        "waypoint_id": data.waypoint_id,
-        "school_id": wp.get("school_id"),
-        "school_name": wp.get("name"),
-        "student_name": name,
-        "phone": phone,
-        "grade": data.grade.strip() if data.grade else "",
-        "interested_majors": data.interested_majors or [],
-        "answers": data.answers or {},
-        "notes": data.notes.strip() if data.notes else "",
-        "source": "QR_ONLINE",
-        "tickets_collected": 1,
-        "collection_date": now,
-        "created_at": now,
-        "is_deleted": False
-    }
-
-    # 2. Nhúng vào mảng tickets tương ứng
-    if col_name == "campaign_waypoints":
-        await db.campaign_waypoints.update_one(
-            {"id": wp.get("id", data.waypoint_id)},
-            {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
-        )
-    elif col_name == "waypoints":
-        await db.waypoints.update_one(
-            {"id": wp.get("id", data.waypoint_id)},
-            {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
-        )
-    else:
-        # Lưu vào campaign nếu đang ở giai đoạn planning hoặc test QR
-        target_camp_id = wp.get("campaign_id") or data.trip_id
-        await db.campaigns.update_one(
-            {"$or": [{"id": target_camp_id}, {"_id": target_camp_id}]},
-            {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
-        )
-
-    # 3. Tự động tăng tổng số phiếu tuyển sinh của trường trong collection `schools`
-    school_id = wp.get("school_id")
-    if school_id:
-        try:
-            await increment_school_tickets(db, school_id, 1)
-        except Exception as e:
-            logger.warning(f"Could not increment school tickets for {school_id}: {e}")
+    ticket_id = await _persist_survey_ticket(
+        db=db,
+        wp=wp,
+        col_name=col_name,
+        trip_id=data.trip_id,
+        waypoint_id=data.waypoint_id,
+        student_name=name,
+        phone=phone,
+        grade=data.grade,
+        interested_majors=data.interested_majors,
+        answers=data.answers,
+        notes=data.notes,
+        source="QR_ONLINE"
+    )
 
     return {
         "success": True,
         "message": f"Cảm ơn bạn {name}! Thông tin khảo sát nguyện vọng tuyển sinh đã được gửi thành công.",
         "ticket_id": ticket_id
+    }
+
+
+@router.post("/surveys/webhook/google-form")
+async def receive_google_form_webhook(
+    data: GoogleFormWebhookRequest,
+    x_webhook_secret: Optional[str] = Header(None, alias="X-Webhook-Secret")
+):
+    """
+    Webhook nhận dữ liệu realtime từ Google Apps Script (onFormSubmit) khi dùng Google Form có sẵn.
+    - Xác thực qua X-Webhook-Secret hoặc data.webhook_secret.
+    - Tự động tách `trip_id|waypoint_id` từ trường Pre-filled (`context_code`).
+    - Lưu đồng bộ vào MongoDB và tự tăng `total_tickets` cho trường như form nội bộ.
+    """
+    db = get_database()
+    provided_secret = (x_webhook_secret or data.webhook_secret or "").strip()
+
+    # Tách trip_id & waypoint_id từ context_code (Pre-filled field)
+    trip_id = (data.trip_id or "").strip()
+    waypoint_id = (data.waypoint_id or "").strip()
+    if data.context_code and "|" in data.context_code:
+        parts = [p.strip() for p in data.context_code.split("|", 1)]
+        if len(parts) == 2:
+            trip_id = trip_id or parts[0]
+            waypoint_id = waypoint_id or parts[1]
+
+    wp, col_name = await _resolve_survey_target(
+        db=db,
+        trip_id=trip_id or None,
+        waypoint_id=waypoint_id or None,
+        campaign_id_hint=data.campaign_id,
+        school_name_hint=data.school_name
+    )
+    if not wp:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không xác định được điểm trường/chuyến đi từ dữ liệu Google Form."
+        )
+
+    # Xác thực webhook_secret từ cấu hình riêng của trường hoặc cấu hình chung của chiến dịch
+    expected_secrets = set()
+    if wp.get("custom_survey_config") and wp["custom_survey_config"].get("webhook_secret"):
+        expected_secrets.add(str(wp["custom_survey_config"]["webhook_secret"]).strip())
+
+    camp_id = wp.get("campaign_id") or data.campaign_id or trip_id
+    if camp_id:
+        camp = await db.campaigns.find_one({"$or": [{"id": camp_id}, {"_id": camp_id}], "is_deleted": {"$ne": True}})
+        if camp:
+            if camp.get("survey_config") and camp["survey_config"].get("webhook_secret"):
+                expected_secrets.add(str(camp["survey_config"]["webhook_secret"]).strip())
+            for d in camp.get("destinations") or []:
+                if (d.get("id") == wp.get("id") or d.get("school_id") == wp.get("school_id")) and d.get("custom_survey_config"):
+                    sec = d["custom_survey_config"].get("webhook_secret")
+                    if sec:
+                        expected_secrets.add(str(sec).strip())
+
+    if expected_secrets and provided_secret not in expected_secrets:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Webhook secret không hợp lệ."
+        )
+
+    name = (data.student_name or "").strip() or "Học sinh"
+    phone = clean_phone_number(data.phone)
+    if not re.match(r"^0\d{9}$", phone):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Số điện thoại không hợp lệ (cần 10 chữ số bắt đầu bằng 0)."
+        )
+
+    # Chống trùng lặp trong vòng 60 giây cho cùng SĐT tại cùng điểm trường
+    existing_tickets = wp.get("tickets") or []
+    now = datetime.now(timezone.utc)
+    for t in existing_tickets[-20:]:
+        if t.get("phone") == phone and not t.get("is_deleted"):
+            created = t.get("created_at")
+            if isinstance(created, datetime):
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+                if abs((now - created).total_seconds()) < 60:
+                    return {
+                        "success": True,
+                        "duplicate_skipped": True,
+                        "message": "Phiếu đã được đồng bộ trước đó.",
+                        "ticket_id": t.get("id")
+                    }
+
+    ticket_id = await _persist_survey_ticket(
+        db=db,
+        wp=wp,
+        col_name=col_name,
+        trip_id=trip_id or camp_id or "",
+        waypoint_id=waypoint_id or wp.get("id") or "",
+        student_name=name,
+        phone=phone,
+        grade=data.grade,
+        interested_majors=data.interested_majors,
+        answers=data.answers,
+        notes=data.notes,
+        source="GOOGLE_FORM_WEBHOOK"
+    )
+
+    return {
+        "success": True,
+        "message": "Đã đồng bộ phiếu khảo sát từ Google Form vào IRS thành công.",
+        "ticket_id": ticket_id,
+        "school_name": wp.get("name")
     }
 
 
@@ -418,6 +660,16 @@ async def get_campaign_survey_config(
     config = {
         "title": title,
         "description": description,
+        "mode": camp_cfg.get("mode") or "internal",
+        "external_google_form_url": camp_cfg.get("external_google_form_url") or "",
+        "prefill_entry_id": camp_cfg.get("prefill_entry_id") or "",
+        "webhook_secret": camp_cfg.get("webhook_secret") or "",
+        "google_form_id": camp_cfg.get("google_form_id") or "",
+        "google_form_name": camp_cfg.get("google_form_name") or "",
+        "google_owner_user_id": camp_cfg.get("google_owner_user_id") or "",
+        "google_sync_since": camp_cfg.get("google_sync_since") or "",
+        "include_historical_responses": bool(camp_cfg.get("include_historical_responses", False)),
+        "last_google_sync_at": camp_cfg.get("last_google_sync_at") or "",
         "questions": questions,
         "majors": majors,
         "fields_enabled": fields_enabled,
@@ -451,6 +703,16 @@ async def get_campaign_survey_config(
             config = {
                 "title": custom_cfg.get("title") or title,
                 "description": custom_cfg.get("description") if custom_cfg.get("description") is not None else description,
+                "mode": custom_cfg.get("mode") or "internal",
+                "external_google_form_url": custom_cfg.get("external_google_form_url") or "",
+                "prefill_entry_id": custom_cfg.get("prefill_entry_id") or "",
+                "webhook_secret": custom_cfg.get("webhook_secret") or camp_cfg.get("webhook_secret") or "",
+                "google_form_id": custom_cfg.get("google_form_id") or "",
+                "google_form_name": custom_cfg.get("google_form_name") or "",
+                "google_owner_user_id": custom_cfg.get("google_owner_user_id") or "",
+                "google_sync_since": custom_cfg.get("google_sync_since") or "",
+                "include_historical_responses": bool(custom_cfg.get("include_historical_responses", False)),
+                "last_google_sync_at": custom_cfg.get("last_google_sync_at") or "",
                 "questions": c_questions,
                 "majors": custom_cfg.get("majors") or majors,
                 "fields_enabled": custom_cfg.get("fields_enabled") or fields_enabled,
@@ -479,7 +741,7 @@ async def update_campaign_survey_config(
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Cập nhật cấu hình form khảo sát (Google Form style).
+    Cập nhật cấu hình form khảo sát (hỗ trợ cả Form nội bộ và Google Form ngoài).
     - Nếu có school_id: lưu vào cấu hình riêng của trường (custom_survey_config).
     - Nếu không: lưu vào cấu hình chung của toàn bộ chiến dịch.
     """
@@ -490,6 +752,44 @@ async def update_campaign_survey_config(
 
     now = datetime.now(timezone.utc)
     config_dict = config.model_dump()
+
+    # Chuẩn hóa mode và URL Google Form
+    mode = (config_dict.get("mode") or "internal").strip()
+    if mode not in ("internal", "google_form"):
+        mode = "internal"
+    config_dict["mode"] = mode
+
+    if mode == "google_form":
+        ext_url = (config_dict.get("external_google_form_url") or "").strip()
+        if not (ext_url.startswith("http://") or ext_url.startswith("https://")):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Vui lòng nhập đường dẫn Google Form hợp lệ (bắt đầu bằng https://)."
+            )
+        config_dict["external_google_form_url"] = ext_url
+        config_dict["prefill_entry_id"] = normalize_prefill_entry_id(config_dict.get("prefill_entry_id"))
+
+        # Tự sinh hoặc giữ nguyên webhook_secret để dùng với Google Apps Script
+        existing_secret = (config_dict.get("webhook_secret") or "").strip()
+        if not existing_secret:
+            existing_secret = ((camp.get("survey_config") or {}).get("webhook_secret") or "").strip()
+        if not existing_secret:
+            existing_secret = secrets.token_hex(16)
+        config_dict["webhook_secret"] = existing_secret
+
+        # Nếu chọn Google Form qua tài khoản Google: lưu google_owner_user_id và mốc google_sync_since (Lớp 2)
+        g_form_id = (config_dict.get("google_form_id") or "").strip()
+        if g_form_id:
+            prev_cfg = camp.get("survey_config") or {}
+            prev_form_id = (prev_cfg.get("google_form_id") or "").strip()
+            config_dict["google_form_id"] = g_form_id
+            config_dict["google_owner_user_id"] = (config_dict.get("google_owner_user_id") or "").strip() or current_user["id"]
+            # Chỉ giữ nguyên google_sync_since nếu vẫn là cùng form đó; nếu gắn mới/đổi form thì đặt mốc từ hiện tại
+            if prev_form_id == g_form_id and prev_cfg.get("google_sync_since"):
+                config_dict["google_sync_since"] = prev_cfg["google_sync_since"]
+            elif not config_dict.get("google_sync_since"):
+                config_dict["google_sync_since"] = now.isoformat()
+            config_dict["include_historical_responses"] = bool(config_dict.get("include_historical_responses", False))
 
     target_school_id = school_id or config.school_id
     if target_school_id and target_school_id != "default":
@@ -527,6 +827,119 @@ async def update_campaign_survey_config(
             "message": "Đã lưu cấu hình form chung của chiến dịch thành công!",
             "survey_config": config_dict
         }
+
+
+@router.post("/campaigns/{campaign_id}/surveys/import")
+async def import_campaign_surveys_csv(
+    campaign_id: str,
+    waypoint_id: str = Form(..., description="ID của điểm trường nhận phiếu"),
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Import kết quả khảo sát từ file CSV hoặc Excel (.xlsx) tải từ Google Sheets/Google Form.
+    Tự động nhận diện cột Họ tên, SĐT, Khối lớp, Ngành quan tâm, Ghi chú và chống trùng SĐT.
+    """
+    db = get_database()
+    camp = await db.campaigns.find_one({"$or": [{"id": campaign_id}, {"_id": campaign_id}], "is_deleted": {"$ne": True}})
+    if not camp:
+        raise HTTPException(status_code=404, detail="Không tìm thấy chiến dịch.")
+
+    trip_id = camp.get("deployed_trip_id") or camp.get("trip_id") or campaign_id
+    wp, col_name = await _resolve_survey_target(db, trip_id, waypoint_id, campaign_id_hint=campaign_id)
+    if not wp:
+        raise HTTPException(status_code=404, detail="Không tìm thấy điểm trường mục tiêu trong chiến dịch.")
+
+    raw_bytes = await file.read()
+    filename = (file.filename or "").lower()
+    rows: List[Dict[str, str]] = []
+
+    if filename.endswith(".xlsx") or filename.endswith(".xls"):
+        try:
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+            ws = wb.active
+            all_vals = list(ws.iter_rows(values_only=True))
+            if len(all_vals) >= 2:
+                headers = [str(h).strip() if h is not None else f"col_{i}" for i, h in enumerate(all_vals[0])]
+                for r in all_vals[1:]:
+                    if not any(v is not None and str(v).strip() != "" for v in r):
+                        continue
+                    rows.append({headers[i]: (str(r[i]).strip() if i < len(r) and r[i] is not None else "") for i in range(len(headers))})
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Không thể đọc file Excel: {e}")
+    else:
+        try:
+            text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw_bytes.decode("latin-1", errors="ignore")
+        reader = csv.DictReader(io.StringIO(text))
+        for r in reader:
+            rows.append({(k or "").strip(): (v or "").strip() for k, v in r.items() if k is not None})
+
+    if not rows:
+        raise HTTPException(status_code=400, detail="File không có dữ liệu khảo sát để import.")
+
+    # Lấy tập SĐT đã có tại điểm trường để tránh import trùng
+    existing_phones = {
+        clean_phone_number(t.get("phone", ""))
+        for t in (wp.get("tickets") or [])
+        if not t.get("is_deleted") and t.get("phone")
+    }
+
+    def pick_field(row: Dict[str, str], keywords: List[str]) -> str:
+        for k, v in row.items():
+            kl = k.lower()
+            if any(kw in kl for kw in keywords) and v:
+                return v
+        return ""
+
+    imported = 0
+    skipped_duplicates = 0
+    skipped_invalid = 0
+
+    for row in rows:
+        raw_phone = pick_field(row, ["điện thoại", "sdt", "sđt", "phone", "zalo", "liên hệ"])
+        phone = clean_phone_number(raw_phone)
+        if not re.match(r"^0\d{9}$", phone):
+            skipped_invalid += 1
+            continue
+
+        if phone in existing_phones:
+            skipped_duplicates += 1
+            continue
+
+        student_name = pick_field(row, ["họ và tên", "họ tên", "tên học sinh", "name", "tên"]) or "Học sinh"
+        grade = pick_field(row, ["khối", "lớp", "grade", "class"])
+        majors_raw = pick_field(row, ["ngành", "major", "nguyện vọng"])
+        majors = [m.strip() for m in re.split(r"[,;]", majors_raw) if m.strip()] if majors_raw else []
+        notes = pick_field(row, ["ghi chú", "câu hỏi", "note", "thắc mắc"])
+
+        await _persist_survey_ticket(
+            db=db,
+            wp=wp,
+            col_name=col_name,
+            trip_id=trip_id,
+            waypoint_id=wp.get("id") or waypoint_id,
+            student_name=student_name,
+            phone=phone,
+            grade=grade,
+            interested_majors=majors,
+            answers=row,
+            notes=notes,
+            source="GOOGLE_SHEET_IMPORT"
+        )
+        existing_phones.add(phone)
+        imported += 1
+
+    return {
+        "success": True,
+        "message": f"Đã import {imported} phiếu khảo sát vào {wp.get('name', 'điểm trường')} (bỏ qua {skipped_duplicates} trùng SĐT, {skipped_invalid} dòng thiếu/sai SĐT).",
+        "imported": imported,
+        "skipped_duplicates": skipped_duplicates,
+        "skipped_invalid": skipped_invalid,
+        "total_rows": len(rows)
+    }
 
 
 @router.delete("/campaigns/{campaign_id}/survey-config/school/{school_id}")
@@ -568,6 +981,19 @@ async def get_campaign_survey_responses(
     Được dùng cho Tab 'Phiếu đã nộp' trong popup của trang Triển khai.
     """
     db = get_database()
+    # Tự động đồng bộ ngầm từ Google Form nếu chiến dịch đang gắn Google Form (cooldown 30s)
+    try:
+        from app.services.google_forms_service import sync_campaign_google_forms
+        await sync_campaign_google_forms(
+            db=db,
+            campaign_id=campaign_id,
+            fallback_user_id=current_user.get("id"),
+            force=False,
+            cooldown_seconds=30,
+        )
+    except Exception as e:
+        logger.debug(f"Silent Google Form sync skipped for campaign {campaign_id}: {e}")
+
     camp = await db.campaigns.find_one({"$or": [{"id": campaign_id}, {"_id": campaign_id}], "is_deleted": {"$ne": True}})
     camp_name = camp.get("name") if camp else "Chiến dịch tuyển sinh"
 
@@ -618,6 +1044,30 @@ async def get_campaign_survey_responses(
                     "created_at": to_vietnam_time_str(t.get("created_at") or t.get("collection_date"))
                 })
 
+    # Bao gồm cả phiếu lưu trực tiếp ở cấp chiến dịch (planning / fallback Chung chiến dịch)
+    for t in (camp.get("tickets") or []) if camp else []:
+        if t.get("is_deleted"):
+            continue
+        if t.get("student_name") or t.get("source") in ("QR_ONLINE", "GOOGLE_FORM_API", "GOOGLE_FORM_WEBHOOK", "GOOGLE_SHEET_IMPORT"):
+            items.append({
+                "id": t.get("id"),
+                "trip_id": camp.get("deployed_trip_id") or campaign_id,
+                "trip_name": camp_name,
+                "waypoint_id": t.get("waypoint_id") or "",
+                "school_id": t.get("school_id") or "",
+                "school_name": t.get("school_name") or "Chung chiến dịch",
+                "campaign_id": campaign_id,
+                "campaign_name": camp_name,
+                "student_name": t.get("student_name") or "Học sinh",
+                "phone": t.get("phone") or "",
+                "grade": t.get("grade") or "",
+                "interested_majors": t.get("interested_majors") or [],
+                "answers": t.get("answers") or {},
+                "notes": t.get("notes") or "",
+                "source": t.get("source") or "QR_ONLINE",
+                "created_at": to_vietnam_time_str(t.get("created_at") or t.get("collection_date"))
+            })
+
     # Sắp xếp mới nhất lên đầu
     items.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
 
@@ -650,6 +1100,17 @@ async def get_all_survey_responses(
     - Trả về thống kê tổng quan (KPIs, Top ngành hot)
     """
     db = get_database()
+
+    # Tự động đồng bộ ngầm cho các chiến dịch đang hoạt động có gắn Google Form (cooldown 60s)
+    try:
+        from app.services.google_forms_service import sync_all_active_google_campaigns
+        await sync_all_active_google_campaigns(
+            db=db,
+            fallback_user_id=current_user.get("id"),
+            cooldown_seconds=60,
+        )
+    except Exception as e:
+        logger.debug(f"Silent global Google Form sync skipped: {e}")
 
     # 1. Tạo bản đồ tra cứu nhanh Tên Chiến Dịch và Tên Trường
     camps = await db.campaigns.find({"is_deleted": {"$ne": True}}).to_list(length=200)

@@ -13,10 +13,14 @@ import {
   Layers,
   Award,
   Filter,
+  ArrowUpDown,
+  RotateCcw,
 } from 'lucide-react';
 import { reportApi, campaignApi } from '../../services/api';
 import { exportReportToExcel, exportCampaignSummaryToExcel } from '../../utils/reportExcelExporter';
 import { formatDate } from '../../utils/formatters';
+import { DatePicker } from '../../components/common/DatePicker';
+import { SearchableSelect } from '../../components/common/SearchableSelect';
 import type { ReportListItem } from '../../types';
 
 interface CampaignGroup {
@@ -32,6 +36,22 @@ interface CampaignGroup {
   reports: ReportListItem[];
 }
 
+// Chuyển chuỗi ISO/Date sang YYYY-MM-DD theo múi giờ Việt Nam (UTC+7) để lọc ngày chuẩn xác
+const getVietnamDateKey = (rawDate?: string | Date | null): string => {
+  if (!rawDate) return '';
+  try {
+    const str = String(rawDate).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const hasTz = str.endsWith('Z') || str.includes('+') || (str.includes('T') && str.lastIndexOf('-') > str.indexOf('T'));
+    const d = rawDate instanceof Date ? rawDate : new Date(hasTz ? str : `${str}Z`);
+    if (isNaN(d.getTime())) return '';
+    const vn = new Date(d.getTime() + 7 * 3600 * 1000);
+    return vn.toISOString().slice(0, 10);
+  } catch {
+    return '';
+  }
+};
+
 export const ReportsListPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -39,7 +59,12 @@ export const ReportsListPage: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCampaignFilter, setSelectedCampaignFilter] = useState<string>(campIdParam || 'all');
-  const [expandedCampIds, setExpandedCampIds] = useState<Record<string, boolean>>({});
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'tickets_desc'>('newest');
+  const [expandedCampIds, setExpandedCampIds] = useState<Record<string, boolean>>(() =>
+    campIdParam ? { [campIdParam]: true } : {}
+  );
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingCampId, setDownloadingCampId] = useState<string | null>(null);
 
@@ -56,9 +81,17 @@ export const ReportsListPage: React.FC = () => {
   });
 
 
-  // Gom nhóm dữ liệu CHA - CON (Chiến dịch làm Cha, các Đợt làm Con)
-  const { campaignGroups, orphanReports } = useMemo(() => {
-    if (!reports) return { campaignGroups: [], orphanReports: [] };
+  // Gom nhóm dữ liệu CHA - CON (Chiến dịch làm Cha, các Đợt làm Con) + Lọc đa chiều & Sắp xếp
+  const { campaignGroups, orphanReports, allCampaignOptions, totalFilteredRounds, totalFilteredTickets } = useMemo(() => {
+    if (!reports) {
+      return {
+        campaignGroups: [],
+        orphanReports: [],
+        allCampaignOptions: [] as Array<{ campaignId: string; campaignCode: string; campaignName: string; roundsCount: number }>,
+        totalFilteredRounds: 0,
+        totalFilteredTickets: 0,
+      };
+    }
 
     const campMap = new Map<string, any>();
     (campaigns || []).forEach((c: any) => {
@@ -87,7 +120,7 @@ export const ReportsListPage: React.FC = () => {
       });
     });
 
-    // Phân bổ các báo cáo vào từng nhóm Cha
+    // Phân bổ toàn bộ báo cáo vào từng nhóm Cha (chưa lọc để giữ đủ danh sách cho dropdown Chiến dịch)
     reports.forEach((rep: any) => {
       const cId = rep.campaign_id;
       if (cId && groupsMap.has(cId)) {
@@ -99,9 +132,7 @@ export const ReportsListPage: React.FC = () => {
           group.leaderName = rep.leader_name;
         }
       } else if (cId) {
-        // Có campaign_id nhưng chưa có trong campaigns list
         let campName = rep.campaign_name || rep.trip_name || 'Chiến dịch tuyển sinh';
-        // Tinh gọn tên chiến dịch nếu lấy từ tên đợt (bỏ " - Đợt X")
         campName = campName.replace(/\s*-\s*Đợt\s+\d+$/i, '').trim();
 
         let campCode = rep.campaign_code;
@@ -129,37 +160,57 @@ export const ReportsListPage: React.FC = () => {
       }
     });
 
-    // Sắp xếp báo cáo trong từng nhóm theo thứ tự ngày tạo từ Đợt 1 -> Đợt N
-    // Và tự động tính toán khoảng thời gian (startDate - endDate) của chiến dịch theo các đợt thực tế
+    // Danh sách toàn bộ chiến dịch có báo cáo cho dropdown (không bị co khi đang lọc)
+    const allOptions = Array.from(groupsMap.values())
+      .filter((g) => g.reports.length > 0)
+      .map((g) => ({
+        campaignId: g.campaignId,
+        campaignCode: g.campaignCode,
+        campaignName: g.campaignName.replace(/\s*-\s*Đợt\s+\d+$/i, '').trim(),
+        roundsCount: g.reports.length,
+      }));
+
+    // Áp dụng lọc khoảng ngày (Từ ngày - Đến ngày theo giờ VN) ở cấp từng đợt báo cáo
+    const isInDateRange = (createdAt?: string) => {
+      if (!dateFrom && !dateTo) return true;
+      const dKey = getVietnamDateKey(createdAt);
+      if (!dKey) return false;
+      if (dateFrom && dKey < dateFrom) return false;
+      if (dateTo && dKey > dateTo) return false;
+      return true;
+    };
+
+    let filteredGroups: CampaignGroup[] = [];
     groupsMap.forEach((grp) => {
-      grp.reports.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-      if (grp.targetSchoolsCount === 0 && grp.reports.length > 0) {
-        grp.targetSchoolsCount = grp.reports[0].total_schools || 0;
-      }
+      const matchedReports = grp.reports.filter((r) => isInDateRange(r.created_at));
+      if (matchedReports.length === 0) return;
 
-      // Chuẩn hóa tên chiến dịch nếu còn dính " - Đợt X"
-      if (grp.campaignName.match(/\s*-\s*Đợt\s+\d+$/i)) {
-        grp.campaignName = grp.campaignName.replace(/\s*-\s*Đợt\s+\d+$/i, '').trim();
-      }
+      matchedReports.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
-      // Cập nhật khoảng thời gian theo các đợt thực địa thực tế
-      if (grp.reports.length > 0) {
-        const earliestDate = grp.reports[0].created_at;
-        const latestDate = grp.reports[grp.reports.length - 1].created_at;
-        grp.startDate = earliestDate;
-        if (grp.reports.length > 1 && formatDate(earliestDate) !== formatDate(latestDate)) {
-          grp.endDate = latestDate;
-        } else {
-          grp.endDate = undefined;
-        }
-      }
+      const earliestDate = matchedReports[0].created_at;
+      const latestDate = matchedReports[matchedReports.length - 1].created_at;
+      const cleanName = grp.campaignName.replace(/\s*-\s*Đợt\s+\d+$/i, '').trim();
+
+      filteredGroups.push({
+        ...grp,
+        campaignName: cleanName,
+        reports: matchedReports,
+        roundsCount: matchedReports.length,
+        totalTickets: matchedReports.reduce((sum, r) => sum + (r.total_tickets || 0), 0),
+        targetSchoolsCount: grp.targetSchoolsCount || matchedReports[0].total_schools || 0,
+        startDate: earliestDate,
+        endDate:
+          matchedReports.length > 1 && formatDate(earliestDate) !== formatDate(latestDate)
+            ? latestDate
+            : undefined,
+      });
     });
 
-    // Lọc theo từ khóa tìm kiếm và bộ lọc chiến dịch
-    let filteredGroups = Array.from(groupsMap.values()).filter((g) => g.reports.length > 0);
+    let filteredOrphans = orphans.filter((r) => isInDateRange(r.created_at));
 
     if (selectedCampaignFilter !== 'all') {
       filteredGroups = filteredGroups.filter((g) => g.campaignId === selectedCampaignFilter);
+      filteredOrphans = [];
     }
 
     if (searchQuery.trim()) {
@@ -177,10 +228,58 @@ export const ReportsListPage: React.FC = () => {
         );
         return matchCamp || matchChild;
       });
+      filteredOrphans = filteredOrphans.filter(
+        (r: any) =>
+          r.trip_name?.toLowerCase().includes(q) ||
+          r.trip_code?.toLowerCase().includes(q) ||
+          r.id?.toLowerCase().includes(q)
+      );
     }
 
-    return { campaignGroups: filteredGroups, orphanReports: orphans };
-  }, [reports, campaigns, selectedCampaignFilter, searchQuery]);
+    // Sắp xếp danh sách chiến dịch theo tiêu chí người dùng chọn
+    const getGroupLatestTime = (g: CampaignGroup) => {
+      const lastRep = g.reports[g.reports.length - 1];
+      return lastRep?.created_at ? new Date(lastRep.created_at).getTime() : 0;
+    };
+
+    filteredGroups.sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return getGroupLatestTime(a) - getGroupLatestTime(b);
+      }
+      if (sortBy === 'tickets_desc') {
+        if (b.totalTickets !== a.totalTickets) return b.totalTickets - a.totalTickets;
+        return getGroupLatestTime(b) - getGroupLatestTime(a);
+      }
+      return getGroupLatestTime(b) - getGroupLatestTime(a);
+    });
+
+    const totalRounds =
+      filteredGroups.reduce((sum, g) => sum + g.roundsCount, 0) + filteredOrphans.length;
+    const totalTickets =
+      filteredGroups.reduce((sum, g) => sum + g.totalTickets, 0) +
+      filteredOrphans.reduce((sum, r) => sum + (r.total_tickets || 0), 0);
+
+    return {
+      campaignGroups: filteredGroups,
+      orphanReports: filteredOrphans,
+      allCampaignOptions: allOptions,
+      totalFilteredRounds: totalRounds,
+      totalFilteredTickets: totalTickets,
+    };
+  }, [reports, campaigns, selectedCampaignFilter, searchQuery, dateFrom, dateTo, sortBy]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || selectedCampaignFilter !== 'all' || dateFrom || dateTo || sortBy !== 'newest'
+  );
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedCampaignFilter('all');
+    setDateFrom('');
+    setDateTo('');
+    setSortBy('newest');
+    setSearchParams({});
+  };
 
   // Đóng/Mở nhóm Cha
   const toggleExpand = (campId: string) => {
@@ -258,45 +357,102 @@ export const ReportsListPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Thanh Tìm Kiếm & Bộ Lọc Chiến Dịch */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-3 border-t border-slate-100 items-center">
-          {/* Ô tìm kiếm */}
-          <div className="sm:col-span-7 relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Tìm theo tên chiến dịch, mã đợt, trưởng đoàn, trường học..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] outline-hidden transition"
-            />
-          </div>
+        {/* Thanh Tìm Kiếm & Bộ Lọc Đa Chiều */}
+        <div className="space-y-3 pt-3 border-t border-slate-100">
+          {/* Hàng 1: Tìm kiếm & Dropdown Chiến dịch */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+            <div className="sm:col-span-7 relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Tìm theo tên chiến dịch, mã đợt, trưởng đoàn, trường học..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] outline-hidden transition"
+              />
+            </div>
 
-          {/* Dropdown lọc chiến dịch */}
-          <div className="sm:col-span-5 flex items-center gap-2">
-            <div className="relative flex-1">
-              <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-              <select
+            <div className="sm:col-span-5">
+              <SearchableSelect
                 value={selectedCampaignFilter}
-                onChange={(e) => {
-                  setSelectedCampaignFilter(e.target.value);
-                  if (e.target.value === 'all') {
+                onChange={(val) => {
+                  setSelectedCampaignFilter(val);
+                  if (val === 'all') {
                     setSearchParams({});
                   } else {
-                    setSearchParams({ campaign_id: e.target.value });
+                    setSearchParams({ campaign_id: val });
+                    setExpandedCampIds((prev) => ({ ...prev, [val]: true }));
                   }
                 }}
-                className="w-full pl-8 pr-8 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:bg-white focus:border-[#0f3b7d] outline-hidden transition cursor-pointer appearance-none"
-              >
-                <option value="all">🏢 Tất cả chiến dịch ({campaignGroups.length})</option>
-                {campaignGroups.map((g) => (
-                  <option key={g.campaignId} value={g.campaignId}>
-                    [{g.campaignCode}] {g.campaignName} ({g.roundsCount} đợt)
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                clearValue="all"
+                placeholder={`Tất cả chiến dịch (${allCampaignOptions.length})`}
+                searchPlaceholder="Tìm chiến dịch..."
+                icon={<Filter className="w-3.5 h-3.5" />}
+                options={[
+                  { value: 'all', label: `Tất cả chiến dịch (${allCampaignOptions.length})` },
+                  ...allCampaignOptions.map((g) => ({
+                    value: g.campaignId,
+                    label: `[${g.campaignCode}] ${g.campaignName}`,
+                    sublabel: `${g.roundsCount} đợt công tác`,
+                  })),
+                ]}
+                buttonClassName="py-2 bg-slate-50 hover:bg-white"
+              />
             </div>
+          </div>
+
+          {/* Hàng 2: Lọc khoảng ngày (Từ ngày - Đến ngày) + Sắp xếp + Xóa lọc */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <DatePicker
+              label="Từ ngày"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={setDateFrom}
+              placeholder="dd/mm/yyyy"
+              className="min-w-[175px]"
+            />
+
+            <DatePicker
+              label="Đến ngày"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={setDateTo}
+              placeholder="dd/mm/yyyy"
+              className="min-w-[180px]"
+            />
+
+            <div className="relative">
+              <ArrowUpDown className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'tickets_desc')}
+                className="pl-8 pr-7 py-1.5 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:bg-white focus:border-[#0f3b7d] outline-hidden transition cursor-pointer appearance-none"
+                title="Sắp xếp danh sách báo cáo"
+              >
+                <option value="newest">Mới nhất trước</option>
+                <option value="oldest">Cũ nhất trước</option>
+                <option value="tickets_desc">Nhiều phiếu thu nhất</option>
+              </select>
+              <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            </div>
+
+            {hasActiveFilters && (
+              <div className="flex items-center gap-2 ml-auto">
+                <span className="text-[11px] text-slate-500 font-medium">
+                  Đang hiện <strong className="text-slate-800">{campaignGroups.length}</strong> chiến dịch ·{' '}
+                  <strong className="text-slate-800">{totalFilteredRounds}</strong> đợt ·{' '}
+                  <strong className="text-[#0f3b7d]">{totalFilteredTickets}</strong> phiếu
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="px-2.5 py-1.5 rounded-[5px] bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Xóa lọc</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

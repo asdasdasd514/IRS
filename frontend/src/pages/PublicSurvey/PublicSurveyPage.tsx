@@ -41,6 +41,17 @@ export const PublicSurveyPage: React.FC = () => {
 
   const school = surveyInfo?.school;
   const config = surveyInfo?.survey_config;
+  const externalRedirectUrl: string | null =
+    config?.mode === 'google_form' && config?.redirect_url ? config.redirect_url : null;
+
+  // Nếu chiến dịch/điểm trường cấu hình dùng Google Form có sẵn -> tự động chuyển hướng kèm Pre-filled link
+  useEffect(() => {
+    if (!externalRedirectUrl) return;
+    const timer = window.setTimeout(() => {
+      window.location.replace(externalRedirectUrl);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [externalRedirectUrl]);
 
   // Xây dựng danh sách câu hỏi linh hoạt (hỗ trợ Google Form động)
   const activeQuestions: SurveyQuestion[] = useMemo(() => {
@@ -265,6 +276,31 @@ export const PublicSurveyPage: React.FC = () => {
           <p className="text-xs text-slate-500">
             Đường dẫn có thể đã thay đổi hoặc điểm trường không khả dụng. Vui lòng quét lại mã QR tại bàn tư vấn.
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  // MÀN HÌNH CHUYỂN HƯỚNG SANG GOOGLE FORM CÓ SẴN
+  if (externalRedirectUrl) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-[6px] border border-slate-200 shadow-sm p-6 text-center space-y-4">
+          <div className="w-12 h-12 rounded-full bg-blue-50 text-[#0f3b7d] flex items-center justify-center mx-auto">
+            <Loader2 className="w-6 h-6 animate-spin" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-base font-bold text-slate-900">Đang mở phiếu khảo sát Google Form...</h2>
+            <p className="text-xs text-slate-500">
+              Điểm trường: <strong className="text-slate-700">{school?.name}</strong>
+            </p>
+          </div>
+          <a
+            href={externalRedirectUrl}
+            className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f63] text-white text-xs font-bold transition-colors"
+          >
+            Mở biểu mẫu khảo sát ngay
+          </a>
         </div>
       </div>
     );

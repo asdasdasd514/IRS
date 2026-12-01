@@ -167,9 +167,13 @@ class TripService:
 
     async def get_trip(self, trip_id: str) -> Optional[dict]:
         db = get_database()
-        trip = await db.admission_trips.find_one({"id": trip_id, "is_deleted": {"$ne": True}})
+        trip = await db.admission_trips.find_one({
+            "$or": [{"id": trip_id}, {"trip_code": trip_id}],
+            "is_deleted": {"$ne": True}
+        })
         if not trip:
             return None
+        trip_id = trip.get("id") or trip_id
 
         # Truy vấn các điểm dừng của chuyến đi từ campaign_waypoints (fallback waypoints)
         cursor = db.campaign_waypoints.find({"trip_id": trip_id, "is_deleted": {"$ne": True}}).sort("visit_order", 1)
@@ -260,6 +264,21 @@ class TripService:
             for t in w.get("tickets", [])
             if not t.get("is_deleted")
         )
+
+        # Đính kèm mốc thời gian chiến dịch gốc để Frontend kiểm tra hạn tạo đợt mới
+        camp_id = trip.get("campaign_id")
+        if camp_id:
+            camp = await db.campaigns.find_one(
+                {"$or": [{"id": camp_id}, {"_id": camp_id}], "is_deleted": {"$ne": True}},
+                {"start_date": 1, "end_date": 1, "status": 1}
+            )
+            if camp:
+                trip["campaign_start_date"] = camp.get("start_date") or trip.get("start_date")
+                trip["campaign_end_date"] = camp.get("end_date") or trip.get("end_date")
+                trip["campaign_status"] = camp.get("status")
+        if not trip.get("campaign_end_date") and trip.get("end_date"):
+            trip["campaign_end_date"] = trip.get("end_date")
+
         return trip
 
     async def get_trips(self, status: Optional[str] = None) -> List[dict]:
