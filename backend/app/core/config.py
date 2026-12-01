@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     CLOUDINARY_API_KEY: str = ""
     CLOUDINARY_API_SECRET: str = ""
     CLOUDINARY_URL: str = ""
+
+    # Google OAuth 2.0 (Google Drive & Forms API)
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/google/oauth/callback"
     
     class Config:
         env_file = [

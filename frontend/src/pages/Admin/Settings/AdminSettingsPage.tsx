@@ -9,11 +9,14 @@ import {
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
-  Save
+  Save,
+  Link2,
+  Unlink,
+  RefreshCw
 } from 'lucide-react';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useAppStore } from '../../../store/useAppStore';
-import { authApi } from '../../../services/api';
+import { authApi, googleFormsApi } from '../../../services/api';
 
 export function AdminSettingsPage() {
   const { user, setAuth } = useAppStore();
@@ -35,6 +38,93 @@ export function AdminSettingsPage() {
   const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [isChangingPass, setIsChangingPass] = useState(false);
   const [passMessage, setPassMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // --- Kết nối Google OAuth State ---
+  const [googleStatus, setGoogleStatus] = useState<{
+    configured: boolean;
+    connected: boolean;
+    google_email?: string | null;
+    connected_at?: string | null;
+  }>({ configured: false, connected: false, google_email: null, connected_at: null });
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleMessage, setGoogleMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadGoogleStatus = async () => {
+    try {
+      setGoogleLoading(true);
+      const res = await googleFormsApi.getStatus();
+      setGoogleStatus({
+        configured: !!res.configured,
+        connected: !!res.connected,
+        google_email: res.google_email || null,
+        connected_at: res.connected_at || null,
+      });
+    } catch (err) {
+      console.error('Failed to load Google OAuth status:', err);
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadGoogleStatus();
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'IRS_GOOGLE_OAUTH_RESULT') {
+        if (event.data.success) {
+          setGoogleMessage({
+            type: 'success',
+            text: `Đã kết nối thành công với tài khoản ${event.data.google_email || 'Google'}!`,
+          });
+          loadGoogleStatus();
+        } else if (event.data.message) {
+          setGoogleMessage({ type: 'error', text: event.data.message });
+        }
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  const handleConnectGoogle = async () => {
+    setGoogleMessage(null);
+    try {
+      const res = await googleFormsApi.getAuthorizeUrl();
+      if (!res?.auth_url) return;
+      const w = 520;
+      const h = 640;
+      const left = window.screenX + (window.outerWidth - w) / 2;
+      const top = window.screenY + (window.outerHeight - h) / 2;
+      window.open(
+        res.auth_url,
+        'IRSGoogleOAuth',
+        `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`
+      );
+    } catch (err: any) {
+      setGoogleMessage({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Không thể mở trang đăng nhập Google.',
+      });
+    }
+  };
+
+  const handleDisconnectGoogle = async () => {
+    const ok = window.confirm('Bạn có chắc muốn ngắt kết nối tài khoản Google khỏi hệ thống IRS?');
+    if (!ok) return;
+    setGoogleMessage(null);
+    try {
+      setGoogleLoading(true);
+      await googleFormsApi.disconnect();
+      setGoogleStatus((prev) => ({ ...prev, connected: false, google_email: null, connected_at: null }));
+      setGoogleMessage({ type: 'success', text: 'Đã ngắt kết nối tài khoản Google.' });
+    } catch (err: any) {
+      setGoogleMessage({
+        type: 'error',
+        text: err?.response?.data?.detail || 'Không thể ngắt kết nối tài khoản Google.',
+      });
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   // Đồng bộ thông tin cá nhân khi user store thay đổi
   useEffect(() => {
@@ -425,6 +515,98 @@ export function AdminSettingsPage() {
               </div>
             </form>
           </div>
+        </div>
+      </div>
+
+      {/* Khối Kết Nối Tài Khoản Google (Google Drive & Google Forms API) */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 shrink-0">
+              <Link2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                Kết Nối Tài Khoản Google (Google Forms & Drive)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Liên kết 1 lần để chọn trực tiếp Google Form từ Google Drive và tự động đồng bộ phiếu khảo sát về chiến dịch IRS.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {googleLoading ? (
+              <span className="text-xs text-slate-400 font-semibold flex items-center gap-1.5">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                Đang kiểm tra...
+              </span>
+            ) : googleStatus.connected ? (
+              <button
+                type="button"
+                onClick={handleDisconnectGoogle}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition cursor-pointer"
+              >
+                <Unlink className="w-3.5 h-3.5" />
+                <span>Ngắt kết nối</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleConnectGoogle}
+                disabled={!googleStatus.configured}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0f3b7d] hover:bg-[#0c2f64] disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-blue-900/15 transition cursor-pointer"
+              >
+                <Link2 className="w-4 h-4" />
+                <span>Kết nối tài khoản Google</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {googleMessage && (
+          <div
+            className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2.5 ${
+              googleMessage.type === 'success'
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                : 'bg-red-50 text-red-800 border border-red-200'
+            }`}
+          >
+            {googleMessage.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+            )}
+            <span>{googleMessage.text}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 rounded-2xl border border-slate-200/80 p-4 text-xs">
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                googleStatus.connected ? 'bg-emerald-500' : 'bg-slate-300'
+              }`}
+            />
+            {googleStatus.connected ? (
+              <span className="text-slate-700">
+                Trạng thái: <strong className="text-emerald-700">Đã kết nối</strong> với tài khoản{' '}
+                <strong className="text-slate-900">{googleStatus.google_email || 'Google'}</strong>.
+              </span>
+            ) : (
+              <span className="text-slate-600">
+                {googleStatus.configured
+                  ? 'Chưa kết nối tài khoản Google. Hãy bấm nút Kết nối để sử dụng Google Form trong các chiến dịch.'
+                  : 'Máy chủ chưa cấu hình GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET.'}
+              </span>
+            )}
+          </div>
+
+          {googleStatus.connected && (
+            <span className="text-[11px] text-slate-500 font-medium">
+              Quyền truy cập: Chỉ đọc Google Drive & Google Forms
+            </span>
+          )}
         </div>
       </div>
     </div>

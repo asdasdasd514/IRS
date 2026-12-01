@@ -19,6 +19,7 @@ import { noteApi, campaignApi, tripApi, schoolApi } from '../../../services/api'
 import type { FieldNote } from '../../../types';
 import { AnimatedCounter } from '../../../components/common/AnimatedCounter';
 import { Portal } from '../../../components/common/Portal';
+import { SearchableSelect } from '../../../components/common/SearchableSelect';
 
 export const FIELD_NOTE_TAGS = [
   { label: '📝 Ghi chú', value: 'Ghi chú', badgeColor: 'bg-blue-50 text-blue-800 border-blue-300' },
@@ -327,34 +328,34 @@ export const AdminNotesPage: React.FC = () => {
 
           {/* Lọc theo Điểm trường */}
           <div>
-            <select
+            <SearchableSelect
               value={selectedSchoolId}
-              onChange={(e) => setSelectedSchoolId(e.target.value)}
-              className="w-full py-2 px-3 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 bg-white focus:outline-none focus:border-[#0f3b7d] transition cursor-pointer"
-            >
-              <option value="">Tất cả điểm trường ({schools.length})</option>
-              {schools.map((s: any) => (
-                <option key={s.id || s._id} value={s.id || s._id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSchoolId}
+              clearValue=""
+              placeholder={`Tất cả điểm trường (${schools.length})`}
+              searchPlaceholder="Tìm điểm trường..."
+              options={[
+                { value: '', label: `Tất cả điểm trường (${schools.length})` },
+                ...schools.map((s: any) => ({ value: s.id || s._id, label: s.name })),
+              ]}
+              buttonClassName="py-2 text-xs sm:text-sm"
+            />
           </div>
 
           {/* Lọc theo Chiến dịch */}
           <div>
-            <select
+            <SearchableSelect
               value={selectedCampaignId}
-              onChange={(e) => setSelectedCampaignId(e.target.value)}
-              className="w-full py-2 px-3 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 bg-white focus:outline-none focus:border-[#0f3b7d] transition cursor-pointer"
-            >
-              <option value="">Tất cả chiến dịch ({campaigns.length})</option>
-              {campaigns.map((c: any) => (
-                <option key={c.id || c._id} value={c.id || c._id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedCampaignId}
+              clearValue=""
+              placeholder={`Tất cả chiến dịch (${campaigns.length})`}
+              searchPlaceholder="Tìm chiến dịch..."
+              options={[
+                { value: '', label: `Tất cả chiến dịch (${campaigns.length})` },
+                ...campaigns.map((c: any) => ({ value: c.id || c._id, label: c.name })),
+              ]}
+              buttonClassName="py-2 text-xs sm:text-sm"
+            />
           </div>
 
           {/* Lọc theo Phân loại */}

@@ -281,8 +281,22 @@ export const tripApi = {
     destLng: number
   ): Promise<{
     polyline?: string;
+    route_geometry?: number[][];
     duration_text?: string;
     distance_text?: string;
+    summary?: string;
+    routes?: Array<{
+      index: number;
+      label: string;
+      summary?: string;
+      distance_meters: number;
+      distance_text: string;
+      duration_seconds: number;
+      duration_text: string;
+      route_geometry: number[][];
+      polyline?: string;
+      is_recommended?: boolean;
+    }>;
   } | null> => {
     try {
       const { data } = await api.get(`/trips/${tripId}/directions`, {
@@ -729,6 +743,26 @@ export const surveyApi = {
     const { data } = await api.get(`/campaigns/${campaignId}/survey-responses`);
     return data;
   },
+  importCampaignSurveys: async (
+    campaignId: string,
+    waypointId: string,
+    file: File
+  ): Promise<{
+    success: boolean;
+    message: string;
+    imported: number;
+    skipped_duplicates: number;
+    skipped_invalid: number;
+    total_rows: number;
+  }> => {
+    const formData = new FormData();
+    formData.append('waypoint_id', waypointId);
+    formData.append('file', file);
+    const { data } = await api.post(`/campaigns/${campaignId}/surveys/import`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
 
   // Central survey management (for /admin/surveys)
   getAllSurveyResponses: async (params?: {
@@ -738,6 +772,74 @@ export const surveyApi = {
     search?: string;
   }): Promise<any> => {
     const { data } = await api.get('/surveys/all', { params });
+    return data;
+  },
+};
+
+export const googleFormsApi = {
+  getStatus: async (): Promise<{
+    success: boolean;
+    configured: boolean;
+    connected: boolean;
+    google_email?: string | null;
+    connected_at?: string | null;
+  }> => {
+    const { data } = await api.get('/google/oauth/status');
+    return data;
+  },
+  getAuthorizeUrl: async (): Promise<{ success: boolean; auth_url: string }> => {
+    const { data } = await api.get('/google/oauth/authorize');
+    return data;
+  },
+  disconnect: async (): Promise<{ success: boolean; message: string }> => {
+    const { data } = await api.delete('/google/oauth/disconnect');
+    return data;
+  },
+  listForms: async (
+    search: string = '',
+    folderId: string = 'root',
+    refresh: boolean = false
+  ): Promise<{
+    success: boolean;
+    folder_id?: string;
+    forms: Array<{
+      id?: string;
+      form_id: string;
+      name: string;
+      mime_type?: string;
+      is_folder?: boolean;
+      web_view_link: string;
+      modified_time: string;
+    }>;
+  }> => {
+    const params: Record<string, string> = { folder_id: folderId || 'root' };
+    if (search.trim()) params.search = search.trim();
+    if (refresh) params.refresh = 'true';
+    const { data } = await api.get('/google/forms', { params });
+    return data;
+  },
+  getFormDetails: async (formId: string): Promise<{
+    success: boolean;
+    form: {
+      form_id: string;
+      title: string;
+      responder_uri: string;
+      question_map: Record<string, string>;
+    };
+  }> => {
+    const { data } = await api.get(`/google/forms/${formId}/details`);
+    return data;
+  },
+  syncCampaign: async (campaignId: string): Promise<{
+    success: boolean;
+    imported: number;
+    skipped_existing?: number;
+    skipped_out_of_window?: number;
+    skipped_other_campaign?: number;
+    last_google_sync_at?: string;
+    message?: string;
+  }> => {
+    const { data } = await api.post(`/campaigns/${campaignId}/surveys/sync-google`);
     return data;
   },
 };

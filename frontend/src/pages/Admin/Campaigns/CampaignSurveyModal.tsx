@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
   X,
@@ -21,8 +22,16 @@ import {
   Layers,
   CheckSquare,
   CircleDot,
+  Link2,
+  Upload,
+  Search,
+  CheckCircle2,
+  Folder,
+  FileText,
+  ChevronRight,
+  ArrowLeft,
 } from 'lucide-react';
-import { surveyApi, tripApi } from '../../../services/api';
+import { surveyApi, tripApi, googleFormsApi } from '../../../services/api';
 import { exportSurveysToExcel } from '../../../utils/surveyExcelExporter';
 import { SurveyQuestion, SurveyQuestionType } from '../../../types';
 import { Portal } from '../../../components/common/Portal';
@@ -49,6 +58,7 @@ export function CampaignSurveyModal({
   isOpen = true,
   onClose,
 }: CampaignSurveyModalProps) {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'config' | 'qr' | 'responses'>('qr');
   const campaignId = campaign?.id || campaign?._id;
 
@@ -72,11 +82,45 @@ export function CampaignSurveyModal({
   );
   const [questions, setQuestions] = useState<SurveyQuestion[]>([]);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  const [surveyMode, setSurveyMode] = useState<'internal' | 'google_form'>('internal');
+  const [externalGoogleFormUrl, setExternalGoogleFormUrl] = useState('');
 
-  // Tab 3: Responses state & Detail modal
+  // Google OAuth & Drive Picker State
+  const [googleFormId, setGoogleFormId] = useState('');
+  const [googleFormName, setGoogleFormName] = useState('');
+  const [includeHistorical, setIncludeHistorical] = useState(false);
+  const [googleStatus, setGoogleStatus] = useState<{
+    configured: boolean;
+    connected: boolean;
+    google_email?: string | null;
+  }>({ configured: false, connected: false, google_email: null });
+  const [googleStatusLoading, setGoogleStatusLoading] = useState(false);
+  const [driveForms, setDriveForms] = useState<Array<{
+    id?: string;
+    form_id: string;
+    name: string;
+    mime_type?: string;
+    is_folder?: boolean;
+    web_view_link: string;
+    modified_time: string;
+  }>>([]);
+  const [driveBreadcrumbs, setDriveBreadcrumbs] = useState<Array<{ id: string; name: string }>>([
+    { id: 'root', name: 'Drive của tôi' },
+  ]);
+  const driveFolderCacheRef = useRef<Record<string, any[]>>({});
+  const drivePrefetchingRef = useRef<Set<string>>(new Set());
+  const [driveSearch, setDriveSearch] = useState('');
+  const [loadingDriveForms, setLoadingDriveForms] = useState(false);
+  const [selectingFormId, setSelectingFormId] = useState<string | null>(null);
+  const [syncingGoogle, setSyncingGoogle] = useState(false);
+
+  // Tab 3: Responses state & Detail modal & CSV Import
   const [responsesLoading, setResponsesLoading] = useState(false);
   const [responses, setResponses] = useState<any[]>([]);
   const [selectedResponseForDetail, setSelectedResponseForDetail] = useState<any | null>(null);
+  const [importingCsv, setImportingCsv] = useState(false);
+  const [importSchoolId, setImportSchoolId] = useState<string>('');
+  const importFileRef = useRef<HTMLInputElement>(null);
 
   // 1. Load Destinations & Waypoints
   useEffect(() => {
@@ -150,6 +194,11 @@ export function CampaignSurveyModal({
             ? cfg.description
             : 'Vui lòng để lại thông tin để nhận tư vấn học bổng và chỉ tiêu tuyển sinh mới nhất.'
         );
+        setSurveyMode(cfg.mode === 'google_form' ? 'google_form' : 'internal');
+        setExternalGoogleFormUrl(cfg.external_google_form_url || '');
+        setGoogleFormId(cfg.google_form_id || '');
+        setGoogleFormName(cfg.google_form_name || '');
+        setIncludeHistorical(!!cfg.include_historical_responses);
         setIsCustomScope(!!cfg.is_custom);
 
         if (Array.isArray(cfg.questions) && cfg.questions.length > 0) {
@@ -263,11 +312,141 @@ export function CampaignSurveyModal({
     }
   };
 
+  // Google OAuth Status & Drive Folder Explorer Loaders (với RAM Cache + Hover Prefetch tức thì)
+  const currentDriveFolderId = driveBreadcrumbs[driveBreadcrumbs.length - 1]?.id || 'root';
+
+  const loadDriveForms = async (
+    searchText: string = '',
+    folderId: string = currentDriveFolderId,
+    forceRefresh: boolean = false
+  ) => {
+    const cacheKey = `${folderId}|${searchText.trim().toLowerCase()}`;
+    if (!forceRefresh && driveFolderCacheRef.current[cacheKey]) {
+      setDriveForms(driveFolderCacheRef.current[cacheKey]);
+      return;
+    }
+
+    try {
+      setLoadingDriveForms(true);
+      const res = await googleFormsApi.listForms(searchText, folderId, forceRefresh);
+      if (res?.forms) {
+        driveFolderCacheRef.current[cacheKey] = res.forms;
+        setDriveForms(res.forms);
+      }
+    } catch (err: any) {
+      console.error('Failed to list Google Drive items:', err);
+    } finally {
+      setLoadingDriveForms(false);
+    }
+  };
+
+  // Prefetch ngầm khi rê chuột lên thư mục -> lúc bấm mở sẽ hiện 0ms như trên máy tính
+  const handlePrefetchDriveFolder = (folderId: string) => {
+    const cacheKey = `${folderId}|`;
+    if (driveFolderCacheRef.current[cacheKey] || drivePrefetchingRef.current.has(cacheKey)) {
+      return;
+    }
+    drivePrefetchingRef.current.add(cacheKey);
+    googleFormsApi
+      .listForms('', folderId, false)
+      .then((res) => {
+        if (res?.forms) {
+          driveFolderCacheRef.current[cacheKey] = res.forms;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        drivePrefetchingRef.current.delete(cacheKey);
+      });
+  };
+
+  const handleOpenDriveFolder = (folder: { form_id: string; name: string }) => {
+    const nextCrumbs = [...driveBreadcrumbs, { id: folder.form_id, name: folder.name }];
+    setDriveBreadcrumbs(nextCrumbs);
+    setDriveSearch('');
+    loadDriveForms('', folder.form_id);
+  };
+
+  const handleNavigateBreadcrumb = (index: number) => {
+    const nextCrumbs = driveBreadcrumbs.slice(0, index + 1);
+    const targetId = nextCrumbs[nextCrumbs.length - 1]?.id || 'root';
+    setDriveBreadcrumbs(nextCrumbs);
+    setDriveSearch('');
+    loadDriveForms('', targetId);
+  };
+
+  const loadGoogleStatus = async () => {
+    try {
+      setGoogleStatusLoading(true);
+      const st = await googleFormsApi.getStatus();
+      setGoogleStatus({
+        configured: !!st.configured,
+        connected: !!st.connected,
+        google_email: st.google_email || null,
+      });
+      if (st.connected) {
+        await loadDriveForms(driveSearch, currentDriveFolderId);
+      } else {
+        setDriveForms([]);
+      }
+    } catch (err) {
+      console.error('Failed to check Google OAuth status:', err);
+    } finally {
+      setGoogleStatusLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'config' && surveyMode === 'google_form') {
+      loadGoogleStatus();
+    }
+  }, [isOpen, activeTab, surveyMode]);
+
+  const handleGoToSettingsForGoogle = () => {
+    onClose();
+    navigate('/admin/settings');
+  };
+
+  const handlePickDriveForm = async (form: { form_id: string; name: string; web_view_link: string }) => {
+    try {
+      setSelectingFormId(form.form_id);
+      const res = await googleFormsApi.getFormDetails(form.form_id);
+      const responderUri = res?.form?.responder_uri || form.web_view_link;
+      setGoogleFormId(form.form_id);
+      setGoogleFormName(res?.form?.title || form.name);
+      setExternalGoogleFormUrl(responderUri);
+    } catch (err: any) {
+      alert(err?.response?.data?.detail || 'Không thể đọc thông tin biểu mẫu này từ Google.');
+    } finally {
+      setSelectingFormId(null);
+    }
+  };
+
+  const handleSyncGoogleNow = async () => {
+    if (!campaignId) return;
+    try {
+      setSyncingGoogle(true);
+      const res = await googleFormsApi.syncCampaign(campaignId);
+      alert(res.message || `Đã đồng bộ ${res.imported} phiếu mới từ Google Form.`);
+      await loadResponses();
+    } catch (err: any) {
+      alert(err?.response?.data?.detail || 'Không thể đồng bộ từ Google Form. Vui lòng kiểm tra kết nối Google.');
+    } finally {
+      setSyncingGoogle(false);
+    }
+  };
+
   // Save config handler
   const handleSaveConfig = async () => {
     if (!campaignId) return;
 
-    if (questions.length === 0) {
+    if (surveyMode === 'google_form') {
+      const urlTrimmed = externalGoogleFormUrl.trim();
+      if (!urlTrimmed.startsWith('http://') && !urlTrimmed.startsWith('https://')) {
+        alert('Vui lòng chọn một Google Form từ Drive hoặc nhập đường dẫn Google Form hợp lệ (bắt đầu bằng https://).');
+        return;
+      }
+    } else if (questions.length === 0) {
       alert('Biểu mẫu phải có ít nhất 1 câu hỏi!');
       return;
     }
@@ -277,6 +456,11 @@ export function CampaignSurveyModal({
       const payload = {
         title: formTitle.trim() || 'Khảo Sát Nguyện Vọng Tuyển Sinh 2026',
         description: formDescription.trim(),
+        mode: surveyMode,
+        external_google_form_url: surveyMode === 'google_form' ? externalGoogleFormUrl.trim() : null,
+        google_form_id: surveyMode === 'google_form' ? googleFormId.trim() || null : null,
+        google_form_name: surveyMode === 'google_form' ? googleFormName.trim() || null : null,
+        include_historical_responses: surveyMode === 'google_form' ? includeHistorical : false,
         questions: questions.map((q) => ({
           ...q,
           title: q.title.trim() || 'Câu hỏi chưa đặt tên',
@@ -296,11 +480,35 @@ export function CampaignSurveyModal({
 
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to save survey config:', err);
-      alert('Không thể lưu cấu hình. Vui lòng kiểm tra lại.');
+      alert(err?.response?.data?.detail || 'Không thể lưu cấu hình. Vui lòng kiểm tra lại.');
     } finally {
       setConfigSaving(false);
+    }
+  };
+
+  const handleImportCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !campaignId) return;
+
+    const targetWpId = importSchoolId || selectedSchoolId || schoolList[0]?.waypoint_id || schoolList[0]?.id;
+    if (!targetWpId) {
+      alert('Chiến dịch chưa có điểm trường nào để gắn phiếu khảo sát.');
+      return;
+    }
+
+    try {
+      setImportingCsv(true);
+      const res = await surveyApi.importCampaignSurveys(campaignId, targetWpId, file);
+      alert(res.message || `Đã import ${res.imported} phiếu khảo sát.`);
+      await loadResponses();
+    } catch (err: any) {
+      console.error('Failed to import CSV:', err);
+      alert(err?.response?.data?.detail || 'Không thể import file khảo sát. Vui lòng kiểm tra định dạng CSV/Excel.');
+    } finally {
+      setImportingCsv(false);
     }
   };
 
@@ -681,6 +889,266 @@ export function CampaignSurveyModal({
                 </div>
               ) : (
                 <>
+                  {/* CHẾ ĐỘ BIỂU MẪU: FORM NỘI BỘ IRS HOẶC LINK GOOGLE FORM CÓ SẴN */}
+                  <div className="bg-white rounded-[6px] border border-slate-200 p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                    <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                      <Link2 className="w-4 h-4 text-[#0f3b7d]" />
+                      <span>Nguồn Biểu Mẫu Khảo Sát</span>
+                    </div>
+                    <div className="inline-flex rounded-[5px] border border-slate-200 bg-slate-100 p-0.5 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setSurveyMode('internal')}
+                        className={`px-3 py-1.5 rounded-[4px] text-xs font-bold transition cursor-pointer ${
+                          surveyMode === 'internal'
+                            ? 'bg-white text-[#0f3b7d] shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Form nội bộ IRS
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSurveyMode('google_form')}
+                        className={`px-3 py-1.5 rounded-[4px] text-xs font-bold transition cursor-pointer ${
+                          surveyMode === 'google_form'
+                            ? 'bg-white text-[#0f3b7d] shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Link Google Form có sẵn
+                      </button>
+                    </div>
+                  </div>
+
+                  {surveyMode === 'google_form' ? (
+                    <div className="bg-white rounded-[6px] border border-slate-200 shadow-2xs overflow-hidden">
+                      <div className="h-2 bg-[#0f3b7d] w-full" />
+                      <div className="p-5 space-y-4">
+                        {/* 1. CHỌN GOOGLE FORM TỪ GOOGLE DRIVE (Quản lý kết nối tại Cài đặt) */}
+                        <div className="rounded-[6px] border border-blue-200/80 bg-blue-50/40 p-4 space-y-3">
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                            <div>
+                              <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                <CheckCircle2
+                                  className={`w-4 h-4 ${
+                                    googleStatus.connected ? 'text-emerald-600' : 'text-slate-400'
+                                  }`}
+                                />
+                                <span>Chọn Google Form từ Google Drive</span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                {googleStatus.connected ? (
+                                  <>
+                                    Tài khoản Google:{' '}
+                                    <strong className="text-slate-800">{googleStatus.google_email || 'Google'}</strong>{' '}
+                                    (quản lý tại mục <strong>Cài đặt</strong>).
+                                  </>
+                                ) : (
+                                  'Chưa kết nối tài khoản Google. Vui lòng vào mục Cài đặt để kết nối 1 lần, sau đó chọn form trực tiếp tại đây.'
+                                )}
+                              </p>
+                            </div>
+
+                            {googleStatusLoading ? (
+                              <span className="text-xs text-slate-400 font-medium">Đang kiểm tra...</span>
+                            ) : googleStatus.connected ? (
+                              <button
+                                type="button"
+                                onClick={() => loadDriveForms(driveSearch, currentDriveFolderId, true)}
+                                disabled={loadingDriveForms}
+                                className="px-2.5 py-1.5 rounded-[5px] bg-white border border-slate-300 hover:border-[#0f3b7d] text-xs font-bold text-slate-700 flex items-center gap-1 cursor-pointer transition shrink-0"
+                              >
+                                <RefreshCw className={`w-3.5 h-3.5 ${loadingDriveForms ? 'animate-spin' : ''}`} />
+                                <span>Tải lại danh sách</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={handleGoToSettingsForGoogle}
+                                className="px-3.5 py-2 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition shrink-0"
+                              >
+                                <Settings className="w-3.5 h-3.5" />
+                                <span>Đi tới Cài đặt để kết nối</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Trình duyệt thư mục & Google Form trong Google Drive */}
+                          {googleStatus.connected && (
+                            <div className="space-y-2 pt-1">
+                              <div className="flex gap-2">
+                                <div className="relative flex-1">
+                                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                  <input
+                                    type="text"
+                                    value={driveSearch}
+                                    onChange={(e) => setDriveSearch(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        loadDriveForms(driveSearch, currentDriveFolderId);
+                                      }
+                                    }}
+                                    placeholder="Tìm thư mục hoặc Google Form trong Drive..."
+                                    className="w-full pl-8 pr-3 py-1.5 rounded-[5px] border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0f3b7d]"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => loadDriveForms(driveSearch, currentDriveFolderId)}
+                                  disabled={loadingDriveForms}
+                                  className="px-3 py-1.5 rounded-[5px] bg-white border border-slate-300 hover:border-[#0f3b7d] text-xs font-bold text-slate-700 cursor-pointer transition"
+                                >
+                                  Tìm
+                                </button>
+                              </div>
+
+                              {/* Thanh đường dẫn thư mục (Breadcrumb giống File Explorer) */}
+                              <div className="flex items-center gap-1 flex-wrap bg-white px-2.5 py-1.5 rounded-[5px] border border-slate-200 text-[11px]">
+                                {driveBreadcrumbs.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleNavigateBreadcrumb(driveBreadcrumbs.length - 2)}
+                                    className="p-1 mr-1 rounded hover:bg-slate-100 text-slate-600 cursor-pointer"
+                                    title="Quay lại thư mục trước"
+                                  >
+                                    <ArrowLeft className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {driveBreadcrumbs.map((crumb, idx) => {
+                                  const isLast = idx === driveBreadcrumbs.length - 1;
+                                  return (
+                                    <span key={crumb.id} className="inline-flex items-center gap-1">
+                                      {idx > 0 && <ChevronRight className="w-3 h-3 text-slate-400" />}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleNavigateBreadcrumb(idx)}
+                                        className={`px-1.5 py-0.5 rounded transition cursor-pointer ${
+                                          isLast
+                                            ? 'font-bold text-[#0f3b7d] bg-blue-50/70'
+                                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                                        }`}
+                                      >
+                                        {crumb.name}
+                                      </button>
+                                    </span>
+                                  );
+                                })}
+                                {driveSearch.trim() && (
+                                  <span className="ml-auto text-[10px] text-slate-400">
+                                    Kết quả tìm: &quot;{driveSearch.trim()}&quot;
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="bg-white rounded-[5px] border border-slate-200 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                {loadingDriveForms ? (
+                                  <div className="py-6 text-center text-xs text-slate-400">
+                                    Đang tải thư mục & biểu mẫu từ Google Drive...
+                                  </div>
+                                ) : driveForms.length === 0 ? (
+                                  <div className="py-6 text-center text-xs text-slate-400">
+                                    Thư mục này chưa có thư mục con hay Google Form nào.
+                                  </div>
+                                ) : (
+                                  driveForms.map((f) => {
+                                    if (f.is_folder) {
+                                      return (
+                                        <button
+                                          key={f.form_id}
+                                          type="button"
+                                          onMouseEnter={() => handlePrefetchDriveFolder(f.form_id)}
+                                          onClick={() => handleOpenDriveFolder(f)}
+                                          className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs text-slate-800 hover:bg-amber-50/60 transition cursor-pointer"
+                                        >
+                                          <span className="flex items-center gap-2 min-w-0">
+                                            <Folder className="w-4 h-4 text-amber-500 fill-amber-100 shrink-0" />
+                                            <span className="font-semibold truncate">{f.name}</span>
+                                          </span>
+                                          <span className="text-[11px] text-slate-400 flex items-center gap-0.5 shrink-0">
+                                            <span>Mở</span>
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                          </span>
+                                        </button>
+                                      );
+                                    }
+
+                                    const isSelected = googleFormId === f.form_id;
+                                    const isPicking = selectingFormId === f.form_id;
+                                    return (
+                                      <button
+                                        key={f.form_id}
+                                        type="button"
+                                        onClick={() => handlePickDriveForm(f)}
+                                        disabled={!!selectingFormId}
+                                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition cursor-pointer ${
+                                          isSelected
+                                            ? 'bg-blue-50 text-[#0f3b7d] font-bold'
+                                            : 'hover:bg-slate-50 text-slate-700'
+                                        }`}
+                                      >
+                                        <span className="flex items-center gap-2 min-w-0">
+                                          <FileText className="w-4 h-4 text-purple-600 shrink-0" />
+                                          <span className="truncate">{f.name}</span>
+                                        </span>
+                                        <span className="text-[11px] shrink-0">
+                                          {isPicking ? (
+                                            'Đang chọn...'
+                                          ) : isSelected ? (
+                                            <span className="text-emerald-600 font-bold flex items-center gap-1">
+                                              <Check className="w-3.5 h-3.5" /> Đã chọn
+                                            </span>
+                                          ) : (
+                                            <span className="text-[#0f3b7d] font-semibold">Chọn</span>
+                                          )}
+                                        </span>
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+
+                              {googleFormId && (
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-[5px] px-3 py-2">
+                                  <span>
+                                    Đang gắn: <strong>{googleFormName || googleFormId}</strong> — Tự động đồng bộ theo 3 lớp chống trùng.
+                                  </span>
+                                  <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer shrink-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={includeHistorical}
+                                      onChange={(e) => setIncludeHistorical(e.target.checked)}
+                                      className="rounded border-slate-300"
+                                    />
+                                    <span>Lấy cả phiếu cũ trước lúc gắn</span>
+                                  </label>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* 2. ĐƯỜNG DẪN GOOGLE FORM (Tự điền khi chọn từ Drive hoặc dán thủ công) */}
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            Đường dẫn Google Form <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="url"
+                            value={externalGoogleFormUrl}
+                            onChange={(e) => setExternalGoogleFormUrl(e.target.value)}
+                            placeholder="https://docs.google.com/forms/d/e/.../viewform"
+                            className="w-full px-3 py-2 rounded-[5px] border border-slate-300 text-xs sm:text-sm text-slate-800 focus:outline-none focus:border-[#0f3b7d]"
+                          />
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            Tự động điền khi chọn form từ Drive ở trên (hoặc bạn có thể dán link thủ công).
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
                   {/* GOOGLE FORM HEADER CARD */}
                   <div className="bg-white rounded-[6px] border border-slate-200 shadow-2xs overflow-hidden">
                     <div className="h-2 bg-[#0f3b7d] w-full" />
@@ -896,11 +1364,21 @@ export function CampaignSurveyModal({
                       <span>Thêm Câu Hỏi Mới</span>
                     </button>
                   </div>
+                    </>
+                  )}
 
                   {/* THANH LƯU CẤU HÌNH DƯỚI CÙNG */}
                   <div className="sticky bottom-0 bg-white/95 backdrop-blur-xs p-4 rounded-[6px] border border-slate-200 shadow-md flex items-center justify-between gap-3 mt-6">
                     <div className="text-xs text-slate-500">
-                      Tổng số câu hỏi: <strong className="text-slate-800">{questions.length}</strong>
+                      {surveyMode === 'google_form' ? (
+                        <span>
+                          Chế độ: <strong className="text-[#0f3b7d]">Google Form có sẵn</strong>
+                        </span>
+                      ) : (
+                        <span>
+                          Tổng số câu hỏi: <strong className="text-slate-800">{questions.length}</strong>
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-3">
@@ -922,8 +1400,8 @@ export function CampaignSurveyModal({
                           {configSaving
                             ? 'Đang lưu...'
                             : selectedScope === 'default'
-                            ? 'Lưu Form Chung Cho Chiến Dịch'
-                            : `Lưu Form Riêng Cho ${selectedScopeSchoolObj?.name || 'Điểm Trường'}`}
+                            ? 'Lưu Cấu Hình Chung Chiến Dịch'
+                            : `Lưu Cấu Hình Cho ${selectedScopeSchoolObj?.name || 'Điểm Trường'}`}
                         </span>
                       </button>
                     </div>
@@ -954,15 +1432,65 @@ export function CampaignSurveyModal({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => exportSurveysToExcel(responses, campaign.name)}
-                  disabled={responses.length === 0}
-                  className="px-4 py-2 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition shrink-0"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Xuất Excel Đầy Đủ ({responses.length})</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(googleFormId || campaign?.survey_config?.google_form_id) && (
+                    <button
+                      type="button"
+                      onClick={handleSyncGoogleNow}
+                      disabled={syncingGoogle}
+                      className="px-3 py-2 rounded-[5px] bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#0f3b7d] disabled:opacity-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                      title="Kéo ngay các phiếu mới nhất từ Google Form"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncingGoogle ? 'animate-spin' : ''}`} />
+                      <span>{syncingGoogle ? 'Đang đồng bộ...' : 'Đồng bộ Google Form'}</span>
+                    </button>
+                  )}
+
+                  {schoolList.length > 0 && (
+                    <>
+                      <select
+                        value={importSchoolId || selectedSchoolId || schoolList[0]?.waypoint_id || schoolList[0]?.id || ''}
+                        onChange={(e) => setImportSchoolId(e.target.value)}
+                        className="py-1.5 px-2.5 rounded-[5px] border border-slate-300 bg-slate-50 text-xs font-medium text-slate-700 max-w-[180px] truncate"
+                        title="Chọn điểm trường nhận phiếu khi Import"
+                      >
+                        {schoolList.map((s, idx) => (
+                          <option key={s.waypoint_id || s.id || idx} value={s.waypoint_id || s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        ref={importFileRef}
+                        type="file"
+                        accept=".csv,.xlsx,.xls"
+                        onChange={handleImportCsvFile}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => importFileRef.current?.click()}
+                        disabled={importingCsv}
+                        className="px-3 py-2 rounded-[5px] bg-white border border-slate-300 hover:border-[#0f3b7d] hover:text-[#0f3b7d] disabled:opacity-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                        title="Import file CSV/Excel tải từ Google Sheets"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{importingCsv ? 'Đang import...' : 'Import CSV/Excel'}</span>
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => exportSurveysToExcel(responses, campaign.name)}
+                    disabled={responses.length === 0}
+                    className="px-4 py-2 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition shrink-0"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Xuất Excel ({responses.length})</span>
+                  </button>
+                </div>
               </div>
 
               {/* Table */}

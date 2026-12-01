@@ -1,5 +1,5 @@
 import { useEffect, useRef, Fragment } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Location, Waypoint, NextHopCandidate } from '../../types';
@@ -58,6 +58,16 @@ interface MapViewProps {
   waypoints: Waypoint[];
   recommended: NextHopCandidate | null;
   route?: { lat: number; lng: number }[];
+  alternativeRoutes?: Array<{
+    index: number;
+    label: string;
+    summary?: string;
+    distance_text: string;
+    duration_text: string;
+    points: { lat: number; lng: number }[];
+  }>;
+  selectedRouteIndex?: number;
+  onSelectRoute?: (index: number) => void;
   tripRoute?: { lat: number; lng: number }[];
   onWaypointClick?: (waypoint: Waypoint) => void;
   onNavigate?: (waypoint: Waypoint) => void;
@@ -134,6 +144,9 @@ export function MapView({
   waypoints,
   recommended,
   route,
+  alternativeRoutes = [],
+  selectedRouteIndex = 0,
+  onSelectRoute,
   tripRoute,
   onWaypointClick,
   onNavigate,
@@ -334,6 +347,32 @@ export function MapView({
           dashArray="6, 8"
         />
       )}
+
+      {/* Các tuyến đường thay thế cho chặng đang đi (Click trực tiếp trên bản đồ để đổi tuyến né kẹt xe) */}
+      {alternativeRoutes
+        .filter((alt) => alt.index !== selectedRouteIndex && alt.points && alt.points.length > 1)
+        .map((alt) => (
+          <Polyline
+            key={`alt-route-${alt.index}`}
+            positions={alt.points.map((point) => [point.lat, point.lng])}
+            color="#64748B"
+            weight={6}
+            opacity={0.55}
+            eventHandlers={{
+              click: () => onSelectRoute?.(alt.index),
+            }}
+          >
+            <Tooltip sticky direction="top" opacity={0.95}>
+              <div className="text-xs font-semibold text-slate-800">
+                {alt.label}
+                {alt.summary ? ` · ${alt.summary}` : ''}
+                <span className="ml-1.5 text-slate-500">
+                  ({alt.distance_text} · {alt.duration_text})
+                </span>
+              </div>
+            </Tooltip>
+          </Polyline>
+        ))}
 
       {/* Tuyến đường dẫn đến điểm tiếp theo (Active Navigation Leg - Đường dẫn trực quan 2 lớp) */}
       {route && route.length > 1 && (

@@ -8,6 +8,7 @@ interface VisitLogTabProps {
   waypointId?: string;
   logs: VisitLog[];
   isLoading: boolean;
+  readOnly?: boolean;
   onUpdate: () => void;
 }
 
@@ -21,7 +22,7 @@ const parseSafeDate = (dateVal?: string | Date | null): Date | null => {
   return isNaN(d.getTime()) ? new Date(str) : d;
 };
 
-export const VisitLogTab: React.FC<VisitLogTabProps> = ({ logs, isLoading, onUpdate }) => {
+export const VisitLogTab: React.FC<VisitLogTabProps> = ({ logs, isLoading, readOnly = false, onUpdate }) => {
   const [showAllImages, setShowAllImages] = useState<{[key: string]: boolean}>({});
 
   const handleDownloadImage = async (imageId: string, filename?: string) => {
@@ -110,7 +111,7 @@ export const VisitLogTab: React.FC<VisitLogTabProps> = ({ logs, isLoading, onUpd
               )}
             </div>
 
-            {!log.id.startsWith('auto-visit-') && (
+            {!readOnly && !log.id.startsWith('auto-visit-') && (
               <button
                 onClick={() => {
                   if (window.confirm('Xóa lịch sử này?')) {

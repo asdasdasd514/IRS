@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, RefreshCw, MapPin, Menu, Utensils, Search, X, QrCode, StickyNote } from 'lucide-react';
+import { ArrowLeft, RefreshCw, MapPin, Menu, Utensils, Search, X, QrCode, StickyNote, Navigation } from 'lucide-react';
 import polyline from '@mapbox/polyline';
 
 import { MapView, BottomSheet, WaypointInfoModal, TripAuditHistoryModal, QuickNoteModal } from '../../components';
@@ -51,6 +51,17 @@ export const TripMapPage: React.FC = () => {
     isWithinRange: boolean;
   } | null>(null);
   const [route, setRoute] = useState<{ lat: number; lng: number }[] | null>(null);
+  const [routeOptions, setRouteOptions] = useState<Array<{
+    index: number;
+    label: string;
+    summary?: string;
+    distance_meters: number;
+    distance_text: string;
+    duration_seconds: number;
+    duration_text: string;
+    points: { lat: number; lng: number }[];
+  }>>([]);
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState<number>(0);
   const [showVisitedSheet, setShowVisitedSheet] = useState(false);
   const [waypointTickets, setWaypointTickets] = useState<Record<string, number>>({});
   const [centerTrigger, setCenterTrigger] = useState(0);
@@ -102,6 +113,25 @@ export const TripMapPage: React.FC = () => {
   }, [trip]);
 
   const isTripCompleted = trip?.status === 'completed';
+
+  // Kiểm tra chiến dịch đã quá ngày kết thúc (end_date < hôm nay theo giờ VN UTC+7)
+  const { isCampaignExpired, campaignEndDateDisplay } = useMemo(() => {
+    const rawEnd = (trip as any)?.campaign_end_date || (trip as any)?.end_date;
+    if (!rawEnd || typeof rawEnd !== 'string') {
+      return { isCampaignExpired: false, campaignEndDateDisplay: '' };
+    }
+    const endDateStr = rawEnd.trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(endDateStr)) {
+      return { isCampaignExpired: false, campaignEndDateDisplay: '' };
+    }
+    const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+    const todayVnStr = nowVn.toISOString().slice(0, 10);
+    const [y, m, d] = endDateStr.split('-');
+    return {
+      isCampaignExpired: todayVnStr > endDateStr,
+      campaignEndDateDisplay: `${d}/${m}/${y}`,
+    };
+  }, [trip]);
 
   const displayWaypoints = useMemo(() => {
     return rawWaypointsSource
@@ -177,6 +207,8 @@ export const TripMapPage: React.FC = () => {
     if (isTripCompleted) {
       setNextHop(null as any, []);
       setRoute(null);
+      setRouteOptions([]);
+      setSelectedRouteIndex(0);
       return;
     }
 
@@ -188,7 +220,7 @@ export const TripMapPage: React.FC = () => {
       });
       setNextHop(response.recommended, response.alternatives);
 
-      // Fetch route to recommended waypoint
+      // Fetch route (kèm các tuyến thay thế từ vị trí hiện tại -> điểm trường tiếp theo)
       if (response.recommended) {
         try {
           const routeData = await tripApi.getDirections(
@@ -199,14 +231,50 @@ export const TripMapPage: React.FC = () => {
             response.recommended.waypoint.lng
           );
 
-          // Decode Google Maps polyline
-          if (routeData?.polyline) {
+          if (routeData?.routes && routeData.routes.length > 0) {
+            const parsedOptions = routeData.routes
+              .map((r, idx) => {
+                let pts: { lat: number; lng: number }[] = [];
+                if (Array.isArray(r.route_geometry) && r.route_geometry.length > 1) {
+                  pts = r.route_geometry.map(([lat, lng]) => ({ lat, lng }));
+                } else if (r.polyline) {
+                  pts = polyline.decode(r.polyline).map(([lat, lng]: [number, number]) => ({ lat, lng }));
+                }
+                return {
+                  index: typeof r.index === 'number' ? r.index : idx,
+                  label: r.label || (idx === 0 ? 'Tuyến tối ưu' : `Tuyến thay thế ${idx}`),
+                  summary: r.summary || '',
+                  distance_meters: r.distance_meters,
+                  distance_text: r.distance_text,
+                  duration_seconds: r.duration_seconds,
+                  duration_text: r.duration_text,
+                  points: pts,
+                };
+              })
+              .filter((r) => r.points.length > 1);
+
+            if (parsedOptions.length > 0) {
+              setRouteOptions(parsedOptions);
+              setSelectedRouteIndex(parsedOptions[0].index);
+              setRoute(parsedOptions[0].points);
+            } else {
+              setRouteOptions([]);
+              setSelectedRouteIndex(0);
+              setRoute([
+                currentLocation,
+                { lat: response.recommended.waypoint.lat, lng: response.recommended.waypoint.lng }
+              ]);
+            }
+          } else if (routeData?.polyline) {
             const decoded = polyline.decode(routeData.polyline);
-            // Convert from [lat, lng] to {lat, lng} format
             const routePoints = decoded.map(([lat, lng]: [number, number]) => ({ lat, lng }));
+            setRouteOptions([]);
+            setSelectedRouteIndex(0);
             setRoute(routePoints);
           } else {
             // Fallback: straight line
+            setRouteOptions([]);
+            setSelectedRouteIndex(0);
             setRoute([
               currentLocation,
               { lat: response.recommended.waypoint.lat, lng: response.recommended.waypoint.lng }
@@ -214,7 +282,8 @@ export const TripMapPage: React.FC = () => {
           }
         } catch (err) {
           console.error('Error fetching route:', err);
-          // Fallback: straight line
+          setRouteOptions([]);
+          setSelectedRouteIndex(0);
           setRoute([
             currentLocation,
             { lat: response.recommended.waypoint.lat, lng: response.recommended.waypoint.lng }
@@ -222,10 +291,14 @@ export const TripMapPage: React.FC = () => {
         }
       } else {
         setRoute(null);
+        setRouteOptions([]);
+        setSelectedRouteIndex(0);
       }
     } catch (error) {
       console.error('Error fetching next hop:', error);
       setRoute(null);
+      setRouteOptions([]);
+      setSelectedRouteIndex(0);
     } finally {
       setIsLoadingNextHop(false);
     }
@@ -387,6 +460,50 @@ export const TripMapPage: React.FC = () => {
     [currentLocation, nextHop, route]
   );
 
+  // Chọn tuyến đường thay thế cho chặng hiện tại (từ GPS hiện tại -> điểm trường tiếp theo)
+  const handleSelectRoute = useCallback(
+    (routeIdx: number) => {
+      const target = routeOptions.find((r) => r.index === routeIdx);
+      if (!target) return;
+      setSelectedRouteIndex(target.index);
+      setRoute(target.points);
+    },
+    [routeOptions]
+  );
+
+  // Mở Google Maps chế độ Né kẹt xe Live Traffic (không ghim via-points OSRM)
+  const handleNavigateLiveTraffic = useCallback(
+    (waypoint: Waypoint) => {
+      if (!currentLocation) {
+        window.open(getGoogleMapsPlaceUrl(waypoint), '_blank', 'noopener,noreferrer');
+        return;
+      }
+      const url = buildGoogleMapsDirectionsUrl(
+        currentLocation,
+        { lat: waypoint.lat, lng: waypoint.lng },
+        undefined,
+        'driving',
+        true
+      );
+      window.open(url, '_blank', 'noopener,noreferrer');
+    },
+    [currentLocation]
+  );
+
+  // Đồng bộ thông số km / phút hiển thị theo tuyến thay thế đang chọn
+  const activeNextHop = useMemo(() => {
+    if (!nextHop) return null;
+    const selectedOpt = routeOptions.find((r) => r.index === selectedRouteIndex);
+    if (!selectedOpt) return nextHop;
+    return {
+      ...nextHop,
+      distance_meters: selectedOpt.distance_meters,
+      distance_text: selectedOpt.distance_text,
+      duration_seconds: selectedOpt.duration_seconds,
+      duration_text: selectedOpt.duration_text,
+    };
+  }, [nextHop, routeOptions, selectedRouteIndex]);
+
   // Hoàn thành ghé quán ăn/điểm dừng chân (không cần kiểm tra bán kính GPS 30m, không thu phiếu)
   const handleCompleteRestStop = useCallback(async (waypoint: Waypoint) => {
     if (!tripId) return;
@@ -446,6 +563,7 @@ export const TripMapPage: React.FC = () => {
   // Check-in handler với quy tắc bán kính 200m
   const handleCheckIn = useCallback(
     (waypoint: Waypoint) => {
+      if (isTripCompleted) return;
       // Nếu là quán ăn / điểm dừng chân, chuyển ngay sang xử lý ghé quán (không bán kính GPS 200m, không phiếu)
       if (waypoint.type === 'REST_STOP') {
         handleCompleteRestStop(waypoint);
@@ -597,6 +715,11 @@ export const TripMapPage: React.FC = () => {
 
   const handleCompleteTripAndReport = async () => {
     if (!tripId) return;
+    // Nếu chuyến đi đã hoàn thành -> chuyển thẳng sang xem báo cáo, không gọi lại API tạo báo cáo mới
+    if (isTripCompleted) {
+      navigate(`/reports?campaign_id=${(trip as any)?.campaign_id || tripId}`);
+      return;
+    }
     if (!window.confirm('Xác nhận hoàn thành chuyến đi và lập báo cáo tổng kết tuyển sinh?')) {
       return;
     }
@@ -771,17 +894,89 @@ export const TripMapPage: React.FC = () => {
           key={tripId}
           currentLocation={currentLocation}
           waypoints={displayWaypoints}
-          recommended={nextHop}
+          recommended={activeNextHop}
           route={route || undefined}
+          alternativeRoutes={routeOptions}
+          selectedRouteIndex={selectedRouteIndex}
+          onSelectRoute={handleSelectRoute}
           tripRoute={tripRoute}
           onWaypointClick={handleWaypointClick}
           onNavigate={handleNavigate}
-          onCompleteRestStop={handleCompleteRestStop}
-          onRemoveRestStop={handleRemoveRestStop}
+          onCompleteRestStop={isTripCompleted ? undefined : handleCompleteRestStop}
+          onRemoveRestStop={isTripCompleted ? undefined : handleRemoveRestStop}
           centerTrigger={centerTrigger}
-          nearbyPlaces={nearbyPlaces}
-          onAddPlaceToRoute={handleAddPlaceToRoute}
+          nearbyPlaces={isTripCompleted ? [] : nearbyPlaces}
+          onAddPlaceToRoute={isTripCompleted ? undefined : handleAddPlaceToRoute}
         />
+
+        {/* Banner chế độ chỉ xem khi chuyến đi đã hoàn thành (né cụm nút zoom +/- góc trên trái) */}
+        {isTripCompleted && (
+          <div className="absolute top-3 left-14 right-16 md:right-auto z-[999] pointer-events-auto">
+            <div className="bg-slate-900/90 backdrop-blur-md text-white rounded-xl shadow-lg px-3.5 py-2 inline-flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span>Chuyến đi đã hoàn thành — Chế độ chỉ xem</span>
+              </span>
+              {isCampaignExpired && campaignEndDateDisplay && (
+                <span className="text-[11px] text-slate-300">
+                  (Hết hạn {campaignEndDateDisplay})
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Thanh chọn tuyến đường thay thế & Né kẹt xe cho chặng đang đi */}
+        {!isTripCompleted && activeNextHop && !showFoodSearch && (routeOptions.length > 1 || currentLocation) && (
+          <div className="absolute top-3 left-3 right-16 md:right-auto md:max-w-[540px] z-[999] pointer-events-auto">
+            <div className="bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/90 p-2 flex flex-wrap items-center gap-1.5">
+              {routeOptions.length > 1 &&
+                routeOptions.map((opt) => {
+                  const isActive = opt.index === selectedRouteIndex;
+                  return (
+                    <button
+                      key={opt.index}
+                      type="button"
+                      onClick={() => handleSelectRoute(opt.index)}
+                      className={`px-2.5 py-1.5 rounded-lg text-left transition cursor-pointer border text-[11px] leading-tight ${
+                        isActive
+                          ? 'bg-[#0f3b7d] text-white border-[#0f3b7d] shadow-xs'
+                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      <div className="font-bold flex items-center gap-1">
+                        <span>{opt.label}</span>
+                        <span className={isActive ? 'text-blue-200 font-semibold' : 'text-slate-500 font-normal'}>
+                          · {opt.distance_text} ({opt.duration_text})
+                        </span>
+                      </div>
+                      {opt.summary && (
+                        <div
+                          className={`text-[10px] truncate max-w-[200px] ${
+                            isActive ? 'text-blue-100' : 'text-slate-500'
+                          }`}
+                        >
+                          Qua {opt.summary}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+
+              {currentLocation && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigateLiveTraffic(activeNextHop.waypoint)}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer shrink-0"
+                  title="Mở Google Maps tự động né kẹt xe theo giao thông thời gian thực"
+                >
+                  <Navigation className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Né kẹt xe (Google Maps)</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
 
         {/* Floating Food Search Card */}
@@ -933,17 +1128,19 @@ export const TripMapPage: React.FC = () => {
 
         {/* Floating Buttons (Top-Right) */}
         <div className="absolute right-4 top-4 z-[1000] flex flex-col gap-3 pointer-events-auto">
-          {/* Recalculate button */}
-          <button
-            onClick={fetchNextHop}
-            disabled={isLoadingNextHop}
-            className={`bg-white p-3 rounded-full shadow-lg hover:bg-gray-50 active:bg-gray-100 ${
-              isLoadingNextHop ? 'animate-spin' : ''
-            }`}
-            title="Tính lại lộ trình"
-          >
-            <RefreshCw className="w-5 h-5 text-primary-600" />
-          </button>
+          {/* Recalculate button (chỉ hiện khi chuyến đi chưa hoàn thành) */}
+          {!isTripCompleted && (
+            <button
+              onClick={fetchNextHop}
+              disabled={isLoadingNextHop}
+              className={`bg-white p-3 rounded-full shadow-lg hover:bg-gray-50 active:bg-gray-100 ${
+                isLoadingNextHop ? 'animate-spin' : ''
+              }`}
+              title="Tính lại lộ trình"
+            >
+              <RefreshCw className="w-5 h-5 text-primary-600" />
+            </button>
+          )}
 
           {/* Center on location */}
           <button
@@ -954,56 +1151,61 @@ export const TripMapPage: React.FC = () => {
             <MapPin className="w-5 h-5 text-slate-700" />
           </button>
 
-          {/* Quick QR Survey Button - Điều hướng sang trang QR riêng */}
-          <button
-            onClick={() => navigate(`/trips/${tripId}/qr`)}
-            className="bg-white p-3 rounded-full shadow-lg hover:bg-indigo-50 active:bg-indigo-100 text-indigo-700 transition cursor-pointer"
-            title="Mở trang mã QR Khảo sát trường học"
-          >
-            <QrCode className="w-5 h-5" />
-          </button>
+          {/* Các nút thao tác thực địa (Ẩn hoàn toàn khi chuyến đi đã hoàn thành) */}
+          {!isTripCompleted && (
+            <>
+              {/* Quick QR Survey Button */}
+              <button
+                onClick={() => navigate(`/trips/${tripId}/qr`)}
+                className="bg-white p-3 rounded-full shadow-lg hover:bg-indigo-50 active:bg-indigo-100 text-indigo-700 transition cursor-pointer"
+                title="Mở trang mã QR Khảo sát trường học"
+              >
+                <QrCode className="w-5 h-5" />
+              </button>
 
-          {/* Quick Field Note Button - Mở Modal Ghi chú nhanh thực địa */}
-          <button
-            onClick={() => setShowQuickNoteModal(true)}
-            className="bg-white p-3 rounded-full shadow-lg hover:bg-amber-50 active:bg-amber-100 text-amber-600 transition cursor-pointer"
-            title="Ghi chú nhanh thực địa"
-          >
-            <StickyNote className="w-5 h-5" />
-          </button>
+              {/* Quick Field Note Button */}
+              <button
+                onClick={() => setShowQuickNoteModal(true)}
+                className="bg-white p-3 rounded-full shadow-lg hover:bg-amber-50 active:bg-amber-100 text-amber-600 transition cursor-pointer"
+                title="Ghi chú nhanh thực địa"
+              >
+                <StickyNote className="w-5 h-5" />
+              </button>
 
-          {/* Find nearby places button with active state & badge */}
-          <div className="relative">
-            <button
-              onClick={() => setShowFoodSearch((prev) => !prev)}
-              className={`p-3 rounded-full shadow-lg transition-all ${
-                showFoodSearch || nearbyPlaces.length > 0
-                  ? 'bg-orange-600 text-white ring-4 ring-orange-200 shadow-orange-300'
-                  : 'bg-orange-500 hover:bg-orange-600 active:bg-orange-700 text-white'
-              }`}
-              title="Tìm quán / chỗ bán đồ ăn dọc tuyến đường"
-            >
-              <Utensils className={`w-5 h-5 ${isSearchingPlaces ? 'animate-pulse' : ''}`} />
-            </button>
-            {nearbyPlaces.length > 0 && (
-              <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-white shadow">
-                {nearbyPlaces.length}
-              </span>
-            )}
-          </div>
+              {/* Find nearby places button */}
+              <div className="relative">
+                <button
+                  onClick={() => setShowFoodSearch((prev) => !prev)}
+                  className={`p-3 rounded-full shadow-lg transition-all ${
+                    showFoodSearch || nearbyPlaces.length > 0
+                      ? 'bg-orange-600 text-white ring-4 ring-orange-200 shadow-orange-300'
+                      : 'bg-orange-500 hover:bg-orange-600 active:bg-orange-700 text-white'
+                  }`}
+                  title="Tìm quán / chỗ bán đồ ăn dọc tuyến đường"
+                >
+                  <Utensils className={`w-5 h-5 ${isSearchingPlaces ? 'animate-pulse' : ''}`} />
+                </button>
+                {nearbyPlaces.length > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-white shadow">
+                    {nearbyPlaces.length}
+                  </span>
+                )}
+              </div>
 
-          {/* Clear nearby places if showing */}
-          {nearbyPlaces.length > 0 && (
-            <button
-              onClick={() => {
-                setNearbyPlaces([]);
-                setShowFoodSearch(false);
-              }}
-              className="bg-red-500 p-3 rounded-full shadow-lg hover:bg-red-600 active:bg-red-700 text-white font-bold"
-              title="Xóa địa điểm tìm được"
-            >
-              ×
-            </button>
+              {/* Clear nearby places if showing */}
+              {nearbyPlaces.length > 0 && (
+                <button
+                  onClick={() => {
+                    setNearbyPlaces([]);
+                    setShowFoodSearch(false);
+                  }}
+                  className="bg-red-500 p-3 rounded-full shadow-lg hover:bg-red-600 active:bg-red-700 text-white font-bold"
+                  title="Xóa địa điểm tìm được"
+                >
+                  ×
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -1011,7 +1213,7 @@ export const TripMapPage: React.FC = () => {
         <BottomSheet
           isExpanded={bottomSheetExpanded}
           onToggle={() => setBottomSheetExpanded(!bottomSheetExpanded)}
-          recommended={nextHop}
+          recommended={activeNextHop}
           alternatives={alternatives}
           totalUnvisited={unvisitedSchools.length}
           totalUnvisitedSchools={unvisitedSchools.length}
@@ -1050,16 +1252,18 @@ export const TripMapPage: React.FC = () => {
             </div>
 
             <div className="p-4 space-y-2">
-              <button
-                onClick={() => {
-                  navigate(`/trips/${tripId}/edit`);
-                  setMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-gray-100"
-              >
-                <span>✏️</span>
-                <span>Chỉnh sửa chuyến đi</span>
-              </button>
+              {!isTripCompleted && (
+                <button
+                  onClick={() => {
+                    navigate(`/trips/${tripId}/edit`);
+                    setMenuOpen(false);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-gray-100"
+                >
+                  <span>✏️</span>
+                  <span>Chỉnh sửa chuyến đi</span>
+                </button>
+              )}
 
               <button
                 onClick={() => {
@@ -1072,37 +1276,55 @@ export const TripMapPage: React.FC = () => {
                 <span>Lịch sử chỉnh sửa lộ trình</span>
               </button>
 
-              <button
-                onClick={() => {
-                  setMenuOpen(false);
-                  navigate(`/trips/${tripId}/qr`);
-                }}
-                className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-indigo-50 text-indigo-800 text-left font-medium transition cursor-pointer"
-              >
-                <span>📱</span>
-                <span>Mã QR Khảo sát tuyển sinh</span>
-              </button>
+              {!isTripCompleted && (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate(`/trips/${tripId}/qr`);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-indigo-50 text-indigo-800 text-left font-medium transition cursor-pointer"
+                >
+                  <span>📱</span>
+                  <span>Mã QR Khảo sát tuyển sinh</span>
+                </button>
+              )}
 
-              <button
-                onClick={() => {
-                  setMenuOpen(false);
-                  handleCompleteTripAndReport();
-                }}
-                className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-emerald-50 text-emerald-800 text-left font-medium transition cursor-pointer"
-              >
-                <span>📊</span>
-                <span>Hoàn thành & Báo cáo tuyển sinh</span>
-              </button>
+              {isTripCompleted ? (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate(`/reports?campaign_id=${(trip as any)?.campaign_id || tripId}`);
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-emerald-50 text-emerald-800 text-left font-medium transition cursor-pointer"
+                >
+                  <span>📊</span>
+                  <span>Xem Báo cáo tuyển sinh</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleCompleteTripAndReport();
+                  }}
+                  className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-emerald-50 text-emerald-800 text-left font-medium transition cursor-pointer"
+                >
+                  <span>📊</span>
+                  <span>Hoàn thành &amp; Báo cáo tuyển sinh</span>
+                </button>
+              )}
 
-              <button
-                onClick={handleOpenCreateNextTripModal}
-                disabled={isCreatingNextTrip}
-                className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-blue-50 text-[#0f3b7d] text-left font-bold transition cursor-pointer"
-                title="Tạo chuyến đi tiếp theo cho đợt tuyển sinh mới"
-              >
-                <span>🚗</span>
-                <span>Chuyến đi mới</span>
-              </button>
+              {/* Chỉ cho phép tạo chuyến đi tiếp theo nếu chiến dịch CHƯA quá ngày kết thúc (end_date) */}
+              {!isCampaignExpired && (
+                <button
+                  onClick={handleOpenCreateNextTripModal}
+                  disabled={isCreatingNextTrip}
+                  className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-blue-50 text-[#0f3b7d] text-left font-bold transition cursor-pointer"
+                  title="Tạo chuyến đi tiếp theo cho đợt tuyển sinh mới"
+                >
+                  <span>🚗</span>
+                  <span>Chuyến đi mới</span>
+                </button>
+              )}
             </div>
 
             {/* Location Error */}
@@ -1125,6 +1347,7 @@ export const TripMapPage: React.FC = () => {
       <WaypointInfoModal
         waypoint={selectedWaypoint}
         isOpen={showWaypointModal}
+        readOnly={isTripCompleted}
         onClose={() => {
           setShowWaypointModal(false);
           setSelectedWaypoint(null);

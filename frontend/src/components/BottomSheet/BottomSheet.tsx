@@ -392,10 +392,14 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 <button
                   onClick={onCompleteTripAndReport}
                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[5px] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
-                  title="Hoàn thành chuyến đi và lập báo cáo tổng kết"
+                  title={
+                    trip?.status === 'completed'
+                      ? 'Xem báo cáo tổng kết chuyến đi'
+                      : 'Hoàn thành chuyến đi và lập báo cáo tổng kết'
+                  }
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Tạo báo cáo</span>
+                  <span>{trip?.status === 'completed' ? 'Xem báo cáo' : 'Tạo báo cáo'}</span>
                 </button>
               )}
               <button
@@ -429,15 +433,21 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
             {/* Nút hành động góc phải */}
             <div className="flex items-center gap-1 shrink-0 ml-1">
-              {/* Nút Hoàn thành & Báo cáo nhanh trong thẻ mở rộng */}
+              {/* Nút Hoàn thành / Xem Báo cáo nhanh trong thẻ mở rộng */}
               {onCompleteTripAndReport && (
                 <button
                   onClick={onCompleteTripAndReport}
                   className="p-1.5 px-2.5 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer mr-1"
-                  title="Hoàn thành chuyến đi & Lập báo cáo tuyển sinh"
+                  title={
+                    trip?.status === 'completed'
+                      ? 'Xem báo cáo tổng kết tuyển sinh'
+                      : 'Hoàn thành chuyến đi & Lập báo cáo tuyển sinh'
+                  }
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span className="text-[11px] hidden sm:inline">Báo cáo & Excel</span>
+                  <span className="text-[11px] hidden sm:inline">
+                    {trip?.status === 'completed' ? 'Xem báo cáo' : 'Báo cáo & Excel'}
+                  </span>
                 </button>
               )}
 

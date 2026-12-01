@@ -12,7 +12,6 @@ import {
   X,
   Eye,
   Navigation,
-  Calendar,
   RefreshCw,
   Building2,
   StickyNote,
@@ -20,6 +19,8 @@ import {
 import { visitApi, campaignApi, schoolApi } from '../../../services/api';
 import { formatDateTime } from '../../../utils/formatters';
 import { Portal } from '../../../components/common/Portal';
+import { DatePicker } from '../../../components/common/DatePicker';
+import { SearchableSelect } from '../../../components/common/SearchableSelect';
 
 export const AdminVisitsPage: React.FC = () => {
   // Filter states
@@ -215,48 +216,45 @@ export const AdminVisitsPage: React.FC = () => {
 
           {/* Lọc theo Điểm trường */}
           <div>
-            <select
+            <SearchableSelect
               value={selectedSchoolId}
-              onChange={(e) => setSelectedSchoolId(e.target.value)}
-              className="w-full py-2 px-3 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 bg-white focus:outline-none focus:border-[#0f3b7d] transition cursor-pointer"
-            >
-              <option value="">Tất cả điểm trường ({schools.length})</option>
-              {schools.map((s: any) => (
-                <option key={s.id || s._id} value={s.id || s._id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSchoolId}
+              clearValue=""
+              placeholder={`Tất cả điểm trường (${schools.length})`}
+              searchPlaceholder="Tìm điểm trường..."
+              options={[
+                { value: '', label: `Tất cả điểm trường (${schools.length})` },
+                ...schools.map((s: any) => ({ value: s.id || s._id, label: s.name })),
+              ]}
+              buttonClassName="py-2 text-xs sm:text-sm"
+            />
           </div>
 
           {/* Lọc theo Chiến dịch */}
           <div>
-            <select
+            <SearchableSelect
               value={selectedCampaignId}
-              onChange={(e) => setSelectedCampaignId(e.target.value)}
-              className="w-full py-2 px-3 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 bg-white focus:outline-none focus:border-[#0f3b7d] transition cursor-pointer"
-            >
-              <option value="">Tất cả chiến dịch ({campaigns.length})</option>
-              {campaigns.map((c: any) => (
-                <option key={c.id || c._id} value={c.id || c._id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedCampaignId}
+              clearValue=""
+              placeholder={`Tất cả chiến dịch (${campaigns.length})`}
+              searchPlaceholder="Tìm chiến dịch..."
+              options={[
+                { value: '', label: `Tất cả chiến dịch (${campaigns.length})` },
+                ...campaigns.map((c: any) => ({ value: c.id || c._id, label: c.name })),
+              ]}
+              buttonClassName="py-2 text-xs sm:text-sm"
+            />
           </div>
 
           {/* Lọc theo Ngày tham quan */}
           <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full pl-9 pr-2.5 py-2 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 bg-white focus:outline-none focus:border-[#0f3b7d] transition cursor-pointer"
-                title="Lọc theo ngày tham quan"
-              />
-            </div>
+            <DatePicker
+              value={selectedDate}
+              onChange={setSelectedDate}
+              placeholder="Lọc theo ngày..."
+              className="flex-1"
+              inputClassName="py-2 bg-white text-xs sm:text-sm"
+            />
 
             {(selectedSchoolId || selectedCampaignId || selectedDate || searchTerm) && (
               <button

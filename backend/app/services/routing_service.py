@@ -753,6 +753,95 @@ class RoutingService:
 
         return None
 
+    async def get_osrm_alternative_routes(
+        self,
+        origin: Tuple[float, float],
+        dest: Tuple[float, float],
+        max_alternatives: int = 3
+    ) -> List[dict]:
+        """
+        Truy vấn OSRM lấy tối đa 3 phương án đường đi thực tế (tuyến chính + tuyến thay thế)
+        từ vị trí hiện tại (origin) đến điểm trường mục tiêu (dest).
+        Kèm tên trục đường chính (summary) để tài xế dễ chọn tuyến né kẹt xe.
+        """
+        lat1, lng1 = origin
+        lat2, lng2 = dest
+        try:
+            import httpx
+            url = (
+                f"http://router.project-osrm.org/route/v1/driving/"
+                f"{lng1},{lat1};{lng2},{lat2}"
+                f"?overview=full&geometries=geojson&steps=true&alternatives={max_alternatives}"
+            )
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.get(url, headers={"User-Agent": "IRS-Admissions-App/1.0"})
+                if resp.status_code != 200:
+                    return []
+                data = resp.json()
+
+            raw_routes = data.get("routes") or []
+            if not raw_routes:
+                return []
+
+            # Sắp xếp tuyến tối ưu nhất lên đầu theo quãng đường + thời gian
+            sorted_routes = sorted(
+                raw_routes,
+                key=lambda r: float(r.get("distance", 0.0)) + float(r.get("duration", 0.0)) * 10.0
+            )[:max_alternatives]
+
+            parsed_routes: List[dict] = []
+            seen_signatures = set()
+
+            for r in sorted_routes:
+                dist_m = float(r.get("distance", 0.0))
+                coords = [[c[1], c[0]] for c in r.get("geometry", {}).get("coordinates", [])]
+                if len(coords) < 2:
+                    continue
+
+                # Trích xuất tên trục đường chính (summary) từ leg hoặc step dài nhất
+                summary = ""
+                legs = r.get("legs") or []
+                if legs:
+                    summary = (legs[0].get("summary") or "").strip()
+                    if not summary:
+                        steps = legs[0].get("steps") or []
+                        longest_step = max(
+                            (s for s in steps if (s.get("name") or "").strip()),
+                            key=lambda s: float(s.get("distance", 0.0)),
+                            default=None
+                        )
+                        if longest_step:
+                            summary = (longest_step.get("name") or "").strip()
+
+                # Khử trùng lặp nếu 2 tuyến giống hệt nhau về quãng đường & trục đường
+                sig = (round(dist_m, -1), summary.lower())
+                if sig in seen_signatures:
+                    continue
+                seen_signatures.add(sig)
+
+                dur_s = self.calculate_vietnam_travel_duration_seconds(dist_m)
+                encoded = polyline.encode(coords)
+                idx = len(parsed_routes)
+                label = "Tuyến tối ưu" if idx == 0 else f"Tuyến thay thế {idx}"
+
+                parsed_routes.append({
+                    "index": idx,
+                    "label": label,
+                    "summary": summary,
+                    "distance_meters": int(round(dist_m)),
+                    "distance_text": f"{dist_m / 1000:.1f} km" if dist_m >= 1000 else f"{int(dist_m)} m",
+                    "duration_seconds": dur_s,
+                    "duration_text": self._format_duration_text(dur_s),
+                    "route_geometry": coords,
+                    "polyline": encoded,
+                    "is_recommended": idx == 0
+                })
+
+            return parsed_routes
+        except Exception as e:
+            logger.warning(f"Error fetching alternative routes from OSRM: {e}")
+            return []
+
     async def get_directions(
         self,
         origin_lat: float,
@@ -761,25 +850,60 @@ class RoutingService:
         dest_lng: float
     ) -> Optional[dict]:
         # Cache key làm tròn 3 chữ số thập phân (~100m) để hấp thụ GPS jitter và tăng tối đa tỷ lệ trúng cache
-        cache_key = f"{round(origin_lat, 3)},{round(origin_lng, 3)}->{round(dest_lat, 3)},{round(dest_lng, 3)}"
+        cache_key = f"dir_v2:{round(origin_lat, 3)},{round(origin_lng, 3)}->{round(dest_lat, 3)},{round(dest_lng, 3)}"
         cached_result = directions_cache.get(cache_key)
         if cached_result is not None:
             logger.info(f"⚡ [Cache Hit Directions]: {cache_key}")
             return cached_result
-        
-        # Định tuyến đường bộ OSRM (100% miễn phí, vẽ chính xác uốn lượn theo mạng lưới đường sá)
+
+        # 1. Truy vấn OSRM lấy tuyến chính + các tuyến thay thế (alternatives=3)
+        alt_routes = await self.get_osrm_alternative_routes(
+            (origin_lat, origin_lng),
+            (dest_lat, dest_lng),
+            max_alternatives=3
+        )
+
+        if alt_routes:
+            primary = alt_routes[0]
+            direction_result = {
+                "polyline": primary["polyline"],
+                "route_geometry": primary["route_geometry"],
+                "duration_text": primary["duration_text"],
+                "distance_text": primary["distance_text"],
+                "summary": primary.get("summary", ""),
+                "routes": alt_routes,
+                "steps": []
+            }
+            # Lưu cache 15 phút (900 giây)
+            directions_cache.set(cache_key, direction_result, ttl=900)
+            return direction_result
+
+        # 2. Fallback về hàm OSRM cơ bản nếu call alternatives thất bại
         osrm_res = self.get_osrm_multi_route([(origin_lat, origin_lng), (dest_lat, dest_lng)])
-        
         if osrm_res:
+            dist_txt = f"{osrm_res['distance_meters'] / 1000:.1f} km" if osrm_res['distance_meters'] >= 1000 else f"{int(osrm_res['distance_meters'])} m"
+            fallback_route = {
+                "index": 0,
+                "label": "Tuyến tối ưu",
+                "summary": "",
+                "distance_meters": int(round(osrm_res["distance_meters"])),
+                "distance_text": dist_txt,
+                "duration_seconds": osrm_res["duration_seconds"],
+                "duration_text": osrm_res["duration_text"],
+                "route_geometry": osrm_res["route_geometry"],
+                "polyline": osrm_res["polyline"],
+                "is_recommended": True
+            }
             direction_result = {
                 "polyline": osrm_res["polyline"],
                 "route_geometry": osrm_res["route_geometry"],
                 "duration_text": osrm_res["duration_text"],
-                "distance_text": f"{osrm_res['distance_meters'] / 1000:.1f} km" if osrm_res['distance_meters'] >= 1000 else f"{int(osrm_res['distance_meters'])} m",
+                "distance_text": dist_txt,
+                "summary": "",
+                "routes": [fallback_route],
                 "steps": []
             }
-            # Lưu cache 1 giờ (3600 giây)
-            directions_cache.set(cache_key, direction_result, ttl=3600)
+            directions_cache.set(cache_key, direction_result, ttl=900)
             return direction_result
 
         return None

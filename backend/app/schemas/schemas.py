@@ -626,6 +626,16 @@ class SurveyQuestionSchema(BaseModel):
 class SurveyConfigSchema(BaseModel):
     title: str = "Khảo Sát Nguyện Vọng Tuyển Sinh 2026"
     description: Optional[str] = "Vui lòng để lại thông tin để nhận tư vấn học bổng và chỉ tiêu tuyển sinh mới nhất."
+    mode: Optional[str] = "internal"  # "internal" | "google_form"
+    external_google_form_url: Optional[str] = None
+    prefill_entry_id: Optional[str] = None
+    webhook_secret: Optional[str] = None
+    google_form_id: Optional[str] = None
+    google_form_name: Optional[str] = None
+    google_owner_user_id: Optional[str] = None
+    google_sync_since: Optional[str] = None
+    include_historical_responses: Optional[bool] = False
+    last_google_sync_at: Optional[str] = None
     questions: Optional[List[SurveyQuestionSchema]] = Field(default_factory=list)
     majors: Optional[List[str]] = Field(default_factory=lambda: list(DEFAULT_MAJORS_LIST))
     fields_enabled: Optional[Dict[str, bool]] = Field(default_factory=lambda: {
@@ -643,6 +653,21 @@ class SurveyConfigSchema(BaseModel):
 class PublicSurveySubmitRequest(BaseModel):
     trip_id: str
     waypoint_id: str
+    student_name: str
+    phone: str
+    grade: Optional[str] = None
+    interested_majors: Optional[List[str]] = Field(default_factory=list)
+    answers: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    notes: Optional[str] = None
+
+
+class GoogleFormWebhookRequest(BaseModel):
+    webhook_secret: Optional[str] = None
+    context_code: Optional[str] = None  # Format: "trip_id|waypoint_id"
+    trip_id: Optional[str] = None
+    waypoint_id: Optional[str] = None
+    campaign_id: Optional[str] = None
+    school_name: Optional[str] = None
     student_name: str
     phone: str
     grade: Optional[str] = None

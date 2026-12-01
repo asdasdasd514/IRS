@@ -32,14 +32,15 @@ export function buildGoogleMapsDirectionsUrl(
   origin: LatLng,
   destination: LatLng,
   routeGeometry?: LatLng[],
-  travelMode: 'driving' | 'motorcycle' = 'driving'
+  travelMode: 'driving' | 'motorcycle' = 'driving',
+  allowLiveTrafficReroute: boolean = false
 ): string {
   const originParam = `${origin.lat.toFixed(6)},${origin.lng.toFixed(6)}`;
   const destParam = `${destination.lat.toFixed(6)},${destination.lng.toFixed(6)}`;
 
   let waypointsParam = '';
 
-  if (routeGeometry && routeGeometry.length >= 10) {
+  if (!allowLiveTrafficReroute && routeGeometry && routeGeometry.length >= 10) {
     const totalPts = routeGeometry.length;
     // Lấy 3 điểm chốt tại 25%, 50%, 75% cung đường
     const sampleRatios = [0.25, 0.5, 0.75];
