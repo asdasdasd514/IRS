@@ -437,13 +437,21 @@ export const AdminNotesPage: React.FC = () => {
                       <div className="flex items-center gap-1 font-medium text-[11px]">
                         <Clock className="w-3 h-3 text-slate-400" />
                         <span>
-                          {new Date(note.created_at).toLocaleString('vi-VN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            day: '2-digit',
-                            month: '2-digit',
-                            year: 'numeric',
-                          })}
+                          {(() => {
+                            const raw = String(note.created_at || '');
+                            const normalized =
+                              raw && !raw.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(raw)
+                                ? `${raw}Z`
+                                : raw;
+                            return new Date(normalized).toLocaleString('vi-VN', {
+                              timeZone: 'Asia/Ho_Chi_Minh',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                            });
+                          })()}
                         </span>
                       </div>
                     </td>

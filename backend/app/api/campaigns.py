@@ -84,9 +84,12 @@ async def preview_campaign_route_direct(
             "geometry": d.get("leg_geometry", [])
         })
 
+    start_departure_time = ordered_dests[0].get("start_departure_time", "07:30") if ordered_dests else "07:30"
+
     return {
-        "routing_algorithm": "Dynamic Next-Hop Routing (OSRM Table Matrix TSP)",
+        "routing_algorithm": "Dynamic Next-Hop Routing (Valhalla/OSRM Matrix TSP)",
         "start_point": st_pt,
+        "start_departure_time": start_departure_time,
         "total_destinations": len(ordered_dests),
         "estimated_distance_km": round(total_dist_meters / 1000, 2),
         "estimated_duration_minutes": int(total_dur_seconds / 60),

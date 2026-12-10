@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, RefreshCw, MapPin, Menu, Utensils, Search, X, QrCode, StickyNote, Navigation } from 'lucide-react';
+import { ArrowLeft, RefreshCw, MapPin, Menu, Utensils, Search, X, QrCode, StickyNote } from 'lucide-react';
 import polyline from '@mapbox/polyline';
 
 import { MapView, BottomSheet, WaypointInfoModal, TripAuditHistoryModal, QuickNoteModal } from '../../components';
@@ -471,25 +471,6 @@ export const TripMapPage: React.FC = () => {
     [routeOptions]
   );
 
-  // Mở Google Maps chế độ Né kẹt xe Live Traffic (không ghim via-points OSRM)
-  const handleNavigateLiveTraffic = useCallback(
-    (waypoint: Waypoint) => {
-      if (!currentLocation) {
-        window.open(getGoogleMapsPlaceUrl(waypoint), '_blank', 'noopener,noreferrer');
-        return;
-      }
-      const url = buildGoogleMapsDirectionsUrl(
-        currentLocation,
-        { lat: waypoint.lat, lng: waypoint.lng },
-        undefined,
-        'driving',
-        true
-      );
-      window.open(url, '_blank', 'noopener,noreferrer');
-    },
-    [currentLocation]
-  );
-
   // Đồng bộ thông số km / phút hiển thị theo tuyến thay thế đang chọn
   const activeNextHop = useMemo(() => {
     if (!nextHop) return null;
@@ -926,12 +907,11 @@ export const TripMapPage: React.FC = () => {
           </div>
         )}
 
-        {/* Thanh chọn tuyến đường thay thế & Né kẹt xe cho chặng đang đi */}
-        {!isTripCompleted && activeNextHop && !showFoodSearch && (routeOptions.length > 1 || currentLocation) && (
-          <div className="absolute top-3 left-3 right-16 md:right-auto md:max-w-[540px] z-[999] pointer-events-auto">
-            <div className="bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/90 p-2 flex flex-wrap items-center gap-1.5">
-              {routeOptions.length > 1 &&
-                routeOptions.map((opt) => {
+        {/* Thanh chọn tuyến đường thay thế cho chặng đang đi (góc dưới bên phải) */}
+        {!isTripCompleted && activeNextHop && !showFoodSearch && routeOptions.length > 1 && (
+          <div className="absolute bottom-24 left-3 right-3 md:bottom-7 md:left-auto md:right-4 md:max-w-[520px] z-[999] pointer-events-auto">
+            <div className="bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/90 p-2 flex flex-wrap items-center justify-end gap-1.5">
+              {routeOptions.map((opt) => {
                   const isActive = opt.index === selectedRouteIndex;
                   return (
                     <button
@@ -962,18 +942,6 @@ export const TripMapPage: React.FC = () => {
                     </button>
                   );
                 })}
-
-              {currentLocation && (
-                <button
-                  type="button"
-                  onClick={() => handleNavigateLiveTraffic(activeNextHop.waypoint)}
-                  className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer shrink-0"
-                  title="Mở Google Maps tự động né kẹt xe theo giao thông thời gian thực"
-                >
-                  <Navigation className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Né kẹt xe (Google Maps)</span>
-                </button>
-              )}
             </div>
           </div>
         )}
