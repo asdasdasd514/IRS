@@ -376,11 +376,74 @@ class RoutingService:
         if len(points) < 2:
             return None
         
-        cache_key = "osrm:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
+        cache_key = "multi_v2:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
         cached = directions_cache.get(cache_key)
         if cached is not None:
             return cached
 
+        # 1. Ưu tiên Valhalla (OpenStreetMap mới nhất) để đồng bộ hoàn toàn giữa lúc tạo chiến dịch và lúc triển khai
+        try:
+            import urllib.request
+            import json
+
+            val_payload = json.dumps({
+                "locations": [{"lat": float(p[0]), "lon": float(p[1])} for p in points],
+                "costing": "auto",
+                "units": "km",
+            }).encode("utf-8")
+            val_req = urllib.request.Request(
+                "https://valhalla1.openstreetmap.de/route",
+                data=val_payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "IRS-Admissions-App/1.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(val_req, timeout=8) as val_resp:
+                val_data = json.loads(val_resp.read().decode())
+
+            trip = val_data.get("trip") or {}
+            val_legs = trip.get("legs") or []
+            if val_legs:
+                dist_m = float((trip.get("summary") or {}).get("length", 0.0)) * 1000.0
+                all_coords: List[List[float]] = []
+                processed_legs = []
+
+                for leg_idx, leg in enumerate(val_legs):
+                    leg_dist = float((leg.get("summary") or {}).get("length", 0.0)) * 1000.0
+                    leg_dur = self.calculate_vietnam_travel_duration_seconds(leg_dist)
+                    shape = leg.get("shape") or ""
+                    leg_coords = [[float(lat), float(lng)] for lat, lng in polyline.decode(shape, 6)] if shape else []
+                    for pt in leg_coords:
+                        if not all_coords or all_coords[-1] != pt:
+                            all_coords.append(pt)
+
+                    processed_legs.append({
+                        "leg_index": leg_idx,
+                        "distance_meters": leg_dist,
+                        "duration_seconds": leg_dur,
+                        "distance_text": f"{leg_dist / 1000:.1f} km" if leg_dist >= 1000 else f"{int(leg_dist)} m",
+                        "duration_text": self._format_duration_text(leg_dur),
+                        "geometry": leg_coords,
+                    })
+
+                if len(all_coords) >= 2 and dist_m > 0:
+                    total_dur_s = self.calculate_vietnam_travel_duration_seconds(dist_m)
+                    res = {
+                        "distance_meters": dist_m,
+                        "duration_seconds": total_dur_s,
+                        "duration_text": self._format_duration_text(total_dur_s),
+                        "route_geometry": all_coords,
+                        "polyline": polyline.encode(all_coords),
+                        "legs": processed_legs,
+                    }
+                    directions_cache.set(cache_key, res, ttl=300)
+                    return res
+        except Exception as e:
+            logger.warning(f"Valhalla multi-route skipped, falling back to OSRM: {e}")
+
+        # 2. Fallback sang OSRM nếu Valhalla không khả dụng
         try:
             import urllib.request
             import json
@@ -659,28 +722,34 @@ class RoutingService:
 
     def calculate_vietnam_travel_duration_seconds(self, distance_meters: float) -> int:
         """
-        Tính toán thời gian di chuyển thực tế theo điều kiện giao thông đường bộ Việt Nam.
-        Đặc thù giao thông tại VN (Biên Hòa, Bình Dương, TP.HCM và các tỉnh lân cận):
-        Mật độ xe máy cao, nhiều nút giao/vòng xoay, đèn tín hiệu giao thông, xe tải container:
-        - Cự ly ngắn <= 5km (nội thị, qua nhiều ngã tư đèn đỏ): Vận tốc thực tế ~22 km/h
-        - Cự ly 5 - 20km (trục giao thông chính đô thị): Vận tốc thực tế ~26 km/h
-        - Cự ly 20 - 50km (quốc lộ, đại lộ liên tỉnh như ĐT.743, QL13, Mỹ Phước - Tân Vạn): Vận tốc thực tế ~30 km/h
-        - Cự ly > 50km (quốc lộ, cao tốc ngoài đô thị): Vận tốc thực tế ~38 km/h
+        Tính thời gian di chuyển đơn điệu tăng (piecewise additive) theo điều kiện giao thông Việt Nam:
+        - 0  -> 5 km  (nội thị, nhiều ngã tư đèn đỏ): 25 km/h
+        - 5  -> 20 km (trục chính đô thị):            35 km/h
+        - 20 -> 50 km (quốc lộ / tỉnh lộ liên huyện): 45 km/h
+        - > 50 km     (quốc lộ / cao tốc liên tỉnh):  55 km/h
+        Đảm bảo 100% đi xa hơn luôn tốn nhiều thời gian hơn (không bị nhảy cóc ngược).
         """
         if distance_meters <= 0:
             return 0
         dist_km = distance_meters / 1000.0
-        if dist_km <= 5.0:
-            speed_kmh = 22.0
-        elif dist_km <= 20.0:
-            speed_kmh = 26.0
-        elif dist_km <= 50.0:
-            speed_kmh = 30.0
-        else:
-            speed_kmh = 38.0
+        total_hours = 0.0
 
-        speed_mps = speed_kmh * 1000.0 / 3600.0
-        return max(60, int(distance_meters / speed_mps))
+        seg1 = min(dist_km, 5.0)
+        total_hours += seg1 / 25.0
+
+        if dist_km > 5.0:
+            seg2 = min(dist_km - 5.0, 15.0)
+            total_hours += seg2 / 35.0
+
+        if dist_km > 20.0:
+            seg3 = min(dist_km - 20.0, 30.0)
+            total_hours += seg3 / 45.0
+
+        if dist_km > 50.0:
+            seg4 = dist_km - 50.0
+            total_hours += seg4 / 55.0
+
+        return max(60, int(round(total_hours * 3600.0)))
 
     def _format_duration_text(self, duration_seconds: int) -> str:
         if duration_seconds < 60:
@@ -709,11 +778,50 @@ class RoutingService:
         lat1, lng1 = p1
         lat2, lng2 = p2
 
-        cache_key = f"single_leg_v4:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
+        cache_key = f"single_leg_v5:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
         cached = directions_cache.get(cache_key)
         if cached is not None:
             return cached
 
+        # 1. Ưu tiên Valhalla (OpenStreetMap mới nhất) để đồng bộ 100% giữa tạo chiến dịch & triển khai
+        try:
+            import urllib.request
+            import json
+
+            val_payload = json.dumps({
+                "locations": [{"lat": float(lat1), "lon": float(lng1)}, {"lat": float(lat2), "lon": float(lng2)}],
+                "costing": "auto",
+                "units": "km",
+            }).encode("utf-8")
+            val_req = urllib.request.Request(
+                "https://valhalla1.openstreetmap.de/route",
+                data=val_payload,
+                headers={"Content-Type": "application/json", "User-Agent": "IRS-Admissions-App/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(val_req, timeout=8) as val_resp:
+                val_data = json.loads(val_resp.read().decode())
+
+            trip = val_data.get("trip") or {}
+            legs = trip.get("legs") or []
+            if legs and legs[0].get("shape"):
+                dist_m = float((trip.get("summary") or {}).get("length", 0.0)) * 1000.0
+                coords = [[float(lat), float(lng)] for lat, lng in polyline.decode(legs[0]["shape"], 6)]
+                if len(coords) >= 2 and dist_m > 0:
+                    dur_s = self.calculate_vietnam_travel_duration_seconds(dist_m)
+                    best_res = {
+                        "distance_meters": dist_m,
+                        "duration_seconds": dur_s,
+                        "distance_text": f"{dist_m / 1000:.1f} km" if dist_m >= 1000 else f"{int(dist_m)} m",
+                        "duration_text": self._format_duration_text(dur_s),
+                        "geometry": coords,
+                    }
+                    directions_cache.set(cache_key, best_res, ttl=300)
+                    return best_res
+        except Exception as e:
+            logger.warning(f"Valhalla single leg skipped, falling back to OSRM: {e}")
+
+        # 2. Fallback sang OSRM nếu Valhalla không phản hồi
         try:
             import urllib.request
             import json
@@ -842,6 +950,122 @@ class RoutingService:
             logger.warning(f"Error fetching alternative routes from OSRM: {e}")
             return []
 
+    async def get_valhalla_alternative_routes(
+        self,
+        origin: Tuple[float, float],
+        dest: Tuple[float, float],
+        max_alternatives: int = 3
+    ) -> List[dict]:
+        """
+        Truy vấn Valhalla (OpenStreetMap cập nhật mới nhất) lấy tối đa 3 phương án đường đi thực tế
+        (tuyến chính + tối đa 2 tuyến thay thế) từ origin -> dest.
+        """
+        lat1, lng1 = origin
+        lat2, lng2 = dest
+        try:
+            import httpx
+            payload = {
+                "locations": [
+                    {"lat": lat1, "lon": lng1},
+                    {"lat": lat2, "lon": lng2},
+                ],
+                "costing": "auto",
+                "alternates": max(0, max_alternatives - 1),
+                "units": "km",
+            }
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.post(
+                    "https://valhalla1.openstreetmap.de/route",
+                    json=payload,
+                    headers={"User-Agent": "IRS-Admissions-App/1.0"},
+                )
+                if resp.status_code != 200:
+                    return []
+                data = resp.json()
+
+            raw_trips = []
+            if isinstance(data.get("trip"), dict):
+                raw_trips.append(data["trip"])
+            for alt in data.get("alternates") or []:
+                if isinstance(alt, dict) and isinstance(alt.get("trip"), dict):
+                    raw_trips.append(alt["trip"])
+
+            if not raw_trips:
+                return []
+
+            parsed_routes: List[dict] = []
+            seen_signatures = set()
+
+            for trip in raw_trips:
+                summary_obj = trip.get("summary") or {}
+                dist_m = float(summary_obj.get("length", 0.0)) * 1000.0
+                if dist_m <= 0:
+                    continue
+
+                legs = trip.get("legs") or []
+                coords: List[List[float]] = []
+                road_summary = ""
+
+                if legs:
+                    leg0 = legs[0]
+                    shape = leg0.get("shape") or ""
+                    if shape:
+                        # Valhalla sử dụng polyline6 (precision=6)
+                        decoded = polyline.decode(shape, 6)
+                        coords = [[float(lat), float(lng)] for lat, lng in decoded]
+
+                    # Lấy tên trục đường chính từ maneuver dài nhất có street_names
+                    maneuvers = leg0.get("maneuvers") or []
+                    best_len = -1.0
+                    for m in maneuvers:
+                        names = m.get("street_names") or []
+                        m_len = float(m.get("length", 0.0))
+                        if names and m_len > best_len:
+                            best_len = m_len
+                            road_summary = str(names[0]).strip()
+
+                if len(coords) < 2:
+                    continue
+
+                sig = (round(dist_m, -1), road_summary.lower())
+                if sig in seen_signatures:
+                    continue
+                seen_signatures.add(sig)
+
+                dur_s = self.calculate_vietnam_travel_duration_seconds(dist_m)
+                # Mã hóa lại theo polyline5 tiêu chuẩn cho Frontend (@mapbox/polyline)
+                encoded_p5 = polyline.encode(coords)
+                idx = len(parsed_routes)
+                label = "Tuyến tối ưu" if idx == 0 else f"Tuyến thay thế {idx}"
+
+                parsed_routes.append({
+                    "index": idx,
+                    "label": label,
+                    "summary": road_summary,
+                    "distance_meters": int(round(dist_m)),
+                    "distance_text": f"{dist_m / 1000:.1f} km" if dist_m >= 1000 else f"{int(dist_m)} m",
+                    "duration_seconds": dur_s,
+                    "duration_text": self._format_duration_text(dur_s),
+                    "route_geometry": coords,
+                    "polyline": encoded_p5,
+                    "is_recommended": idx == 0,
+                })
+
+                if len(parsed_routes) >= max_alternatives:
+                    break
+
+            # Sắp xếp tuyến ngắn & tối ưu nhất lên đầu, đồng bộ lại index và label
+            parsed_routes.sort(key=lambda r: r["distance_meters"])
+            for i, r in enumerate(parsed_routes):
+                r["index"] = i
+                r["label"] = "Tuyến tối ưu" if i == 0 else f"Tuyến thay thế {i}"
+                r["is_recommended"] = i == 0
+
+            return parsed_routes
+        except Exception as e:
+            logger.warning(f"Error fetching alternative routes from Valhalla OSM: {e}")
+            return []
+
     async def get_directions(
         self,
         origin_lat: float,
@@ -850,18 +1074,26 @@ class RoutingService:
         dest_lng: float
     ) -> Optional[dict]:
         # Cache key làm tròn 3 chữ số thập phân (~100m) để hấp thụ GPS jitter và tăng tối đa tỷ lệ trúng cache
-        cache_key = f"dir_v2:{round(origin_lat, 3)},{round(origin_lng, 3)}->{round(dest_lat, 3)},{round(dest_lng, 3)}"
+        cache_key = f"dir_v3:{round(origin_lat, 3)},{round(origin_lng, 3)}->{round(dest_lat, 3)},{round(dest_lng, 3)}"
         cached_result = directions_cache.get(cache_key)
         if cached_result is not None:
             logger.info(f"⚡ [Cache Hit Directions]: {cache_key}")
             return cached_result
 
-        # 1. Truy vấn OSRM lấy tuyến chính + các tuyến thay thế (alternatives=3)
-        alt_routes = await self.get_osrm_alternative_routes(
+        # 1. Ưu tiên Valhalla (dữ liệu OpenStreetMap mới nhất, hỗ trợ tới 3 tuyến)
+        alt_routes = await self.get_valhalla_alternative_routes(
             (origin_lat, origin_lng),
             (dest_lat, dest_lng),
             max_alternatives=3
         )
+
+        # 2. Fallback sang OSRM (alternatives=3) nếu Valhalla không phản hồi
+        if not alt_routes:
+            alt_routes = await self.get_osrm_alternative_routes(
+                (origin_lat, origin_lng),
+                (dest_lat, dest_lng),
+                max_alternatives=3
+            )
 
         if alt_routes:
             primary = alt_routes[0]
@@ -976,11 +1208,12 @@ class RoutingService:
                     flex_pool = [d for d in flex_unvisited if get_dest_priority(d) == min_p]
 
                     best_dest = None
-                    best_insert_pos = 0
+                    best_insert_pos = len(curr_route)
                     min_extra_dist = float("inf")
 
                     for flex_cand in flex_pool:
                         f_lat, f_lng = flex_cand.get("lat", 0.0), flex_cand.get("lng", 0.0)
+                        f_stay = int(flex_cand.get("visit_duration_minutes") or 60)
 
                         for pos in range(len(curr_route) + 1):
                             prev_lat = start_point["lat"] if pos == 0 else curr_route[pos - 1].get("lat", 0.0)
@@ -989,8 +1222,32 @@ class RoutingService:
                             if pos == len(curr_route):
                                 extra_dist = self._haversine(prev_lat, prev_lng, f_lat, f_lng)
                             else:
-                                next_lat = curr_route[pos].get("lat", 0.0)
-                                next_lng = curr_route[pos].get("lng", 0.0)
+                                next_item = curr_route[pos]
+                                next_lat = next_item.get("lat", 0.0)
+                                next_lng = next_item.get("lng", 0.0)
+                                next_time = get_dest_time_minutes(next_item)
+
+                                # Kiểm tra khe thời gian hợp lệ để không gây chồng giờ / lùi giờ
+                                d_prev_f = self._haversine(prev_lat, prev_lng, f_lat, f_lng) * 1.25
+                                d_f_next = self._haversine(f_lat, f_lng, next_lat, next_lng) * 1.25
+                                t_prev_f = max(1, round(self.calculate_vietnam_travel_duration_seconds(d_prev_f) / 60))
+                                t_f_next = max(1, round(self.calculate_vietnam_travel_duration_seconds(d_f_next) / 60))
+
+                                if next_time is not None:
+                                    if pos == 0:
+                                        # Chèn trước điểm hẹn đầu tiên: yêu cầu xuất phát không sớm hơn 05:30
+                                        req_start = next_time - t_f_next - f_stay - t_prev_f
+                                        if req_start < 5 * 60 + 30:
+                                            continue
+                                    else:
+                                        prev_item = curr_route[pos - 1]
+                                        prev_time = get_dest_time_minutes(prev_item)
+                                        if prev_time is not None:
+                                            prev_stay = int(prev_item.get("visit_duration_minutes") or 60)
+                                            prev_dep = prev_time + prev_stay
+                                            if prev_dep + t_prev_f + f_stay + t_f_next > next_time:
+                                                continue
+
                                 dist_before = self._haversine(prev_lat, prev_lng, next_lat, next_lng)
                                 dist_after = (
                                     self._haversine(prev_lat, prev_lng, f_lat, f_lng)
@@ -1007,7 +1264,9 @@ class RoutingService:
                         curr_route.insert(best_insert_pos, dict(best_dest))
                         flex_unvisited.remove(best_dest)
                     else:
-                        break
+                        # Không có khe giữa phù hợp -> xếp nối tiếp vào cuối lộ trình
+                        curr_route.append(dict(flex_pool[0]))
+                        flex_unvisited.remove(flex_pool[0])
 
                 ordered = curr_route
         else:
@@ -1057,25 +1316,23 @@ class RoutingService:
                         else:
                             break
 
-        # 2. Định tuyến từng chặng độc lập & Tính toán tiến trình thời gian
+        # 2. Định tuyến từng chặng độc lập & Tính toán tiến trình thời gian đơn điệu (không lùi giờ)
         total_distance = 0.0
         total_duration = 0
         all_route_coords = []
 
         curr_pt = (start_point["lat"], start_point["lng"])
-        current_time_cursor = 7 * 60 + 30 # Mặc định 07:30 sáng
 
         def format_clock(minutes: int) -> str:
             h = (minutes // 60) % 24
             m = minutes % 60
             return f"{h:02d}:{m:02d}"
 
-        for idx, dest in enumerate(ordered):
+        # Tính trước toàn bộ các chặng để xác định chính xác Giờ xuất phát khuyến nghị
+        computed_legs = []
+        for dest in ordered:
             target_pt = (dest["lat"], dest["lng"])
-
-            # Tính toán chặng độc lập
             leg_res = self.get_osrm_single_leg_optimized(curr_pt, target_pt)
-
             if leg_res and leg_res.get("geometry"):
                 leg_dist = leg_res["distance_meters"]
                 leg_dur = leg_res["duration_seconds"]
@@ -1083,27 +1340,51 @@ class RoutingService:
                 leg_dist_txt = leg_res["distance_text"]
                 leg_dur_txt = leg_res["duration_text"]
             else:
-                speed_mps = 25.5 * 1000 / 3600
                 leg_dist = self._haversine(curr_pt[0], curr_pt[1], target_pt[0], target_pt[1]) * 1.25
-                leg_dur = int(leg_dist / speed_mps)
+                leg_dur = self.calculate_vietnam_travel_duration_seconds(leg_dist)
                 leg_geom = [[curr_pt[0], curr_pt[1]], [target_pt[0], target_pt[1]]]
                 leg_dist_txt = f"{leg_dist / 1000:.1f} km"
                 leg_dur_txt = self._format_duration_text(leg_dur)
+            computed_legs.append((leg_dist, leg_dur, leg_geom, leg_dist_txt, leg_dur_txt))
+            curr_pt = target_pt
 
+        # Xác định giờ xuất phát thông minh:
+        # - Nếu điểm đầu có cài giờ hẹn -> tính ngược: Giờ xuất phát = Giờ hẹn điểm 1 - Thời gian chạy chặng 1
+        # - Nếu điểm đầu linh hoạt -> mặc định 07:30 sáng
+        if ordered and get_dest_time_minutes(ordered[0]) is not None:
+            first_user_time = get_dest_time_minutes(ordered[0])
+            first_travel_mins = max(1, round(computed_legs[0][1] / 60))
+            start_dep_mins = max(0, first_user_time - first_travel_mins)
+        else:
+            start_dep_mins = 7 * 60 + 30  # Mặc định 07:30 sáng
+
+        start_departure_str = format_clock(start_dep_mins)
+        current_time_cursor = start_dep_mins
+
+        for idx, dest in enumerate(ordered):
+            leg_dist, leg_dur, leg_geom, leg_dist_txt, leg_dur_txt = computed_legs[idx]
             stay_mins = int(dest.get("visit_duration_minutes") or 60)
+            travel_mins = max(1, round(leg_dur / 60))
+            earliest_arrival = current_time_cursor + travel_mins
             user_set_time = get_dest_time_minutes(dest)
 
             if user_set_time is not None:
-                # Nếu người dùng đã cài đặt giờ: GIỮ NGUYÊN GIỜ CỦA NGƯỜI DÙNG!
-                arrival_mins = user_set_time
-                departure_mins = arrival_mins + stay_mins
-                visit_time_str = dest.get("preferred_visit_time") or format_clock(arrival_mins)
+                if earliest_arrival <= user_set_time:
+                    arrival_mins = user_set_time
+                    is_conflict = False
+                else:
+                    # Không thể tới sớm hơn thời gian chạy xe thực tế -> giữ giờ thực tế & đánh dấu trễ hẹn
+                    arrival_mins = earliest_arrival
+                    is_conflict = True
+                # Giữ nguyên giờ hẹn người dùng nhập trong preferred_visit_time
+                dest["preferred_visit_time"] = dest.get("preferred_visit_time") or format_clock(user_set_time)
             else:
-                # Điểm linh hoạt: Tự động tính giờ đến tiếp theo
-                travel_mins = max(1, round(leg_dur / 60))
-                arrival_mins = current_time_cursor + travel_mins
-                departure_mins = arrival_mins + stay_mins
-                visit_time_str = format_clock(arrival_mins)
+                # Điểm linh hoạt: KHÔNG ghi đè preferred_visit_time để lần tối ưu sau không bị khóa cứng nhầm
+                arrival_mins = earliest_arrival
+                is_conflict = False
+                dest["preferred_visit_time"] = None
+
+            departure_mins = arrival_mins + stay_mins
 
             dest["distance_meters"] = leg_dist
             dest["duration_seconds"] = leg_dur
@@ -1112,10 +1393,13 @@ class RoutingService:
             dest["leg_geometry"] = leg_geom
             dest["order"] = idx + 1
             dest["visit_duration_minutes"] = stay_mins
-            dest["preferred_visit_time"] = visit_time_str
+            dest["estimated_arrival_time"] = format_clock(arrival_mins)
             dest["departure_time"] = format_clock(departure_mins)
+            dest["start_departure_time"] = start_departure_str
+            dest["is_schedule_conflict"] = is_conflict
+            dest["overflow_next_day"] = departure_mins >= 24 * 60
 
-            # Cập nhật con trỏ thời gian
+            # Cập nhật con trỏ thời gian (luôn tiến tới, không bao giờ lùi)
             current_time_cursor = departure_mins
 
             total_distance += leg_dist
@@ -1126,8 +1410,6 @@ class RoutingService:
             else:
                 if leg_geom:
                     all_route_coords.extend(leg_geom[1:] if leg_geom[0] == all_route_coords[-1] else leg_geom)
-
-            curr_pt = target_pt
 
         encoded_polyline = polyline.encode(all_route_coords) if len(all_route_coords) >= 2 else ""
         duration_text = self._format_duration_text(total_duration)

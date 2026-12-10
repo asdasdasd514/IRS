@@ -3410,7 +3410,10 @@ export function AdminCampaignsPage() {
                         <div className="rounded-[5px] border border-slate-200 bg-slate-50 p-3 shadow-2xs">
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <span className="text-[10px] font-bold uppercase text-slate-500">Điểm xuất phát</span>
-                            <span className="text-[10px] font-bold bg-blue-100 text-[#0f3b7d] px-2 py-0.5 rounded-full">Bắt đầu</span>
+                            <span className="text-[10px] font-bold bg-blue-100 text-[#0f3b7d] px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              Xuất phát: {routePreview.start_departure_time || routePreview.destinations?.[0]?.start_departure_time || '07:30'}
+                            </span>
                           </div>
                           <p className="text-sm font-bold text-slate-900">{startPoint?.name}</p>
                           <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{startPoint?.address}</p>
@@ -3439,22 +3442,47 @@ export function AdminCampaignsPage() {
                                       {idx + 1}
                                     </span>
                                     <div className="min-w-0">
-                                      <div className="flex items-center gap-2">
+                                      <div className="flex items-center flex-wrap gap-1.5">
                                         <p className="font-semibold text-slate-900 text-xs truncate">{dest.name}</p>
-                                        {(dest.preferred_visit_time || dest.preferred_time) ? (
-                                          <span className="text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 px-1.5 py-0.5 rounded-[5px] shrink-0 flex items-center gap-1">
-                                            <Clock className="w-3 h-3 text-indigo-600" />
-                                            {dest.preferred_visit_time || dest.preferred_time} - {calculateDepartureTime(dest.preferred_visit_time || dest.preferred_time, dest.visit_duration_minutes || 60)} ({dest.visit_duration_minutes || 60}p)
-                                          </span>
-                                        ) : dest.priority ? (
-                                          <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-[5px] shrink-0">
-                                            Ưu tiên {dest.priority}
-                                          </span>
-                                        ) : (
-                                          <span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-[5px] shrink-0">
-                                            Linh hoạt
-                                          </span>
-                                        )}
+                                        {(() => {
+                                          const arrTime = dest.estimated_arrival_time || dest.preferred_visit_time || dest.preferred_time;
+                                          const stayMins = dest.visit_duration_minutes || 60;
+                                          const depTime = dest.departure_time || (arrTime ? calculateDepartureTime(arrTime, stayMins) : '');
+                                          const isFixed = Boolean(dest.preferred_visit_time || dest.preferred_time);
+                                          if (!arrTime) {
+                                            return dest.priority ? (
+                                              <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-[5px] shrink-0">
+                                                Ưu tiên {dest.priority}
+                                              </span>
+                                            ) : (
+                                              <span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-[5px] shrink-0">
+                                                Linh hoạt
+                                              </span>
+                                            );
+                                          }
+                                          return (
+                                            <>
+                                              <span
+                                                className={`text-[10px] font-bold border px-1.5 py-0.5 rounded-[5px] shrink-0 flex items-center gap-1 ${
+                                                  dest.is_schedule_conflict
+                                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                    : isFixed
+                                                      ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                                }`}
+                                              >
+                                                <Clock className="w-3 h-3" />
+                                                {isFixed ? '' : 'Dự kiến '}
+                                                {arrTime} - {depTime} ({stayMins}p)
+                                              </span>
+                                              {dest.is_schedule_conflict && (
+                                                <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-[5px] shrink-0">
+                                                  Trễ so với hẹn {dest.preferred_visit_time}
+                                                </span>
+                                              )}
+                                            </>
+                                          );
+                                        })()}
                                       </div>
                                       <p className="text-[11px] text-slate-500 line-clamp-1">{dest.address}</p>
                                     </div>

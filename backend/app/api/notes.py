@@ -5,7 +5,7 @@ Thay vì tách bảng riêng biệt, bảo toàn lịch sử thực địa tích
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta, timedelta
 from typing import Optional, List, Dict, Any
 import io
 import openpyxl
@@ -397,7 +397,7 @@ async def export_notes_excel(
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 32
 
-    now_vn = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M")
+    now_vn = datetime.now(timezone(timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
     ws.merge_cells("A2:H2")
     ws["A2"] = f"Thời điểm xuất file: {now_vn} | Tổng số ghi chú: {len(notes)}"
     ws["A2"].font = Font(name="Calibri", size=10, italic=True, color="555555")
