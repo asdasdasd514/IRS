@@ -22,7 +22,7 @@ from app.schemas import (
     WaypointType,
     CampaignAllocationRequest
 )
-from app.services.auth_service import get_current_user
+from app.services.auth_service import get_current_user, get_current_admin_user
 from app.services.routing_service import routing_service
 
 router = APIRouter(prefix="/campaigns", tags=["Campaigns"])
@@ -117,14 +117,14 @@ def format_campaign_response(c: dict, route_plan: dict = None, trip: dict = None
             doc["status"] = "assigned"
         if trip.get("team"):
             doc["team"] = trip.get("team")
-        if trip.get("destinations"):
+        if not doc.get("destinations") and trip.get("destinations"):
             doc["destinations"] = trip.get("destinations")
             doc["total_destinations"] = len(trip.get("destinations"))
-        if trip.get("start_point"):
+        if not doc.get("start_point") and trip.get("start_point"):
             doc["start_point"] = trip.get("start_point")
-        if trip.get("route_geometry"):
+        if not doc.get("route_geometry") and trip.get("route_geometry"):
             doc["route_geometry"] = trip.get("route_geometry")
-        if trip.get("polyline"):
+        if not doc.get("polyline") and trip.get("polyline"):
             doc["polyline"] = trip.get("polyline")
         if trip.get("start_date") and not doc.get("start_date"):
             doc["start_date"] = str(trip.get("start_date"))
@@ -150,7 +150,7 @@ def format_campaign_response(c: dict, route_plan: dict = None, trip: dict = None
             doc["estimated_duration_minutes"] = route_plan["estimated_duration_minutes"]
         if not doc.get("estimated_duration_text") and route_plan.get("estimated_duration_text"):
             doc["estimated_duration_text"] = route_plan["estimated_duration_text"]
-        if route_plan.get("destinations") and len(route_plan["destinations"]) > 0:
+        if not doc.get("destinations") and route_plan.get("destinations") and len(route_plan["destinations"]) > 0:
             doc["destinations"] = route_plan["destinations"]
             doc["total_destinations"] = len(route_plan["destinations"])
 
@@ -179,7 +179,10 @@ def format_campaign_response(c: dict, route_plan: dict = None, trip: dict = None
 async def list_campaigns(current_user: dict = Depends(get_current_user)):
     """Lấy danh sách tất cả các chiến dịch tuyển sinh kèm dữ liệu lộ trình và chuyến đi"""
     db = get_database()
-    cursor = db.campaigns.find({"is_deleted": {"$ne": True}}).sort("created_at", -1)
+    cursor = db.campaigns.find({
+        "is_deleted": {"$ne": True},
+        "is_allocation_instance": {"$ne": True},
+    }).sort("created_at", -1)
     campaigns = await cursor.to_list(length=100)
 
     camp_ids = [c["id"] for c in campaigns if "id" in c]
@@ -239,7 +242,7 @@ async def get_campaign(campaign_id: str, current_user: dict = Depends(get_curren
 @router.post("", response_model=CampaignResponse, status_code=status.HTTP_201_CREATED)
 async def create_campaign(
     campaign_data: CampaignCreate,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Tạo mới một chiến dịch tuyển sinh:
@@ -324,7 +327,7 @@ async def create_campaign(
 async def update_campaign(
     campaign_id: str,
     campaign_data: CampaignUpdate,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """Cập nhật thông tin chiến dịch và danh sách các địa điểm mục tiêu"""
     db = get_database()
@@ -499,7 +502,7 @@ async def preview_optimized_route(
 async def allocate_campaign(
     campaign_id: str,
     payload: CampaignAllocationRequest,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Phân bổ đoàn công tác và thời gian thực hiện cho chiến dịch:
@@ -549,15 +552,19 @@ async def allocate_campaign(
     team_data = payload.team.model_dump() if payload.team else {}
     start_date = payload.start_date
     end_date = payload.end_date
+    custom_trip_name = payload.trip_name.strip() if payload.trip_name and payload.trip_name.strip() else None
+    target_campaign_id = campaign_id
+    is_cloned_campaign = False
 
     # 1. Cập nhật chuyến đi hiện tại (nếu đang chỉnh sửa) HOẶC tạo chuyến đi MỚI (nếu phân bổ mới)
     if existing_trip:
         trip_id = existing_trip["id"]
         trip_code = existing_trip.get("trip_code") or f"TRIP-{campaign_id[:6].upper()}-01"
+        resolved_trip_name = custom_trip_name or existing_trip.get("name") or f"Chuyến đi: {camp.get('name')}"
         await db.admission_trips.update_one(
             {"id": trip_id},
             {"$set": {
-                "name": f"Chuyến đi: {camp.get('name')}",
+                "name": resolved_trip_name,
                 "start_date": start_date,
                 "end_date": end_date,
                 "team": team_data,
@@ -572,15 +579,50 @@ async def allocate_campaign(
                 "updated_at": now
             }}
         )
+        # Đồng bộ lại assigned_staff, notes, preferred_visit_time cho các campaign_waypoints đã tạo của chuyến đi này
+        existing_cws = await db.campaign_waypoints.find(
+            {"trip_id": trip_id, "is_deleted": {"$ne": True}}
+        ).to_list(length=500)
+        if existing_cws:
+            for d in destinations:
+                d_id = d.get("id")
+                d_sid = d.get("school_id")
+                match_cw = next(
+                    (w for w in existing_cws if (d_id and w.get("id") == d_id) or (d_sid and w.get("school_id") == d_sid)),
+                    None
+                )
+                if match_cw:
+                    await db.campaign_waypoints.update_one(
+                        {"id": match_cw["id"]},
+                        {"$set": {
+                            "assigned_staff": d.get("assigned_staff") or [],
+                            "notes": d.get("notes") or match_cw.get("notes") or "",
+                            "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time") or match_cw.get("preferred_visit_time"),
+                            "visit_duration_minutes": d.get("visit_duration_minutes") or match_cw.get("visit_duration_minutes") or 60,
+                            "updated_at": now
+                        }}
+                    )
     else:
+        # Cách 1: Nếu chiến dịch gốc đã có chuyến đi completed trước đó -> tách ra một campaign_id riêng (ẩn khỏi danh sách Chiến dịch gốc)
+        # để Báo cáo và Phiếu khảo sát của chuyến mới hoàn toàn độc lập với chuyến cũ đã kết thúc.
+        has_completed_trip = await db.admission_trips.find_one({
+            "campaign_id": campaign_id,
+            "status": "completed",
+            "is_deleted": {"$ne": True}
+        })
+        if has_completed_trip or camp.get("status") == "completed":
+            target_campaign_id = str(uuid.uuid4())
+            is_cloned_campaign = True
+
         trip_id = str(uuid.uuid4())
-        trip_count = await db.admission_trips.count_documents({"campaign_id": campaign_id})
-        trip_code = f"TRIP-{campaign_id[:6].upper()}-{trip_count + 1:02d}"
+        trip_count = await db.admission_trips.count_documents({"campaign_id": target_campaign_id})
+        trip_code = f"TRIP-{target_campaign_id[:6].upper()}-{trip_count + 1:02d}"
+        resolved_trip_name = custom_trip_name or f"Chuyến đi: {camp.get('name')}"
 
         trip_doc = {
             "id": trip_id,
-            "campaign_id": campaign_id,
-            "name": f"Chuyến đi: {camp.get('name')}",
+            "campaign_id": target_campaign_id,
+            "name": resolved_trip_name,
             "trip_code": trip_code,
             "status": "assigned",
             "start_date": start_date,
@@ -600,57 +642,87 @@ async def allocate_campaign(
         }
         await db.admission_trips.insert_one(trip_doc)
 
-    # 2. Cập nhật Campaign (BẢNG CAMPAIGNS CHỈ LƯU THÔNG TIN CHIẾN DỊCH, KHÔNG LƯU TEAM HAY ASSIGNED_STAFF)
-    camp_update = {
-        "status": "assigned",
-        "deployed_trip_id": trip_id,
-        "updated_at": now
-    }
-    if dist_km is not None:
-        camp_update["estimated_distance_km"] = dist_km
-    if dur_min is not None:
-        camp_update["estimated_duration_minutes"] = dur_min
-
-    # Đảm bảo destinations trong campaigns không chứa assigned_staff nhưng giữ đúng thứ tự tối ưu
+    # 2. Cập nhật Campaign (hoặc tạo bản ghi chiến dịch tách biệt cho đợt mới nếu chiến dịch gốc đã có chuyến completed)
     clean_campaign_dests = []
     for d in destinations:
         d_copy = dict(d)
         d_copy.pop("assigned_staff", None)
         clean_campaign_dests.append(d_copy)
-    camp_update["destinations"] = clean_campaign_dests
 
+    clean_sp = None
     if start_point:
         clean_sp = dict(start_point)
         clean_sp.pop("assigned_staff", None)
-        camp_update["start_point"] = clean_sp
 
-    if route_geom:
-        camp_update["route_geometry"] = route_geom
-    if poly:
-        camp_update["polyline"] = poly
-
-    await db.campaigns.update_one(
-        {"id": campaign_id},
-        {
-            "$set": camp_update,
-            "$unset": {"team": "", "start_date": "", "end_date": ""}
+    if is_cloned_campaign:
+        cloned_camp_doc = {
+            "id": target_campaign_id,
+            "parent_campaign_id": campaign_id,
+            "is_allocation_instance": True,
+            "name": custom_trip_name or camp.get("name"),
+            "description": camp.get("description"),
+            "notes": camp.get("notes"),
+            "status": "assigned",
+            "deployed_trip_id": trip_id,
+            "destinations": clean_campaign_dests,
+            "start_point": clean_sp,
+            "route_geometry": route_geom,
+            "polyline": poly,
+            "estimated_distance_km": dist_km,
+            "estimated_duration_minutes": dur_min,
+            "survey_config": camp.get("survey_config"),
+            "tickets": [],
+            "manager_id": current_user.get("id") or camp.get("manager_id"),
+            "is_deleted": False,
+            "created_at": now,
+            "updated_at": now,
         }
-    )
+        await db.campaigns.insert_one(cloned_camp_doc)
+    else:
+        camp_update = {
+            "status": "assigned",
+            "deployed_trip_id": trip_id,
+            "updated_at": now
+        }
+        if dist_km is not None:
+            camp_update["estimated_distance_km"] = dist_km
+        if dur_min is not None:
+            camp_update["estimated_duration_minutes"] = dur_min
 
-    updated_camp = await db.campaigns.find_one({"id": campaign_id})
+        camp_update["destinations"] = clean_campaign_dests
+
+        if clean_sp:
+            camp_update["start_point"] = clean_sp
+
+        if route_geom:
+            camp_update["route_geometry"] = route_geom
+        if poly:
+            camp_update["polyline"] = poly
+
+        await db.campaigns.update_one(
+            {"id": target_campaign_id},
+            {
+                "$set": camp_update,
+                "$unset": {"team": "", "start_date": "", "end_date": ""}
+            }
+        )
+
+    updated_camp = await db.campaigns.find_one({"id": target_campaign_id})
     saved_trip = await db.admission_trips.find_one({"id": trip_id})
     return {
         "success": True,
         "message": "Đã phân bổ nhân sự và lưu chuyến đi vào admission_trips thành công!",
         "campaign": format_campaign_response(updated_camp, trip=saved_trip),
-        "trip_id": trip_id
+        "campaign_id": target_campaign_id,
+        "trip_id": trip_id,
+        "trip_code": trip_code
     }
 
 
 @router.delete("/{campaign_id}/allocate")
 async def unallocate_campaign(
     campaign_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Hủy phân bổ chiến dịch:
@@ -856,7 +928,7 @@ async def deploy_campaign_route(
 @router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_campaign(
     campaign_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Xóa mềm chiến dịch và các chuyến đi, điểm dừng, kế hoạch lộ trình trực thuộc.

@@ -7,7 +7,7 @@ export function MainLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#f8fafc]">
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-[#f8fafc]">
       {/* Desktop Sidebar */}
       <div className="hidden lg:block shrink-0">
         <Sidebar />
@@ -31,7 +31,7 @@ export function MainLayout() {
       </div>
 
       {/* Right Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-hidden">
         <Header onOpenMobileMenu={() => setMobileMenuOpen(true)} />
 
         {/* Main scrollable page container */}

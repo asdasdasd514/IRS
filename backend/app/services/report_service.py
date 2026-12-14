@@ -518,12 +518,53 @@ def generate_report_excel_bytes(report: dict, trip: Optional[dict] = None) -> by
     return stream.getvalue()
 
 
+async def _fetch_trip_field_notes(db, trip_id: str) -> list:
+    if not trip_id:
+        return []
+    cursor = db.schools.find(
+        {"field_notes.trip_id": trip_id, "is_deleted": {"$ne": True}},
+        {"name": 1, "field_notes": 1}
+    )
+    schools = await cursor.to_list(length=200)
+    notes_list = []
+    for sch in schools:
+        sch_name = sch.get("name") or ""
+        for fn in (sch.get("field_notes") or []):
+            if fn.get("trip_id") == trip_id:
+                notes_list.append({
+                    "id": fn.get("id"),
+                    "school_name": fn.get("school_name") or sch_name,
+                    "category": fn.get("category") or "Ghi chú thực địa",
+                    "content": fn.get("content") or "",
+                    "author_name": fn.get("author_name") or "",
+                    "created_at": fn.get("created_at"),
+                })
+    notes_list.sort(key=lambda x: str(x.get("created_at") or ""))
+    return notes_list
+
+
 async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = None) -> dict:
     from app.services.trip_service import trip_service
     db = get_database()
     trip = await trip_service.get_trip(trip_id)
     if not trip:
         raise ValueError(f"Không tìm thấy chuyến đi với ID: {trip_id}")
+
+    # Tự động đồng bộ ngay Google Form (bỏ qua cooldown) trước khi tổng hợp báo cáo
+    if trip.get("campaign_id"):
+        try:
+            from app.services.google_forms_service import sync_campaign_google_forms
+            await sync_campaign_google_forms(
+                db=db,
+                campaign_id=trip["campaign_id"],
+                force=True,
+                cooldown_seconds=0,
+            )
+            refreshed = await trip_service.get_trip(trip_id)
+            if refreshed:
+                trip = refreshed
+        except Exception as sync_err:
+            logger.warning(f"Pre-report Google Form sync skipped for {trip_id}: {sync_err}")
 
     schools, rest_stops = extract_trip_points(trip)
     schools_visited = [w for w in schools if is_point_visited(w)]
@@ -703,6 +744,8 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
     prompt = await build_report_prompt(trip_enriched, created_at)
     report_content = await call_report_api(prompt, trip_enriched, created_at)
 
+    trip_field_notes = await _fetch_trip_field_notes(db, trip_id)
+
     report_id = str(uuid.uuid4())
     report_doc = {
         "id": report_id,
@@ -715,6 +758,7 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
         "total_tickets": total_tickets,
         "schools_data": clean_schools,
         "rest_stops_data": clean_stops,
+        "field_notes": trip_field_notes,
         "created_at": now
     }
 
@@ -1065,6 +1109,8 @@ async def get_report_by_id(report_id: str) -> Optional[dict]:
                 if v_at.tzinfo is None:
                     v_at = v_at.replace(tzinfo=timezone.utc)
                 sch["visited_at"] = v_at.isoformat()
+        if not report.get("field_notes") and report.get("trip_id"):
+            report["field_notes"] = await _fetch_trip_field_notes(db, report["trip_id"])
     return report
 
 

@@ -249,7 +249,14 @@ function App() {
         <Route path="surveys" element={<AdminSurveysPage />} />
         <Route path="notes" element={<AdminNotesPage />} />
         <Route path="visits" element={<AdminVisitsPage />} />
-        <Route path="logs" element={<AdminLogsPage />} />
+        <Route
+          path="logs"
+          element={
+            <AdminOnlyRoute>
+              <AdminLogsPage />
+            </AdminOnlyRoute>
+          }
+        />
         <Route path="settings" element={<AdminSettingsPage />} />
       </Route>
 

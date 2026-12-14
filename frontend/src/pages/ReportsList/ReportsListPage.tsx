@@ -17,7 +17,13 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { reportApi, campaignApi } from '../../services/api';
-import { exportReportToExcel, exportCampaignSummaryToExcel } from '../../utils/reportExcelExporter';
+import {
+  exportReportToExcel,
+  exportCampaignSummaryToExcel,
+  buildReportGoogleSheetPayload,
+  buildCampaignSummaryGoogleSheetPayload,
+} from '../../utils/reportExcelExporter';
+import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../utils/googleSheetsExport';
 import { formatDate } from '../../utils/formatters';
 import { DatePicker } from '../../components/common/DatePicker';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
@@ -54,6 +60,7 @@ const getVietnamDateKey = (rawDate?: string | Date | null): string => {
 
 export const ReportsListPage: React.FC = () => {
   const navigate = useNavigate();
+  const googleConnected = useGoogleConnected();
   const [searchParams, setSearchParams] = useSearchParams();
   const campIdParam = searchParams.get('campaign_id');
 
@@ -295,35 +302,49 @@ export const ReportsListPage: React.FC = () => {
   };
 
 
-  // Xuất file Excel báo cáo từng đợt
+  // Xuất file Excel hoặc mở Google Sheets báo cáo từng đợt
   const handleDownloadRoundExcel = async (e: React.MouseEvent, reportId: string) => {
     e.stopPropagation();
     try {
       setDownloadingId(reportId);
       const fullReport = await reportApi.getReport(reportId);
       if (fullReport) {
-        exportReportToExcel(fullReport);
+        if (googleConnected) {
+          await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(fullReport));
+        } else {
+          exportReportToExcel(fullReport);
+        }
       }
     } catch (err) {
-      console.error('Failed to export round excel:', err);
-      navigate(`/reports/${reportId}`);
+      console.error('Failed to export round:', err);
+      if (!googleConnected) navigate(`/reports/${reportId}`);
     } finally {
       setDownloadingId(null);
     }
   };
 
-  // Xuất file Excel báo cáo tổng hợp toàn chiến dịch
+  // Xuất file Excel hoặc mở Google Sheets báo cáo tổng hợp toàn chiến dịch
   const handleDownloadCampaignSummaryExcel = async (e: React.MouseEvent, campId: string) => {
     e.stopPropagation();
     try {
       setDownloadingCampId(campId);
       const summary = await campaignApi.getSummaryReport(campId);
       if (summary) {
-        exportCampaignSummaryToExcel(summary);
+        if (googleConnected) {
+          const rounds = summary.rounds_data || [];
+          const roundReports = await Promise.all(
+            rounds.map((r: any) =>
+              r?.report_id ? reportApi.getReport(r.report_id).catch(() => null) : Promise.resolve(null)
+            )
+          );
+          await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(summary, roundReports));
+        } else {
+          exportCampaignSummaryToExcel(summary);
+        }
       }
     } catch (err) {
-      console.error('Failed to export campaign summary excel:', err);
-      navigate(`/reports/summary/${campId}`);
+      console.error('Failed to export campaign summary:', err);
+      if (!googleConnected) navigate(`/reports/summary/${campId}`);
     } finally {
       setDownloadingCampId(null);
     }
@@ -368,7 +389,7 @@ export const ReportsListPage: React.FC = () => {
                 placeholder="Tìm theo tên chiến dịch, mã đợt, trưởng đoàn, trường học..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] outline-hidden transition"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] focus:outline-none transition"
               />
             </div>
 
@@ -426,7 +447,7 @@ export const ReportsListPage: React.FC = () => {
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'tickets_desc')}
-                className="pl-8 pr-7 py-1.5 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:bg-white focus:border-[#0f3b7d] outline-hidden transition cursor-pointer appearance-none"
+                className="pl-8 pr-7 py-1.5 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:bg-white focus:border-[#0f3b7d] focus:outline-none transition cursor-pointer appearance-none"
                 title="Sắp xếp danh sách báo cáo"
               >
                 <option value="newest">Mới nhất trước</option>
@@ -554,20 +575,20 @@ export const ReportsListPage: React.FC = () => {
                       <span>Xem</span>
                     </button>
 
-                    {/* NÚT 2: EXPORT EXCEL TỔNG HỢP */}
+                    {/* NÚT 2: EXPORT EXCEL / MỞ GOOGLE SHEETS TỔNG HỢP */}
                     <button
                       type="button"
                       onClick={(e) => handleDownloadCampaignSummaryExcel(e, group.campaignId)}
                       disabled={downloadingCampId === group.campaignId}
                       className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-60"
-                      title="Tải nhanh file Excel tổng hợp 2 bảng (.xlsx)"
+                      title={googleConnected ? 'Mở Google Sheets tổng hợp' : 'Tải nhanh file Excel tổng hợp 2 bảng (.xlsx)'}
                     >
                       {downloadingCampId === group.campaignId ? (
                         <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                       ) : (
                         <Download className="w-3.5 h-3.5" />
                       )}
-                      <span>Export</span>
+                      <span>{googleConnected ? 'Mở Google Sheets' : 'Xuất Excel'}</span>
                     </button>
 
                     {/* Nút mở rộng/thu gọn */}
@@ -645,14 +666,14 @@ export const ReportsListPage: React.FC = () => {
                               onClick={(e) => handleDownloadRoundExcel(e, report.id)}
                               disabled={downloadingId === report.id}
                               className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-[5px] text-xs font-semibold transition cursor-pointer disabled:opacity-60"
-                              title="Tải file Excel của đợt này"
+                              title={googleConnected ? 'Mở Google Sheets của đợt này' : 'Tải file Excel của đợt này'}
                             >
                               {downloadingId === report.id ? (
                                 <div className="w-3 h-3 border-2 border-emerald-600/30 border-t-emerald-600 rounded-full animate-spin" />
                               ) : (
                                 <Download className="w-3 h-3 text-emerald-700" />
                               )}
-                              <span>Export</span>
+                              <span>{googleConnected ? 'Mở Google Sheets' : 'Xuất Excel'}</span>
                             </button>
 
                             <button
@@ -694,9 +715,9 @@ export const ReportsListPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={(e) => handleDownloadRoundExcel(e, report.id)}
-                        className="px-2.5 py-1 text-xs bg-emerald-600 text-white rounded-[5px] font-semibold"
+                        className="px-2.5 py-1 text-xs bg-emerald-600 text-white rounded-[5px] font-semibold cursor-pointer"
                       >
-                        Xuất Excel
+                        {googleConnected ? 'Mở Google Sheets' : 'Xuất Excel'}
                       </button>
                       <button
                         type="button"

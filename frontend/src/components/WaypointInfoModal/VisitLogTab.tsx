@@ -56,7 +56,7 @@ export const VisitLogTab: React.FC<VisitLogTabProps> = ({ logs, isLoading, readO
   }
 
   return (
-    <div className="space-y-4 h-[500px] pb-8 overflow-y-auto">
+    <div className="space-y-4 pb-4">
       {logs.length === 0 && (
         <div className="text-center py-12 text-gray-400">
           <p className="text-sm font-medium">Chưa có lịch sử ghé thăm</p>

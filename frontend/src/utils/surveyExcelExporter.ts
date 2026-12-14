@@ -15,35 +15,36 @@ export interface SurveyExportItem {
   created_at?: string;
 }
 
-/**
- * Xuất danh bạ học sinh điền phiếu khảo sát qua QR ra file Excel (.xlsx)
- * Tự động tạo các cột cho các câu hỏi tùy biến động (Google Form style)
- */
-export const exportSurveysToExcel = (
+export const buildSurveyExportPayload = (
   items: SurveyExportItem[],
   campaignName?: string
 ) => {
-  const wb = XLSX.utils.book_new();
-
-  const exportDate = new Date().toLocaleString('vi-VN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Ho_Chi_Minh',
-  });
-
   const title = campaignName
     ? `DANH SÁCH HỌC SINH KHẢO SÁT - CHIẾN DỊCH: ${campaignName.toUpperCase()}`
     : 'DANH SÁCH HỌC SINH ĐIỀN PHIẾU KHẢO SÁT NGUYỆN VỌNG TUYỂN SINH';
 
-  // Thu thập tất cả các câu hỏi tùy biến trong mảng answers (loại trừ các trường cơ bản đã có cột)
+  const isCoreQuestionKey = (key: string) => {
+    const kl = key.trim().toLowerCase();
+    if (['student_name', 'phone', 'grade', 'majors', 'notes'].includes(kl)) return true;
+    if (
+      kl.includes('họ và tên') ||
+      kl.includes('họ tên') ||
+      kl.includes('tên học sinh') ||
+      kl.includes('số điện thoại') ||
+      kl.includes('khối lớp') ||
+      kl.includes('ngành học') ||
+      kl.includes('ghi chú')
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   const customQuestionKeys = new Set<string>();
   items.forEach((item) => {
     if (item.answers && typeof item.answers === 'object') {
       Object.keys(item.answers).forEach((k) => {
-        if (!['student_name', 'phone', 'grade', 'majors', 'notes'].includes(k)) {
+        if (!isCoreQuestionKey(k)) {
           customQuestionKeys.add(k);
         }
       });
@@ -66,18 +67,9 @@ export const exportSurveysToExcel = (
     'Thời gian gửi',
   ];
 
-  const sheetRows: any[][] = [
-    [title],
-    [`Thời điểm xuất báo cáo: ${exportDate}`],
-    [`Tổng số phiếu thu được: ${items.length} học sinh`],
-    [],
-    headerRow,
-  ];
-
-  items.forEach((item, index) => {
-    // Đảm bảo số điện thoại luôn giữ số 0 ở đầu
+  const dataRows: any[][] = items.map((item, index) => {
     let phoneStr = item.phone || '';
-    if (phoneStr && !phoneStr.startsWith("'") && !phoneStr.startsWith("0")) {
+    if (phoneStr && !phoneStr.startsWith("'") && !phoneStr.startsWith('0')) {
       phoneStr = '0' + phoneStr;
     }
 
@@ -85,7 +77,6 @@ export const exportSurveysToExcel = (
       ? item.interested_majors.join(', ')
       : (item.interested_majors || '');
 
-    // Giá trị các câu hỏi tùy biến
     const customValues = customQuestionsList.map((qKey) => {
       const val = item.answers?.[qKey];
       if (val === undefined || val === null) return '';
@@ -93,7 +84,7 @@ export const exportSurveysToExcel = (
       return String(val);
     });
 
-    sheetRows.push([
+    return [
       index + 1,
       item.student_name || 'Học sinh',
       phoneStr,
@@ -106,8 +97,41 @@ export const exportSurveysToExcel = (
       item.notes || '',
       item.source === 'QR_ONLINE' ? 'Mã QR Online' : (item.source || 'Trực tiếp'),
       item.created_at || '',
-    ]);
+    ];
   });
+
+  return { title, headerRow, dataRows };
+};
+
+/**
+ * Xuất danh bạ học sinh điền phiếu khảo sát qua QR ra file Excel (.xlsx)
+ * Tự động tạo các cột cho các câu hỏi tùy biến động (Google Form style)
+ */
+export const exportSurveysToExcel = (
+  items: SurveyExportItem[],
+  campaignName?: string
+) => {
+  const wb = XLSX.utils.book_new();
+
+  const exportDate = new Date().toLocaleString('vi-VN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Ho_Chi_Minh',
+  });
+
+  const { title, headerRow, dataRows } = buildSurveyExportPayload(items, campaignName);
+
+  const sheetRows: any[][] = [
+    [title],
+    [`Thời điểm xuất báo cáo: ${exportDate}`],
+    [`Tổng số phiếu thu được: ${items.length} học sinh`],
+    [],
+    headerRow,
+    ...dataRows,
+  ];
 
   const ws = XLSX.utils.aoa_to_sheet(sheetRows);
 

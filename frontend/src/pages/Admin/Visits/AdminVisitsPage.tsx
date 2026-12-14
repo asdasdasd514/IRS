@@ -21,8 +21,11 @@ import { formatDateTime } from '../../../utils/formatters';
 import { Portal } from '../../../components/common/Portal';
 import { DatePicker } from '../../../components/common/DatePicker';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
+import { useAppStore } from '../../../store/useAppStore';
 
 export const AdminVisitsPage: React.FC = () => {
+  const user = useAppStore((state) => state.user);
+  const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
   // Filter states
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSchoolId, setSelectedSchoolId] = useState('');
@@ -90,21 +93,24 @@ export const AdminVisitsPage: React.FC = () => {
   };
 
   // Delete Visit
-  const handleDeleteVisit = async (visitId: string) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa lịch sử tham quan này?')) return;
+  const handleDeleteVisit = async (visitId: string, isCheckin?: boolean) => {
+    const confirmMsg = isCheckin
+      ? 'Ẩn dòng check-in này khỏi Lịch sử tham quan? (Trạng thái đã check-in trên bản đồ vẫn được giữ nguyên)'
+      : 'Bạn có chắc chắn muốn xóa lịch sử tham quan này?';
+    if (!window.confirm(confirmMsg)) return;
     try {
       await visitApi.deleteVisit(visitId);
-      showToast('Đã xóa lịch sử thành công!');
+      showToast(isCheckin ? 'Đã ẩn dòng check-in khỏi lịch sử!' : 'Đã xóa lịch sử thành công!');
       refetch();
       refetchGlobalStats();
     } catch (err) {
       console.error('Error deleting visit:', err);
-      alert('Không thể xóa bản ghi tự động check-in hoặc bản ghi không tồn tại');
+      alert('Không thể xóa bản ghi này hoặc bản ghi không tồn tại');
     }
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 animate-fade-in pb-16">
+    <div className="space-y-6 animate-fade-in pb-12">
       {/* Toast thông báo */}
       {toastMessage && (
         <div className="fixed top-20 right-6 z-[9999] bg-emerald-600 text-white px-4 py-2.5 rounded-lg shadow-xl text-xs font-bold flex items-center gap-2 animate-bounce">
@@ -386,12 +392,16 @@ export const AdminVisitsPage: React.FC = () => {
                           <Eye className="w-3.5 h-3.5" />
                           <span>Xem</span>
                         </button>
-                        {!visit.is_checkin && (
+                        {isAdmin && (
                           <button
                             type="button"
-                            onClick={() => handleDeleteVisit(visit.id)}
+                            onClick={() => handleDeleteVisit(visit.id, visit.is_checkin)}
                             className="p-1.5 rounded-[5px] text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                            title="Xóa nhật ký tham quan"
+                            title={
+                              visit.is_checkin
+                                ? 'Ẩn dòng check-in khỏi lịch sử tham quan'
+                                : 'Xóa nhật ký tham quan'
+                            }
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -418,16 +428,16 @@ export const AdminVisitsPage: React.FC = () => {
               onClick={(e) => e.stopPropagation()}
             >
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 bg-gradient-to-r from-[#0f3b7d] to-[#1e4e96] text-white flex items-center justify-between">
+            <div className="p-4 sm:p-5 bg-white border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-[5px] bg-white/10 flex items-center justify-center">
-                  <History className="w-5 h-5 text-white" />
+                <div className="w-10 h-10 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
+                  <History className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base sm:text-lg font-bold tracking-tight">
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
                     Chi Tiết Lượt Tham Quan & Tư Liệu
                   </h3>
-                  <p className="text-xs text-white/80 font-medium">
+                  <p className="text-xs text-slate-500 font-medium">
                     {selectedVisitDetail.school_name}
                   </p>
                 </div>
@@ -435,7 +445,7 @@ export const AdminVisitsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedVisitDetail(null)}
-                className="text-white/80 hover:text-white p-1 rounded cursor-pointer transition hover:bg-white/10"
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg cursor-pointer transition hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>

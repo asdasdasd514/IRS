@@ -12,9 +12,10 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-from fastapi import APIRouter, HTTPException, Query, status, Response
+from fastapi import APIRouter, HTTPException, Query, status, Response, Depends
 from pydantic import BaseModel, Field
 from app.core.database import get_database
+from app.services.auth_service import get_current_user
 
 router = APIRouter(prefix="/notes", tags=["Field Notes"])
 
@@ -172,7 +173,7 @@ async def get_all_notes(
 
 
 @router.post("")
-async def create_note(data: CreateNoteRequest):
+async def create_note(data: CreateNoteRequest, current_user: dict = Depends(get_current_user)):
     """Tạo ghi chú mới và lưu trực tiếp vào mảng 'field_notes' của trường học tương ứng"""
     db = get_database()
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -221,7 +222,8 @@ async def create_note(data: CreateNoteRequest):
         "waypoint_id": data.waypoint_id,
         "category": data.category or "Ghi chú",
         "content": data.content.strip(),
-        "author_name": data.author_name or "Cán bộ tuyển sinh",
+        "author_id": current_user.get("id"),
+        "author_name": data.author_name or current_user.get("full_name") or "Cán bộ tuyển sinh",
         "created_at": now_iso,
         "updated_at": now_iso,
         "is_deleted": False
@@ -274,14 +276,32 @@ async def create_note(data: CreateNoteRequest):
 
 
 @router.put("/{note_id}")
-async def update_note(note_id: str, data: UpdateNoteRequest):
-    """Cập nhật nội dung ghi chú bên trong trường học"""
+async def update_note(
+    note_id: str,
+    data: UpdateNoteRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    """Cập nhật nội dung ghi chú bên trong trường học (Admin hoặc chính tác giả)"""
     db = get_database()
     now_iso = datetime.now(timezone.utc).isoformat()
 
     school = await db.schools.find_one({"field_notes.id": note_id})
     if not school:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy ghi chú")
+
+    is_admin = bool(current_user.get("is_admin") or current_user.get("role") == "admin")
+    target_note = next((fn for fn in (school.get("field_notes") or []) if fn.get("id") == note_id), None)
+    if not is_admin and target_note:
+        same_author_id = target_note.get("author_id") and target_note.get("author_id") == current_user.get("id")
+        same_author_name = target_note.get("author_name") and target_note.get("author_name") in (
+            current_user.get("full_name"),
+            current_user.get("username"),
+        )
+        if not (same_author_id or same_author_name):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn chỉ có quyền sửa ghi chú do chính mình tạo",
+            )
 
     set_fields = {"field_notes.$.updated_at": now_iso, "updated_at": datetime.now(timezone.utc)}
     if data.content is not None:
@@ -309,13 +329,19 @@ async def update_note(note_id: str, data: UpdateNoteRequest):
 
 
 @router.delete("/{note_id}")
-async def delete_note(note_id: str):
-    """Xóa ghi chú (soft delete trong trường học)"""
+async def delete_note(note_id: str, current_user: dict = Depends(get_current_user)):
+    """Xóa ghi chú (soft delete trong trường học — Admin hoặc chính tác giả)"""
     db = get_database()
     now_iso = datetime.now(timezone.utc).isoformat()
+    is_admin = bool(current_user.get("is_admin") or current_user.get("role") == "admin")
 
     # Hỗ trợ xóa ghi chú tổng thể được tổng hợp tự động từ trường 'notes' của hồ sơ trường
     if note_id.startswith("fn-"):
+        if not is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Chỉ Quản trị viên mới có quyền xóa ghi chú hồ sơ trường",
+            )
         school_id = note_id[3:]
         res = await db.schools.update_one(
             {"$or": [{"id": school_id}, {"code": school_id}]},
@@ -323,6 +349,22 @@ async def delete_note(note_id: str):
         )
         if res.matched_count > 0:
             return {"message": "Đã xóa ghi chú thành công", "id": note_id}
+
+    if not is_admin:
+        school_check = await db.schools.find_one({"field_notes.id": note_id})
+        if school_check:
+            target_note = next((fn for fn in (school_check.get("field_notes") or []) if fn.get("id") == note_id), None)
+            if target_note:
+                same_author_id = target_note.get("author_id") and target_note.get("author_id") == current_user.get("id")
+                same_author_name = target_note.get("author_name") and target_note.get("author_name") in (
+                    current_user.get("full_name"),
+                    current_user.get("username"),
+                )
+                if not (same_author_id or same_author_name):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Bạn chỉ có quyền xóa ghi chú do chính mình tạo",
+                    )
 
     res = await db.schools.update_one(
         {"field_notes.id": note_id},

@@ -209,7 +209,7 @@ export function AdminMapPage() {
               placeholder="Tìm theo tên trường, mã, địa chỉ..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all placeholder:text-slate-400"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all placeholder:text-slate-400"
             />
           </div>
 
@@ -292,39 +292,40 @@ export function AdminMapPage() {
 
         {/* Khung bản đồ bên phải mở rộng to hơn (8 cột trên lg, 9 cột trên xl) */}
         <div className="lg:col-span-8 xl:col-span-9 bg-white rounded-2xl border border-slate-200/80 p-3 shadow-xs">
-          <div className="h-[700px] w-full rounded-xl overflow-hidden relative border border-slate-100">
+          <div className="h-[calc(100dvh-11rem)] min-h-[420px] lg:h-[700px] w-full rounded-xl overflow-hidden relative border border-slate-100">
             {loading && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] bg-white/95 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-lg border border-slate-200/90 flex items-center gap-2 text-xs font-semibold text-slate-700 animate-slide-down pointer-events-none">
+              <div className="absolute top-14 sm:top-3 left-1/2 -translate-x-1/2 z-[1000] bg-white/95 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-lg border border-slate-200/90 flex items-center gap-2 text-xs font-semibold text-slate-700 animate-slide-down pointer-events-none whitespace-nowrap">
                 <div className="w-3.5 h-3.5 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin" />
-                <span>Đang tải các điểm trường lên bản đồ...</span>
+                <span>Đang tải các điểm trường...</span>
               </div>
             )}
 
             {/* Nút bật/tắt (Toggle Switch): Bản đồ chuẩn vs Vệ tinh */}
-            <div className="absolute top-3 right-3 z-[1000] bg-white/95 backdrop-blur-md p-1 rounded-2xl shadow-lg border border-slate-200/90 flex items-center gap-1">
+            <div className="absolute top-2.5 right-2.5 z-[1000] bg-white/95 backdrop-blur-md p-1 rounded-xl sm:rounded-2xl shadow-lg border border-slate-200/90 flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => handleSelectLayer('streets')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                   layerId === 'streets'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                 }`}
               >
-                <span className="text-sm">🗺️</span>
-                <span>Bản đồ chuẩn</span>
+                <span className="hidden sm:inline text-sm">🗺️</span>
+                <span className="sm:hidden">Bản đồ</span>
+                <span className="hidden sm:inline">Bản đồ chuẩn</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleSelectLayer('satellite')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                   layerId === 'satellite'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                 }`}
               >
-                <span className="text-sm">🛰️</span>
+                <span className="hidden sm:inline text-sm">🛰️</span>
                 <span>Vệ tinh</span>
               </button>
             </div>

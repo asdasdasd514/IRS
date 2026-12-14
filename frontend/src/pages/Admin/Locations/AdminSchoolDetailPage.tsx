@@ -1109,7 +1109,7 @@ export function AdminSchoolDetailPage() {
                           type="text"
                           value={selectedBlock.title || ''}
                           onChange={(e) => handleUpdateBlockField('title', e.target.value)}
-                          className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-[#0f3b7d]/20 focus:border-[#0f3b7d]"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:focus:outline-none focus:ring-2 focus:ring-[#0f3b7d]/20 focus:border-[#0f3b7d]"
                           placeholder={selectedBlock.type === 'heading' ? 'Nhập tiêu đề mục...' : 'Nhập tiêu đề...'}
                         />
                       </div>
@@ -1120,7 +1120,7 @@ export function AdminSchoolDetailPage() {
                           type="text"
                           value={selectedBlock.subtitle || ''}
                           onChange={(e) => handleUpdateBlockField('subtitle', e.target.value)}
-                          className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-[#0f3b7d]/20 focus:border-[#0f3b7d]"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:focus:outline-none focus:ring-2 focus:ring-[#0f3b7d]/20 focus:border-[#0f3b7d]"
                           placeholder="Nhập phụ đề (tùy chọn)..."
                         />
                       </div>
@@ -1348,7 +1348,7 @@ export function AdminSchoolDetailPage() {
                             rows={8}
                             value={selectedBlock.content || ''}
                             onChange={(e) => handleUpdateBlockField('content', e.target.value)}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-[#0f3b7d]/20 focus:border-[#0f3b7d] leading-relaxed"
+                            className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:focus:outline-none focus:ring-2 focus:ring-[#0f3b7d]/20 focus:border-[#0f3b7d] leading-relaxed"
                             placeholder="Nhập thông tin giới thiệu chi tiết về trường..."
                           />
                         </div>

@@ -451,7 +451,7 @@ export function AdminLogsPage() {
               placeholder="Tìm theo thao tác con, nội dung, người dùng, chuyến đi..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-hidden transition"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition"
             />
           </div>
 
@@ -461,7 +461,7 @@ export function AdminLogsPage() {
               aria-label="Lọc theo người dùng"
               value={selectedUserId}
               onChange={(e) => setSelectedUserId(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-semibold rounded-[5px] bg-slate-50 border border-slate-200 text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-hidden transition cursor-pointer"
+              className="w-full px-3 py-2 text-xs font-semibold rounded-[5px] bg-slate-50 border border-slate-200 text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition cursor-pointer"
             >
               <option value="">▼ Tất cả người dùng</option>
               {users.map((u) => {

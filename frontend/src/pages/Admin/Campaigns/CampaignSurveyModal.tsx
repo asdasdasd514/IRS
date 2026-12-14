@@ -32,7 +32,8 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { surveyApi, tripApi, googleFormsApi } from '../../../services/api';
-import { exportSurveysToExcel } from '../../../utils/surveyExcelExporter';
+import { exportSurveysToExcel, buildSurveyExportPayload } from '../../../utils/surveyExcelExporter';
+import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../../utils/googleSheetsExport';
 import { SurveyQuestion, SurveyQuestionType } from '../../../types';
 import { Portal } from '../../../components/common/Portal';
 
@@ -59,8 +60,14 @@ export function CampaignSurveyModal({
   onClose,
 }: CampaignSurveyModalProps) {
   const navigate = useNavigate();
+  const googleConnected = useGoogleConnected();
+  const [exportingSheet, setExportingSheet] = useState(false);
   const [activeTab, setActiveTab] = useState<'config' | 'qr' | 'responses'>('qr');
-  const campaignId = campaign?.id || campaign?._id;
+  const campaignId = campaign?.campaign_id || campaign?.id || campaign?._id;
+  const scopedTripId =
+    campaign?.trip_id ||
+    (campaign?.campaign_id ? campaign?.id || campaign?._id : undefined) ||
+    campaign?.deployed_trip_id;
 
   // Điểm trường danh sách
   const [schoolList, setSchoolList] = useState<any[]>([]);
@@ -137,7 +144,7 @@ export function CampaignSurveyModal({
       }));
     }
 
-    const tripId = campaign.deployed_trip_id || campaign.trip_id;
+    const tripId = scopedTripId;
     if (tripId) {
       tripApi
         .getTrip(tripId)
@@ -262,12 +269,12 @@ export function CampaignSurveyModal({
     }
   }, [isOpen, campaignId, selectedScope, activeTab]);
 
-  // Load responses when switching to Responses tab
+  // Load responses when modal opens or switching to Responses tab (scoped to this trip if available)
   const loadResponses = async () => {
     if (!campaignId) return;
     try {
       setResponsesLoading(true);
-      const res = await surveyApi.getCampaignSurveyResponses(campaignId);
+      const res = await surveyApi.getCampaignSurveyResponses(campaignId, scopedTripId);
       if (res && res.responses) {
         setResponses(res.responses);
       }
@@ -279,10 +286,10 @@ export function CampaignSurveyModal({
   };
 
   useEffect(() => {
-    if (isOpen && activeTab === 'responses') {
+    if (isOpen && campaignId) {
       loadResponses();
     }
-  }, [isOpen, activeTab, campaignId]);
+  }, [isOpen, campaignId, scopedTripId]);
 
   // Scope switcher
   const handleScopeChange = (newScope: string) => {
@@ -606,7 +613,7 @@ export function CampaignSurveyModal({
   };
 
   // QR URL calculation
-  const currentTripId = campaign?.deployed_trip_id || campaign?.trip_id || campaignId || 'default';
+  const currentTripId = scopedTripId || campaignId || 'default';
   const currentWaypointId =
     selectedSchoolId || schoolList[0]?.waypoint_id || schoolList[0]?.id || 'school';
   const surveyUrl = `${window.location.origin}/survey/${currentTripId}/${currentWaypointId}`;
@@ -644,17 +651,18 @@ export function CampaignSurveyModal({
       <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
         <div className="bg-slate-50 rounded-2xl shadow-2xl max-w-5xl w-full flex flex-col max-h-[94vh] overflow-hidden border border-slate-300 animate-in fade-in zoom-in-95 duration-150">
         {/* Top Header */}
-        <div className="px-5 py-3.5 bg-[#0f3b7d] text-white flex items-center justify-between shrink-0 shadow-xs">
+        <div className="px-5 py-3.5 bg-white border-b border-slate-200/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-[5px] bg-white/10 flex items-center justify-center text-white shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
               <QrCode className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold leading-tight">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
                 Khảo Sát & Mã QR Tuyển Sinh
               </h2>
-              <p className="text-xs text-blue-100 line-clamp-1 mt-0.5">
-                Chiến dịch: <strong className="text-white">{campaign.name}</strong>
+              <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">
+                {campaign.trip_code ? `Chuyến đi: ${campaign.trip_code} • ` : ''}
+                <strong className="text-slate-700">{campaign.name}</strong>
               </p>
             </div>
           </div>
@@ -662,15 +670,15 @@ export function CampaignSurveyModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-[5px] hover:bg-white/10 text-white transition cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Navigation Tabs Bar */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 shrink-0 text-xs sm:text-sm font-bold">
-          <div className="flex items-center gap-1 sm:gap-2">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3 sm:px-5 shrink-0 text-xs sm:text-sm font-bold overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 sm:gap-2 whitespace-nowrap">
             <button
               type="button"
               onClick={() => setActiveTab('qr')}
@@ -1159,7 +1167,7 @@ export function CampaignSurveyModal({
                           value={formTitle}
                           onChange={(e) => setFormTitle(e.target.value)}
                           placeholder="Tiêu đề biểu mẫu khảo sát..."
-                          className="w-full text-lg sm:text-xl font-bold text-slate-900 border-b border-transparent hover:border-slate-300 focus:border-[#0f3b7d] focus:outline-hidden py-1 transition"
+                          className="w-full text-lg sm:text-xl font-bold text-slate-900 border-b border-transparent hover:border-slate-300 focus:border-[#0f3b7d] focus:focus:outline-none py-1 transition"
                         />
                       </div>
 
@@ -1169,7 +1177,7 @@ export function CampaignSurveyModal({
                           onChange={(e) => setFormDescription(e.target.value)}
                           rows={2}
                           placeholder="Mô tả biểu mẫu / Lời chào gửi đến học sinh..."
-                          className="w-full text-xs sm:text-sm text-slate-600 border-b border-transparent hover:border-slate-300 focus:border-[#0f3b7d] focus:outline-hidden py-1 transition resize-none"
+                          className="w-full text-xs sm:text-sm text-slate-600 border-b border-transparent hover:border-slate-300 focus:border-[#0f3b7d] focus:focus:outline-none py-1 transition resize-none"
                         />
                       </div>
                     </div>
@@ -1203,7 +1211,7 @@ export function CampaignSurveyModal({
                                     handleUpdateQuestion(qIndex, 'title', e.target.value)
                                   }
                                   placeholder="Nhập nội dung câu hỏi..."
-                                  className="flex-1 text-xs sm:text-sm font-bold text-slate-800 bg-slate-50 hover:bg-white focus:bg-white px-3 py-2 rounded-[4px] border border-slate-200 focus:border-[#0f3b7d] focus:outline-hidden"
+                                  className="flex-1 text-xs sm:text-sm font-bold text-slate-800 bg-slate-50 hover:bg-white focus:bg-white px-3 py-2 rounded-[4px] border border-slate-200 focus:border-[#0f3b7d] focus:focus:outline-none"
                                 />
                               </div>
 
@@ -1218,7 +1226,7 @@ export function CampaignSurveyModal({
                                       e.target.value as SurveyQuestionType
                                     )
                                   }
-                                  className="w-full py-2 px-3 rounded-[4px] border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-hidden focus:border-[#0f3b7d] cursor-pointer"
+                                  className="w-full py-2 px-3 rounded-[4px] border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:focus:outline-none focus:border-[#0f3b7d] cursor-pointer"
                                 >
                                   <option value="text">Trả lời ngắn (Text)</option>
                                   <option value="textarea">Đoạn văn dài (Textarea)</option>
@@ -1239,7 +1247,7 @@ export function CampaignSurveyModal({
                                     handleUpdateQuestion(qIndex, 'placeholder', e.target.value)
                                   }
                                   placeholder="Văn bản gợi ý hiển thị mờ trong ô nhập (placeholder)..."
-                                  className="w-full text-xs text-slate-500 bg-slate-50 px-3 py-2 rounded-[4px] border border-dashed border-slate-200 focus:border-[#0f3b7d] focus:outline-hidden"
+                                  className="w-full text-xs text-slate-500 bg-slate-50 px-3 py-2 rounded-[4px] border border-dashed border-slate-200 focus:border-[#0f3b7d] focus:focus:outline-none"
                                 />
                               </div>
                             )}
@@ -1264,7 +1272,7 @@ export function CampaignSurveyModal({
                                         handleUpdateOption(qIndex, optIdx, e.target.value)
                                       }
                                       placeholder={`Tùy chọn ${optIdx + 1}`}
-                                      className="flex-1 text-xs text-slate-700 px-2.5 py-1.5 rounded-[4px] border border-slate-200 focus:border-[#0f3b7d] focus:outline-hidden"
+                                      className="flex-1 text-xs text-slate-700 px-2.5 py-1.5 rounded-[4px] border border-slate-200 focus:border-[#0f3b7d] focus:focus:outline-none"
                                     />
                                     <button
                                       type="button"
@@ -1483,12 +1491,38 @@ export function CampaignSurveyModal({
 
                   <button
                     type="button"
-                    onClick={() => exportSurveysToExcel(responses, campaign.name)}
-                    disabled={responses.length === 0}
+                    onClick={async () => {
+                      if (googleConnected) {
+                        try {
+                          setExportingSheet(true);
+                          const { title, headerRow, dataRows } = buildSurveyExportPayload(responses, campaign.name);
+                          const todayLabel = new Date().toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+                          await exportAndOpenGoogleSheet({
+                            file_name: `Khao_sat_${campaign.name}_${todayLabel}`,
+                            sheet_title: title,
+                            headers: headerRow,
+                            rows: dataRows,
+                            campaign_name: campaign.name,
+                            date_label: todayLabel,
+                          });
+                        } catch {
+                          // Đã thông báo lỗi trong helper
+                        } finally {
+                          setExportingSheet(false);
+                        }
+                        return;
+                      }
+                      exportSurveysToExcel(responses, campaign.name);
+                    }}
+                    disabled={responses.length === 0 || exportingSheet}
                     className="px-4 py-2 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition shrink-0"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Xuất Excel ({responses.length})</span>
+                    <span>
+                      {googleConnected
+                        ? (exportingSheet ? 'Đang mở Sheets...' : `Mở Google Sheets (${responses.length})`)
+                        : `Xuất Excel (${responses.length})`}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1617,15 +1651,20 @@ export function CampaignSurveyModal({
       {selectedResponseForDetail && (
         <div className="fixed inset-0 z-[10000] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full flex flex-col max-h-[85vh] overflow-hidden border border-slate-300 animate-in fade-in zoom-in-95">
-            <div className="px-5 py-3.5 bg-[#0f3b7d] text-white flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-sm">Chi Tiết Phiếu Khảo Sát</h3>
-                <p className="text-[11px] text-blue-200">{selectedResponseForDetail.student_name}</p>
+            <div className="px-5 py-3.5 bg-white border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900">Chi Tiết Phiếu Khảo Sát</h3>
+                  <p className="text-[11px] text-slate-500">{selectedResponseForDetail.student_name}</p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedResponseForDetail(null)}
-                className="p-1 rounded-[4px] hover:bg-white/10 text-white"
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

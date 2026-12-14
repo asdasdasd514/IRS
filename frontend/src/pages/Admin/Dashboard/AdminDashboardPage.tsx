@@ -180,10 +180,10 @@ export const AdminDashboardPage: React.FC = () => {
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto bg-slate-50 min-h-screen">
       {/* 1. Header Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#0f3b7d] shadow-xs">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="min-w-0">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-md sm:rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#0f3b7d] shadow-xs shrink-0">
               <TrendingUp className="w-5 h-5" />
             </div>
             <div>
@@ -201,7 +201,7 @@ export const AdminDashboardPage: React.FC = () => {
           <button
             onClick={() => refetch()}
             disabled={isFetching}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md sm:rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
             title="Làm mới số liệu"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-slate-600 ${isFetching ? 'animate-spin' : ''}`} />
@@ -213,10 +213,10 @@ export const AdminDashboardPage: React.FC = () => {
       {/* 2. KHỐI 1: HÀNG THẺ CHỈ SỐ KPI CỐT LÕI (4 Metric Cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Tổng số trường */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Tổng Số Trường</span>
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-md sm:rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
           </div>
@@ -239,10 +239,10 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {/* Card 2: Tổng phiếu khảo sát thu thập */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Phiếu Khảo Sát Thu Thập</span>
-            <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-md sm:rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
               <ClipboardCheck className="w-5 h-5" />
             </div>
           </div>
@@ -267,10 +267,10 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {/* Card 3: Chiến dịch */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Chiến Dịch</span>
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-md sm:rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
               <Flag className="w-5 h-5" />
             </div>
           </div>
@@ -298,10 +298,10 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {/* Card 4: Số người dùng (tài khoản) */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Số Người Dùng</span>
-            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-md sm:rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
               <Users className="w-5 h-5" />
             </div>
           </div>
@@ -331,7 +331,7 @@ export const AdminDashboardPage: React.FC = () => {
         {/* ========================================================================= */}
         <div className="lg:col-span-7 xl:col-span-7 space-y-6 flex flex-col">
           {/* Biểu đồ 1: Top Ngành Học Thu Hút Sự Quan Tâm */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-4">
                 <div>
@@ -402,7 +402,7 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           {/* Biểu đồ 2: Tiến Độ Khảo Sát & Tiếp Cận Theo Thời Gian (ĐẶT Ở DƯỚI TOP NGÀNH HỌC) */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                 <div>
@@ -524,7 +524,7 @@ export const AdminDashboardPage: React.FC = () => {
         {/* ========================================================================= */}
         <div className="lg:col-span-5 xl:col-span-5 space-y-6 flex flex-col">
           {/* KHỐI 1 (TRÊN CÙNG): CHIẾN DỊCH ĐANG TRIỂN KHAI */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
             <div>
               {/* Header Khối */}
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
@@ -652,7 +652,7 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           {/* KHỐI 2 (Ở DƯỚI): CHIẾN DỊCH GẦN NHẤT */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
             <div>
               {/* Header Khối */}
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">

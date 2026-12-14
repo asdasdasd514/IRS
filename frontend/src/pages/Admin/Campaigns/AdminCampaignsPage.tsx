@@ -397,6 +397,7 @@ export function AdminCampaignsPage() {
 
   // Tab Phân bổ: Modal phân bổ & Quản lý danh sách đã phân bổ
   const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);
+  const [allocationTripName, setAllocationTripName] = useState('');
   const [allocationStartDate, setAllocationStartDate] = useState('');
   const [allocationEndDate, setAllocationEndDate] = useState('');
   const [allocatedSearch, setAllocatedSearch] = useState('');
@@ -1100,6 +1101,11 @@ export function AdminCampaignsPage() {
       // Nếu là chuyến đi đã phân bổ (có trip_code hoặc id trong admission_trips)
       const tripId = camp.trip_code ? camp.id : (camp.deployed_trip_id || null);
       setEditingTripId(tripId);
+      setAllocationTripName(
+        camp.trip_code && camp.name
+          ? camp.name
+          : `Chuyến đi: ${targetCamp.name || ''}`
+      );
 
       // Điền lại các dữ liệu đã phân bổ trước đó
       setAllocationStartDate(
@@ -1129,6 +1135,7 @@ export function AdminCampaignsPage() {
       setSelectedAllocationCampaignId(null);
       setSelectedAllocationCampaign(null);
       setEditingTripId(null);
+      setAllocationTripName('');
       setAllocationStartDate('');
       setAllocationEndDate('');
       setTeamNotes('');
@@ -1148,6 +1155,7 @@ export function AdminCampaignsPage() {
     setSelectedAllocationCampaign(camp);
     // Khi chọn chiến dịch trong luồng phân bổ mới -> bắt đầu mới
     setEditingTripId(null);
+    setAllocationTripName(`Chuyến đi: ${camp.name || ''}`);
     setAllocationStartDate('');
     setAllocationEndDate('');
     setTeamNotes('');
@@ -1165,8 +1173,7 @@ export function AdminCampaignsPage() {
     }
     const initialCounts: Record<string, number | string> = {};
     if (selectedAllocationCampaign.start_point) {
-      const existing = (stopAssignments['START'] || []).length;
-      initialCounts['START'] = existing > 0 ? existing : 1;
+      initialCounts['START'] = 0;
     }
     (selectedAllocationCampaign.destinations || []).forEach((dest: any, idx: number) => {
       const key = dest.school_id || dest.id || `STOP_${idx}`;
@@ -1180,12 +1187,12 @@ export function AdminCampaignsPage() {
   const handleConfirmAutoAllocate = () => {
     if (!selectedAllocationCampaign) return;
 
-    const availableStaff = systemUsers.filter((u) => u.role === 'staff');
-    const pool = availableStaff.length > 0 ? availableStaff : systemUsers;
-    if (pool.length === 0) {
+    const availableStaff = systemUsers.filter((u) => u.role === 'staff' && !u.is_admin);
+    if (availableStaff.length === 0) {
       alert('Hệ thống chưa có tài khoản nhân sự (staff) nào để phân bổ.');
       return;
     }
+    const pool = availableStaff;
 
     const stopsList: Array<{ key: string; count: number; name: string }> = [];
     if (selectedAllocationCampaign.start_point) {
@@ -1335,6 +1342,7 @@ export function AdminCampaignsPage() {
       const cId = selectedAllocationCampaign.id || selectedAllocationCampaign._id;
       const res = await campaignApi.allocate(cId, {
         trip_id: editingTripId || undefined,
+        trip_name: allocationTripName.trim() || undefined,
         team: teamData,
         start_date: allocationStartDate || undefined,
         end_date: allocationEndDate || undefined,
@@ -1562,7 +1570,9 @@ export function AdminCampaignsPage() {
 
         return {
           ...t,
-          deployed_trip_id: t.trip_code || t.id,
+          trip_id: t.id,
+          trip_code: t.trip_code,
+          deployed_trip_id: t.id,
           start_point: t.start_point || parentCamp?.start_point,
           route_geometry: effectiveRouteGeom,
           polyline: t.polyline || parentCamp?.polyline,
@@ -1655,7 +1665,7 @@ export function AdminCampaignsPage() {
   ];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="space-y-6 pb-8">
       {/* Header trang */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -1886,15 +1896,6 @@ export function AdminCampaignsPage() {
 
                     <button
                       type="button"
-                      onClick={() => setSurveyModalCampaign(camp)}
-                      title="Khảo sát tuyển sinh & Mã QR"
-                      className="p-2 rounded-[5px] border border-blue-200 text-[#0f3b7d] hover:bg-blue-50 hover:border-blue-300 transition text-xs cursor-pointer flex items-center gap-1"
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => openEditCampaign(camp)}
                       title="Chỉnh sửa chiến dịch"
                       className="p-2 rounded-[5px] border border-slate-200 text-slate-600 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-200 transition text-xs cursor-pointer"
@@ -1979,15 +1980,6 @@ export function AdminCampaignsPage() {
                             >
                               <FileSpreadsheet className="w-3.5 h-3.5" />
                               <span className="hidden lg:inline">Báo cáo</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSurveyModalCampaign(camp)}
-                              className="py-1.5 px-2 rounded-[5px] border border-blue-200 text-[#0f3b7d] hover:bg-blue-50 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-                              title="Khảo sát tuyển sinh & Mã QR"
-                            >
-                              <QrCode className="w-3.5 h-3.5" />
-                              <span className="hidden lg:inline">Khảo sát & QR</span>
                             </button>
                             <button
                               type="button"
@@ -2180,16 +2172,28 @@ export function AdminCampaignsPage() {
                           <h3 className="text-sm font-bold text-slate-900 truncate" title={camp.name}>
                             {camp.name}
                           </h3>
-                          {camp.deployed_trip_id && (
+                          {(camp.trip_code || camp.deployed_trip_id) && (
                             <span className="inline-block mt-1 px-1.5 py-0.2 rounded-[5px] bg-slate-100 text-slate-600 font-mono font-bold text-[10px]">
-                              Mã chuyến: {camp.deployed_trip_id}
+                              Mã chuyến: {camp.trip_code || camp.deployed_trip_id}
                             </span>
                           )}
                         </div>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[11px] font-bold bg-emerald-100 text-emerald-800 shrink-0">
-                          <UserCheck className="w-3 h-3" />
-                          <span>Đã phân bổ</span>
-                        </span>
+                        {camp.status === 'completed' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Hoàn thành</span>
+                          </span>
+                        ) : (camp.status === 'in_progress' || camp.status === 'deployed') ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200 shrink-0">
+                            <Navigation className="w-3 h-3" />
+                            <span>Đang diễn ra</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                            <UserCheck className="w-3 h-3" />
+                            <span>Đã phân bổ</span>
+                          </span>
+                        )}
                       </div>
 
                       {/* Banner Thời gian */}
@@ -2332,11 +2336,29 @@ export function AdminCampaignsPage() {
                         <tr key={cId} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3.5 px-5">
                             <div className="font-bold text-slate-900 text-sm">{camp.name}</div>
-                            {camp.deployed_trip_id && (
-                              <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded-[5px] bg-slate-100 text-slate-600 font-mono font-bold text-[10px]">
-                                Mã: {camp.deployed_trip_id}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                              {(camp.trip_code || camp.deployed_trip_id) && (
+                                <span className="inline-block px-1.5 py-0.5 rounded-[5px] bg-slate-100 text-slate-600 font-mono font-bold text-[10px]">
+                                  Mã: {camp.trip_code || camp.deployed_trip_id}
+                                </span>
+                              )}
+                              {camp.status === 'completed' ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Hoàn thành</span>
+                                </span>
+                              ) : (camp.status === 'in_progress' || camp.status === 'deployed') ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                                  <Navigation className="w-3 h-3" />
+                                  <span>Đang diễn ra</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                  <UserCheck className="w-3 h-3" />
+                                  <span>Đã phân bổ</span>
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <div className="flex items-center gap-1.5 text-xs text-[#0f3b7d] font-bold">
@@ -2438,33 +2460,45 @@ export function AdminCampaignsPage() {
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
             <div className="bg-white rounded-2xl max-w-6xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header Modal */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-[5px] bg-blue-100 text-[#0f3b7d] flex items-center justify-center font-bold">
-                  <Compass className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-black text-slate-900">
-                      {selectedCampaignForView.name}
-                    </h3>
-                    {selectedCampaignForView.status === 'deployed' && (
-                      <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                        Đã triển khai
-                      </span>
-                    )}
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 bg-slate-50/80 shrink-0">
+              <div className="flex items-start justify-between gap-2.5 min-w-0">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-[5px] bg-blue-100 text-[#0f3b7d] flex items-center justify-center font-bold shrink-0">
+                    <Compass className="w-5 h-5" />
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {selectedCampaignForView.notes || selectedCampaignForView.description || 'Chưa có ghi chú chiến dịch'}
-                  </p>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm sm:text-lg font-black text-slate-900 leading-snug">
+                        {selectedCampaignForView.name}
+                      </h3>
+                      {selectedCampaignForView.status === 'deployed' && (
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">
+                          Đã triển khai
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">
+                      {selectedCampaignForView.notes || selectedCampaignForView.description || 'Chưa có ghi chú chiến dịch'}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCampaignForView(null);
+                    setActiveSchoolInView(null);
+                  }}
+                  className="sm:hidden p-1.5 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0 justify-end">
                 <button
                   type="button"
                   onClick={() => openEditCampaign(selectedCampaignForView)}
-                  className="py-1.5 px-3 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                  className="py-1.5 px-3 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap"
                 >
                   <Edit className="w-3.5 h-3.5" />
                   <span>Chỉnh sửa</span>
@@ -2475,7 +2509,7 @@ export function AdminCampaignsPage() {
                     setSelectedCampaignForView(null);
                     setActiveSchoolInView(null);
                   }}
-                  className="p-2 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition"
+                  className="hidden sm:inline-flex p-2 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2483,7 +2517,7 @@ export function AdminCampaignsPage() {
             </div>
 
             {/* Body: 2 Cột */}
-            <div className="flex-1 overflow-hidden p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 min-h-[480px]">
+            <div className="flex-1 overflow-y-auto lg:overflow-hidden p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
               {/* CỘT TRÁI: THÔNG TIN CHIẾN DỊCH, THỐNG KÊ & THỨ TỰ GHÉ THĂM */}
               <div className="lg:col-span-5 flex flex-col space-y-3.5 overflow-y-auto pr-1">
                 {/* Thẻ chỉ số tổng quan (Khoảng cách, Thời gian, Số trường) */}
@@ -2667,7 +2701,7 @@ export function AdminCampaignsPage() {
                   </span>
                 </div>
 
-                <div className="flex-1 w-full rounded-[5px] overflow-hidden border border-slate-100">
+                <div className="h-[260px] sm:h-[340px] lg:h-auto lg:flex-1 w-full rounded-[5px] overflow-hidden border border-slate-100">
                   <CampaignRouteMap
                     startPoint={selectedCampaignForView.start_point}
                     destinations={selectedCampaignForView.destinations || []}
@@ -2680,7 +2714,7 @@ export function AdminCampaignsPage() {
             </div>
 
             {/* Footer Modal */}
-            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
+            <div className="px-4 sm:px-6 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               <span className="text-xs text-slate-500">
                 Chiến dịch gồm <strong>{selectedCampaignForView.destinations?.length || 0}</strong> trường học mục tiêu
               </span>
@@ -2752,7 +2786,7 @@ export function AdminCampaignsPage() {
                             else handlePreviewRoute();
                           }
                         }}
-                        className="flex flex-col items-center cursor-pointer hover:opacity-85 transition bg-transparent border-0 outline-hidden"
+                        className="flex flex-col items-center cursor-pointer hover:opacity-85 transition bg-transparent border-0 focus:outline-none"
                       >
                         <div
                           className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-200 ${
@@ -3520,7 +3554,7 @@ export function AdminCampaignsPage() {
                             Tuyến đường bộ
                           </span>
                         </div>
-                        <div className="flex-1 w-full rounded-[5px] overflow-hidden border border-slate-100">
+                        <div className="h-[260px] sm:h-[340px] lg:h-auto lg:flex-1 w-full rounded-[5px] overflow-hidden border border-slate-100">
                           <CampaignRouteMap
                             startPoint={startPoint}
                             destinations={routePreview.destinations || []}
@@ -3809,6 +3843,23 @@ export function AdminCampaignsPage() {
                       placeholder="Chọn ngày kết thúc"
                       className="w-full"
                       inputClassName="h-10 px-3 bg-white border-slate-200 shadow-2xs"
+                    />
+                  </div>
+
+                  {/* Tên riêng cho chuyến đi khi phân công (không đổi tên chiến dịch gốc) */}
+                  <div className="lg:col-span-12 pt-1">
+                    <label className="text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center justify-between gap-2">
+                      <span>Tên chuyến đi / Tên phân công</span>
+                      <span className="text-[11px] font-medium normal-case text-slate-500">
+                        Chỉ đổi tên chuyến này, giữ nguyên tên chiến dịch gốc
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={allocationTripName}
+                      onChange={(e) => setAllocationTripName(e.target.value)}
+                      placeholder="Ví dụ: Đợt 2 - Tư vấn tuyển sinh THPT Nguyễn Hữu Cảnh (Tháng 12)"
+                      className="w-full h-10 px-3.5 bg-white border border-slate-200 rounded-[5px] text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15 transition shadow-2xs"
                     />
                   </div>
                 </div>

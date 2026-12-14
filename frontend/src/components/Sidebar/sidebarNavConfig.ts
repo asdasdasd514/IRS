@@ -128,7 +128,7 @@ export const NAV_GROUPS: NavGroupConfig[] = [
         label: 'Nhật ký hệ thống',
         path: '/admin/logs',
         icon: ClipboardList,
-        roles: ['admin', 'staff'],
+        roles: ['admin'],
       },
     ],
   },

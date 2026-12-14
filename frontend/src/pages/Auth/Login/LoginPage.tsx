@@ -57,7 +57,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0b1329] flex items-center justify-center p-4 relative overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-br from-[#0a2550] via-[#0f3b7d] to-[#134e9c] flex items-center justify-center p-4 relative overflow-hidden">
       {/* Hiệu ứng Preloader La Bàn chỉ chạy lần đầu khi nạp hệ thống, không chạy lại khi đăng xuất */}
       {!isPreloadCompleted && (
         <CompassPreloader
@@ -68,29 +68,42 @@ export function LoginPage() {
         />
       )}
 
-      {/* Background ambient lighting with soft breathing glow */}
-      <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-blue-600/20 blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-indigo-600/20 blur-3xl pointer-events-none" />
+      {/* Lưới tọa độ bản đồ mờ tinh tế ở nền */}
+      <div
+        className="absolute inset-0 pointer-events-none opacity-[0.07]"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
+          backgroundSize: '28px 28px',
+        }}
+      />
+
+      {/* Các quầng sáng xanh biển chuyển động nhẹ */}
+      <div className="absolute -top-36 -left-36 w-[440px] h-[440px] rounded-full bg-sky-400/25 blur-3xl pointer-events-none animate-drift-glow" />
+      <div className="absolute -bottom-36 -right-36 w-[460px] h-[460px] rounded-full bg-blue-300/20 blur-3xl pointer-events-none animate-drift-glow-reverse" />
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full bg-sky-500/10 blur-3xl pointer-events-none animate-pulse-soft" />
 
       {/* Hộp đăng nhập: Khi đã nạp trước đó sẽ đứng tĩnh 100% không chạy lại transition để chống nhấp sáng */}
       <div
-        className={`w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 p-8 sm:p-10 relative z-10 ${
+        className={`w-full max-w-md bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl shadow-[#061836]/40 border border-white/25 p-8 sm:p-10 relative z-10 ${
           isPreloadCompleted
-            ? 'blur-0 opacity-100 pointer-events-auto'
+            ? 'blur-0 opacity-100 pointer-events-auto animate-fade-in-up'
             : isLoaded
             ? 'blur-0 opacity-100 pointer-events-auto transition-all duration-700 ease-out'
             : 'blur-md opacity-35 pointer-events-none select-none transition-all duration-700 ease-out'
         }`}
       >
-        {/* Brand Header with New Icon Logo (Concept 1) */}
+        {/* Brand Header with Floating Logo */}
         <div className="flex flex-col items-center justify-center text-center mb-6">
-          <BrandLogo
-            size="2xl"
-            layout="vertical"
-            textColor="text-slate-900"
-            subtextColor="text-slate-500"
-            className="mb-1"
-          />
+          <div className="animate-float-slow">
+            <BrandLogo
+              size="2xl"
+              layout="vertical"
+              textColor="text-slate-900"
+              subtextColor="text-slate-500"
+              className="mb-1"
+            />
+          </div>
         </div>
 
         {/* Error Alert */}
@@ -121,7 +134,7 @@ export function LoginPage() {
                 value={usernameOrEmail}
                 onChange={(e) => setUsernameOrEmail(e.target.value)}
                 placeholder="admin hoặc email@domain.com"
-                className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-medium focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition"
+                className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-medium focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
                 required
               />
             </div>
@@ -146,7 +159,7 @@ export function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 placeholder:tracking-widest placeholder:font-mono focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition tracking-widest font-mono"
+                className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl placeholder:text-slate-400 placeholder:tracking-widest placeholder:font-mono focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition tracking-widest font-mono"
                 required
               />
               <button
@@ -163,11 +176,11 @@ export function LoginPage() {
             </div>
           </div>
 
-          {/* Submit Button with Shimmer Sweep and Click Bounce */}
+          {/* Submit Button with Ocean Blue Gradient, Shimmer Sweep and Click Bounce */}
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 active:scale-[0.98] text-white font-bold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/25 btn-shimmer disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full mt-2 bg-gradient-to-r from-[#0f3b7d] via-[#1552ad] to-[#1d6ae5] hover:from-[#0c2f64] hover:via-[#124696] hover:to-[#1552ad] active:scale-[0.98] text-white font-bold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-[#0f3b7d]/30 btn-shimmer disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {loading ? (
               <>

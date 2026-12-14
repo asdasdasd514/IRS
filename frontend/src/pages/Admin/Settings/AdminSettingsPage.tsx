@@ -12,7 +12,12 @@ import {
   Save,
   Link2,
   Unlink,
-  RefreshCw
+  RefreshCw,
+  FolderOpen,
+  Folder,
+  ChevronRight,
+  X,
+  Search
 } from 'lucide-react';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useAppStore } from '../../../store/useAppStore';
@@ -21,6 +26,7 @@ import { authApi, googleFormsApi } from '../../../services/api';
 export function AdminSettingsPage() {
   const { user, setAuth } = useAppStore();
   const { setAuth: setAuthStoreUser } = useAuthStore();
+  const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
 
   // --- Thông tin cá nhân State ---
   const [fullName, setFullName] = useState(user?.full_name || '');
@@ -45,9 +51,20 @@ export function AdminSettingsPage() {
     connected: boolean;
     google_email?: string | null;
     connected_at?: string | null;
-  }>({ configured: false, connected: false, google_email: null, connected_at: null });
+    export_folder_id?: string;
+    export_folder_name?: string;
+  }>({ configured: false, connected: false, google_email: null, connected_at: null, export_folder_id: '', export_folder_name: '' });
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleMessage, setGoogleMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // --- Cấu hình Folder Drive xuất Google Sheets ---
+  const [folderInput, setFolderInput] = useState('');
+  const [savingFolder, setSavingFolder] = useState(false);
+  const [showDrivePicker, setShowDrivePicker] = useState(false);
+  const [driveLoading, setDriveLoading] = useState(false);
+  const [driveFolders, setDriveFolders] = useState<Array<{ id: string; name: string }>>([]);
+  const [drivePath, setDrivePath] = useState<Array<{ id: string; name: string }>>([{ id: 'root', name: 'My Drive' }]);
+  const [driveSearch, setDriveSearch] = useState('');
 
   const loadGoogleStatus = async () => {
     try {
@@ -58,12 +75,68 @@ export function AdminSettingsPage() {
         connected: !!res.connected,
         google_email: res.google_email || null,
         connected_at: res.connected_at || null,
+        export_folder_id: res.export_folder_id || '',
+        export_folder_name: res.export_folder_name || '',
       });
+      setFolderInput(res.export_folder_id || '');
     } catch (err) {
       console.error('Failed to load Google OAuth status:', err);
     } finally {
       setGoogleLoading(false);
     }
+  };
+
+  const handleSaveExportFolder = async (customId?: string, customName?: string) => {
+    const targetId = customId !== undefined ? customId : folderInput;
+    setSavingFolder(true);
+    setGoogleMessage(null);
+    try {
+      const res = await googleFormsApi.setExportFolder(targetId, customName || '');
+      setGoogleStatus((prev) => ({
+        ...prev,
+        export_folder_id: res.export_folder_id,
+        export_folder_name: res.export_folder_name,
+      }));
+      setFolderInput(res.export_folder_id || '');
+      setGoogleMessage({
+        type: 'success',
+        text: res.export_folder_id
+          ? `Đã lưu thư mục Google Drive: "${res.export_folder_name || res.export_folder_id}".`
+          : 'Đã đặt lại về thư mục mặc định "IRS Admissions" trên Google Drive.',
+      });
+    } catch (err: any) {
+      setGoogleMessage({
+        type: 'error',
+        text: err.response?.data?.detail || 'Không thể lưu thư mục Google Drive.',
+      });
+    } finally {
+      setSavingFolder(false);
+    }
+  };
+
+  const loadDriveFolders = async (folderId: string = 'root', search: string = '') => {
+    setDriveLoading(true);
+    try {
+      const res = await googleFormsApi.listForms(search, folderId);
+      const folders = (res.forms || [])
+        .filter((f) => f.is_folder)
+        .map((f) => ({ id: f.id || f.form_id, name: f.name }));
+      setDriveFolders(folders);
+    } catch (err: any) {
+      setGoogleMessage({
+        type: 'error',
+        text: err.response?.data?.detail || 'Không thể tải danh sách thư mục Google Drive.',
+      });
+    } finally {
+      setDriveLoading(false);
+    }
+  };
+
+  const openDrivePicker = () => {
+    setShowDrivePicker(true);
+    setDrivePath([{ id: 'root', name: 'My Drive' }]);
+    setDriveSearch('');
+    loadDriveFolders('root', '');
   };
 
   useEffect(() => {
@@ -304,7 +377,7 @@ export function AdminSettingsPage() {
                   placeholder="Nhập họ và tên của bạn"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                  className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                 />
               </div>
 
@@ -318,7 +391,7 @@ export function AdminSettingsPage() {
                     placeholder="email@domain.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                   />
                 </div>
 
@@ -331,7 +404,7 @@ export function AdminSettingsPage() {
                     placeholder="Số điện thoại"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                   />
                 </div>
               </div>
@@ -418,7 +491,7 @@ export function AdminSettingsPage() {
                     placeholder="Nhập mật khẩu hiện tại"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="w-full pl-3.5 pr-10 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                    className="w-full pl-3.5 pr-10 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                   />
                   <button
                     type="button"
@@ -442,7 +515,7 @@ export function AdminSettingsPage() {
                     placeholder="Tối thiểu 6 ký tự"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full pl-3.5 pr-10 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                    className="w-full pl-3.5 pr-10 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                   />
                   <button
                     type="button"
@@ -481,7 +554,7 @@ export function AdminSettingsPage() {
                     placeholder="Nhập lại mật khẩu mới"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full pl-3.5 pr-10 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                    className="w-full pl-3.5 pr-10 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
                   />
                   <button
                     type="button"
@@ -518,7 +591,8 @@ export function AdminSettingsPage() {
         </div>
       </div>
 
-      {/* Khối Kết Nối Tài Khoản Google (Google Drive & Google Forms API) */}
+      {/* Khối Kết Nối Tài Khoản Google (Chỉ Admin) */}
+      {isAdmin && (
       <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-3">
@@ -604,11 +678,211 @@ export function AdminSettingsPage() {
 
           {googleStatus.connected && (
             <span className="text-[11px] text-slate-500 font-medium">
-              Quyền truy cập: Chỉ đọc Google Drive & Google Forms
+              Quyền: Google Drive, Forms &amp; Sheets
             </span>
           )}
         </div>
+
+        {/* Cấu hình thư mục Google Drive lưu file Google Sheets */}
+        {googleStatus.connected && (
+          <div className="bg-slate-50/70 rounded-2xl border border-slate-200/80 p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-[#0f3b7d]" />
+                <span className="text-xs font-bold text-slate-800">
+                  Thư mục Google Drive lưu file xuất (Google Sheets)
+                </span>
+              </div>
+              {googleStatus.export_folder_id ? (
+                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                  Đang dùng: {googleStatus.export_folder_name || googleStatus.export_folder_id}
+                </span>
+              ) : (
+                <span className="text-[11px] font-medium text-slate-500">
+                  Mặc định: Thư mục &quot;IRS Admissions&quot;
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={folderInput}
+                onChange={(e) => setFolderInput(e.target.value)}
+                placeholder="Dán Folder ID hoặc link thư mục Google Drive (https://drive.google.com/drive/folders/...)"
+                className="flex-1 bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d]"
+              />
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={openDrivePicker}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
+                >
+                  <Folder className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Chọn từ Drive</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingFolder}
+                  onClick={() => handleSaveExportFolder()}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f3b7d] hover:bg-[#0c2f64] disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingFolder ? 'Đang lưu...' : 'Lưu thư mục'}</span>
+                </button>
+                {googleStatus.export_folder_id && (
+                  <button
+                    type="button"
+                    disabled={savingFolder}
+                    onClick={() => handleSaveExportFolder('', '')}
+                    className="px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                    title="Đặt lại về mặc định"
+                  >
+                    Mặc định
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Khi bấm &quot;Mở Google Sheets&quot; ở Khảo sát hoặc Báo cáo, hệ thống sẽ tự tạo thư mục con theo{' '}
+              <strong>&lt;Tên chiến dịch&gt; - &lt;Ngày&gt;</strong> bên trong thư mục bạn chọn ở trên.
+            </p>
+          </div>
+        )}
       </div>
+      )}
+
+      {/* Modal chọn thư mục Google Drive */}
+      {showDrivePicker && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[80vh]">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-[#0f3b7d]" />
+                <h4 className="text-sm font-bold text-slate-900">Chọn Thư Mục Google Drive</h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDrivePicker(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-slate-100 space-y-2.5">
+              <div className="flex items-center gap-1 flex-wrap text-xs">
+                {drivePath.map((node, idx) => (
+                  <div key={node.id} className="flex items-center gap-1">
+                    {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextPath = drivePath.slice(0, idx + 1);
+                        setDrivePath(nextPath);
+                        loadDriveFolders(node.id, driveSearch);
+                      }}
+                      className={`px-2 py-0.5 rounded-md font-semibold transition cursor-pointer ${
+                        idx === drivePath.length - 1
+                          ? 'bg-blue-50 text-[#0f3b7d]'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {node.name}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={driveSearch}
+                    onChange={(e) => setDriveSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        loadDriveFolders(drivePath[drivePath.length - 1].id, driveSearch);
+                      }
+                    }}
+                    placeholder="Tìm theo tên thư mục..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0f3b7d]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadDriveFolders(drivePath[drivePath.length - 1].id, driveSearch)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Tìm
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-1 min-h-[220px]">
+              {driveLoading ? (
+                <div className="flex items-center justify-center py-12 text-xs text-slate-400 gap-2">
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Đang tải thư mục...</span>
+                </div>
+              ) : driveFolders.length === 0 ? (
+                <div className="text-center py-12 text-xs text-slate-400">
+                  Không có thư mục con nào trong thư mục này.
+                </div>
+              ) : (
+                driveFolders.map((f) => (
+                  <div
+                    key={f.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-200/80 transition"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrivePath((prev) => [...prev, f]);
+                        loadDriveFolders(f.id, '');
+                      }}
+                      className="flex items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer"
+                    >
+                      <Folder className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-800 truncate">{f.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setShowDrivePicker(false);
+                        await handleSaveExportFolder(f.id, f.name);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                    >
+                      Chọn
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {drivePath.length > 1 && (
+              <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between">
+                <span className="text-[11px] text-slate-500 truncate">
+                  Thư mục đang mở: <strong>{drivePath[drivePath.length - 1].name}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const current = drivePath[drivePath.length - 1];
+                    setShowDrivePicker(false);
+                    await handleSaveExportFolder(current.id, current.name);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  Chọn thư mục hiện tại
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

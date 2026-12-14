@@ -34,7 +34,7 @@ export const TicketTab: React.FC<TicketTabProps> = ({ tickets, isLoading, readOn
   }
 
   return (
-    <div className="space-y-4 h-[500px] pb-6 overflow-y-auto pr-1">
+    <div className="space-y-4 pb-4">
       {/* Thống kê phiếu */}
       <div className="grid grid-cols-2 gap-3 mb-4">
         <div className="bg-gradient-to-br from-blue-50 to-slate-50 p-4 rounded-[5px] border border-blue-100/80">
@@ -67,7 +67,7 @@ export const TicketTab: React.FC<TicketTabProps> = ({ tickets, isLoading, readOn
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {tickets.map((ticket, index) => {
             const studentDisplayName =
               ticket.student_name && ticket.student_name.trim()
@@ -78,43 +78,90 @@ export const TicketTab: React.FC<TicketTabProps> = ({ tickets, isLoading, readOn
             let formattedDate = '';
             if (dateStr) {
               try {
-                const d = new Date(dateStr);
+                const raw = String(dateStr).trim();
+                const hasTz = raw.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(raw);
+                const d = new Date(hasTz ? raw : `${raw}Z`);
                 formattedDate = `${d.toLocaleTimeString('vi-VN', {
                   hour: '2-digit',
                   minute: '2-digit',
-                })}, ${d.toLocaleDateString('vi-VN')}`;
+                  timeZone: 'Asia/Ho_Chi_Minh',
+                })}, ${d.toLocaleDateString('vi-VN', {
+                  timeZone: 'Asia/Ho_Chi_Minh',
+                })}`;
               } catch {
                 formattedDate = String(dateStr);
               }
             }
 
+            const sourceLabel =
+              ticket.source === 'QR_ONLINE'
+                ? 'QR Online'
+                : ticket.source === 'GOOGLE_FORM_API' || ticket.source === 'GOOGLE_FORM_WEBHOOK'
+                ? 'Google Form'
+                : ticket.source === 'GOOGLE_SHEET_IMPORT'
+                ? 'Google Sheet'
+                : ticket.source;
+
+            // Lọc bỏ các câu trả lời đã hiển thị sẵn ở phần đầu thẻ (Tên, SĐT, Lớp, Ngành) để thẻ gọn gàng
+            const extraAnswers =
+              ticket.answers && typeof ticket.answers === 'object'
+                ? Object.entries(ticket.answers).filter(([k]) => {
+                    const kl = k.trim().toLowerCase();
+                    if (['student_name', 'phone', 'grade', 'majors', 'notes'].includes(kl)) return false;
+                    if (
+                      kl.includes('họ và tên') ||
+                      kl.includes('họ tên') ||
+                      kl.includes('tên học sinh') ||
+                      kl.includes('điện thoại') ||
+                      kl.includes('sđt') ||
+                      kl.includes('khối') ||
+                      kl.includes('lớp') ||
+                      kl.includes('ngành')
+                    ) {
+                      return false;
+                    }
+                    return true;
+                  })
+                : [];
+
             return (
               <div
                 key={ticket.id}
-                className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs hover:border-blue-200 hover:shadow-sm transition space-y-3"
+                className="bg-white border border-slate-200/80 rounded-[5px] p-3 shadow-xs hover:border-blue-200 hover:shadow-sm transition space-y-2"
               >
-                {/* Header phiếu: Tên học sinh, Lần đến, Nguồn & Nút Xóa */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-blue-50 text-[#0f3b7d] flex items-center justify-center shrink-0 font-bold">
-                      <User className="w-4 h-4" />
+                {/* Header gọn: Tên + SĐT + Badges + Nút xóa */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-full bg-blue-50 text-[#0f3b7d] flex items-center justify-center shrink-0">
+                      <User className="w-3.5 h-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <h4 className="font-bold text-slate-900 text-sm truncate flex items-center gap-2">
-                        <span>{studentDisplayName}</span>
-                      </h4>
-                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="font-bold text-slate-900 text-sm truncate">
+                          {studentDisplayName}
+                        </h4>
+                        {ticket.phone && (
+                          <a
+                            href={`tel:${ticket.phone}`}
+                            className="inline-flex items-center gap-1 text-xs font-mono font-bold text-[#0f3b7d] hover:underline"
+                          >
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            {ticket.phone}
+                          </a>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                         {ticket.grade && (
-                          <span className="text-[10.5px] px-2 py-0.5 rounded bg-blue-50 font-semibold text-[#0f3b7d]">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 font-semibold text-[#0f3b7d]">
                             Lớp: {ticket.grade}
                           </span>
                         )}
-                        <span className="text-[10.5px] px-2 py-0.5 rounded bg-slate-100 font-semibold text-slate-600">
-                          Lần đến thứ {ticket.visit_number || 1}
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 font-semibold text-slate-600">
+                          Lần {ticket.visit_number || 1}
                         </span>
-                        {ticket.source && (
-                          <span className="text-[10.5px] px-2 py-0.5 rounded bg-purple-50 font-semibold text-purple-700">
-                            {ticket.source === 'QR_ONLINE' ? 'Khảo sát QR Online' : ticket.source}
+                        {sourceLabel && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-50 font-semibold text-purple-700">
+                            {sourceLabel}
                           </span>
                         )}
                       </div>
@@ -129,62 +176,49 @@ export const TicketTab: React.FC<TicketTabProps> = ({ tickets, isLoading, readOn
                         }
                       }}
                       title="Xóa phiếu này"
-                      className="text-slate-400 hover:text-red-600 p-1.5 hover:bg-red-50 rounded transition shrink-0"
+                      className="text-slate-400 hover:text-red-600 p-1 hover:bg-red-50 rounded transition shrink-0"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
 
-                {/* SĐT Học sinh */}
-                {ticket.phone && (
-                  <div className="flex items-center gap-2 text-xs text-slate-600 pl-1">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span>Số điện thoại:</span>
-                    <a
-                      href={`tel:${ticket.phone}`}
-                      className="font-mono font-bold text-[#0f3b7d] hover:underline"
-                    >
-                      {ticket.phone}
-                    </a>
-                  </div>
-                )}
-
-                {/* Ngành học quan tâm */}
+                {/* Ngành học quan tâm (gọn) */}
                 {ticket.interested_majors && ticket.interested_majors.length > 0 && (
-                  <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                      <GraduationCap className="w-3.5 h-3.5 text-[#0f3b7d]" />
-                      <span>Ngành học quan tâm</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {ticket.interested_majors.map((major, mIdx) => (
-                        <span
-                          key={mIdx}
-                          className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/60 text-xs font-medium"
-                        >
-                          {major}
-                        </span>
-                      ))}
-                    </div>
+                  <div className="flex flex-wrap items-center gap-1 pt-1.5 border-t border-slate-100">
+                    <GraduationCap className="w-3.5 h-3.5 text-[#0f3b7d] shrink-0 mr-0.5" />
+                    {ticket.interested_majors.map((major, mIdx) => (
+                      <span
+                        key={mIdx}
+                        className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/60 text-[11px] font-medium"
+                      >
+                        {major}
+                      </span>
+                    ))}
                   </div>
                 )}
 
-                {/* Nội dung phiếu / Ghi chú / Nguyện vọng */}
-                {ticket.notes && (
-                  <div className="space-y-1 pt-1 border-t border-slate-100">
-                    <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-                      Nội dung phiếu & Ghi chú:
-                    </span>
-                    <div className="p-3 bg-slate-50 rounded-[5px] border border-slate-200/60 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
-                      {ticket.notes}
-                    </div>
+                {/* Chỉ hiển thị các câu trả lời mở rộng chưa có ở trên (2 cột gọn) */}
+                {extraAnswers.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-100">
+                    {extraAnswers.map(([qTitle, ansVal]) => (
+                      <div
+                        key={qTitle}
+                        className="px-2 py-1 bg-slate-50 rounded-[5px] border border-slate-200/60 text-[11px] truncate"
+                        title={`${qTitle}: ${Array.isArray(ansVal) ? ansVal.join(', ') : String(ansVal ?? '')}`}
+                      >
+                        <span className="font-semibold text-slate-700">{qTitle}: </span>
+                        <span className="text-slate-600">
+                          {Array.isArray(ansVal) ? ansVal.join(', ') : String(ansVal ?? '')}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 )}
 
                 {/* Footer: Thời gian thu */}
                 {formattedDate && (
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-100">
+                  <div className="flex items-center justify-between text-[10.5px] text-slate-400 pt-1.5 border-t border-slate-100">
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3 h-3 text-slate-400" />
                       Ngày thu: {formattedDate}

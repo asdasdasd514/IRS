@@ -168,7 +168,7 @@ class TripService:
     async def get_trip(self, trip_id: str) -> Optional[dict]:
         db = get_database()
         trip = await db.admission_trips.find_one({
-            "$or": [{"id": trip_id}, {"trip_code": trip_id}],
+            "$or": [{"id": trip_id}, {"trip_code": trip_id}, {"campaign_id": trip_id}],
             "is_deleted": {"$ne": True}
         })
         if not trip:
@@ -186,9 +186,30 @@ class TripService:
         if not waypoints and trip.get("destinations"):
             destinations = trip.get("destinations", [])
             now = datetime.now(timezone.utc)
+            cand_ids = [str(d.get("id")) for d in destinations if d.get("id")]
+            taken_ids = set()
+            if cand_ids:
+                existing_other = await db.campaign_waypoints.find(
+                    {"id": {"$in": cand_ids}}, {"id": 1}
+                ).to_list(length=len(cand_ids) + 10)
+                taken_ids = {str(doc["id"]) for doc in existing_other if doc.get("id")}
+
             cw_docs = []
+            updated_dests = []
+            dests_changed = False
             for i, dest in enumerate(destinations):
-                cw_id = str(dest.get("id") or uuid.uuid4())
+                raw_id = str(dest.get("id")) if dest.get("id") else ""
+                if not raw_id or raw_id in taken_ids:
+                    cw_id = str(uuid.uuid4())
+                    dests_changed = True
+                else:
+                    cw_id = raw_id
+                    taken_ids.add(cw_id)
+
+                d_copy = dict(dest)
+                d_copy["id"] = cw_id
+                updated_dests.append(d_copy)
+
                 cw_doc = {
                     "id": cw_id,
                     "trip_id": trip_id,
@@ -219,6 +240,11 @@ class TripService:
 
             if cw_docs:
                 await db.campaign_waypoints.insert_many(cw_docs)
+                if dests_changed:
+                    await db.admission_trips.update_one(
+                        {"id": trip_id},
+                        {"$set": {"destinations": updated_dests, "updated_at": now}}
+                    )
                 cursor = db.campaign_waypoints.find({"trip_id": trip_id, "is_deleted": {"$ne": True}}).sort("visit_order", 1)
                 waypoints = await cursor.to_list(length=1000)
 
@@ -419,10 +445,24 @@ class TripService:
         # Fallback khởi tạo tự động từ destinations nếu campaign_waypoints chưa có dữ liệu
         if not existing_wps and trip.get("destinations"):
             destinations = trip.get("destinations", [])
+            cand_ids = [str(d.get("id")) for d in destinations if d.get("id")]
+            taken_ids = set()
+            if cand_ids:
+                existing_other = await db.campaign_waypoints.find(
+                    {"id": {"$in": cand_ids}}, {"id": 1}
+                ).to_list(length=len(cand_ids) + 10)
+                taken_ids = {str(doc["id"]) for doc in existing_other if doc.get("id")}
+
             init_docs = []
             now_init = datetime.now(timezone.utc)
             for i, dest in enumerate(destinations):
-                cw_id_init = str(dest.get("id") or uuid.uuid4())
+                raw_id = str(dest.get("id")) if dest.get("id") else ""
+                if not raw_id or raw_id in taken_ids:
+                    cw_id_init = str(uuid.uuid4())
+                else:
+                    cw_id_init = raw_id
+                    taken_ids.add(cw_id_init)
+
                 init_docs.append({
                     "id": cw_id_init,
                     "trip_id": trip_id,
@@ -437,7 +477,11 @@ class TripService:
                     "is_visited": bool(dest.get("is_visited", False)),
                     "visited_at": dest.get("visited_at"),
                     "preferred_visit_time": dest.get("preferred_visit_time"),
+                    "visit_duration_minutes": dest.get("visit_duration_minutes") or 60,
                     "notes": dest.get("notes") or "",
+                    "visit_logs": [],
+                    "tickets": [],
+                    "assigned_staff": dest.get("assigned_staff") or [],
                     "is_deleted": False,
                     "created_at": now_init,
                     "updated_at": now_init

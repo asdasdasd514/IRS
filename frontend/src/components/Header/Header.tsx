@@ -23,6 +23,10 @@ export function Header({ onOpenMobileMenu, title, subtitle }: HeaderProps) {
     if (location.pathname.startsWith('/admin/campaigns')) return 'Quản Lý Chiến Dịch Tuyển Sinh';
     if (location.pathname.startsWith('/admin/locations')) return 'Quản Lý Địa Điểm Trường';
     if (location.pathname.startsWith('/admin/members')) return 'Quản Lý Tài Khoản Nhân Sự';
+    if (location.pathname.startsWith('/admin/surveys')) return 'Quản Lý Phiếu Khảo Sát';
+    if (location.pathname.startsWith('/admin/notes')) return 'Ghi Chú Thực Địa';
+    if (location.pathname.startsWith('/admin/visits')) return 'Lịch Sử Tham Quan';
+    if (location.pathname.startsWith('/admin/settings')) return 'Cài Đặt Hệ Thống';
     if (location.pathname.startsWith('/admin/logs')) return 'Nhật Ký Hệ Thống';
     if (location.pathname.startsWith('/admin/map')) return 'Bản Đồ Tuyển Sinh';
     if (location.pathname.startsWith('/reports')) return 'Báo Cáo Tuyển Sinh';
@@ -50,33 +54,33 @@ export function Header({ onOpenMobileMenu, title, subtitle }: HeaderProps) {
 
   return (
     <header className="h-16 bg-white border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between shrink-0 relative z-30">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         {/* Mobile toggle button */}
         <button
           onClick={onOpenMobileMenu}
-          className="lg:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+          className="lg:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
           aria-label="Mở menu"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div>
+        <div className="min-w-0 flex-1">
           {title ? (
-            <div>
-              <h2 className="text-base font-bold text-slate-900 leading-tight">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
                 {title}
               </h2>
               {subtitle && (
-                <p className="text-xs text-slate-500 hidden sm:block">
+                <p className="text-xs text-slate-500 hidden sm:block truncate">
                   {subtitle}
                 </p>
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span className="font-semibold text-[#0f3b7d]">IRS Admissions</span>
-              <span>/</span>
-              <span className="text-slate-700 font-medium capitalize">
+            <div className="flex items-center gap-2 text-xs text-slate-500 min-w-0">
+              <span className="hidden sm:inline font-semibold text-[#0f3b7d] shrink-0">IRS Admissions</span>
+              <span className="hidden sm:inline shrink-0">/</span>
+              <span className="text-slate-800 sm:text-slate-700 font-bold sm:font-medium truncate">
                 {getBreadcrumbTitle()}
               </span>
             </div>

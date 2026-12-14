@@ -59,13 +59,22 @@ export function SplitShutterTransition({
 
   // Giao diện đăng nhập "Y CHANG 100%"
   const renderExactLoginView = () => (
-    <div className="w-screen h-screen bg-[#0b1329] flex items-center justify-center p-4 relative overflow-hidden pointer-events-none select-none">
-      {/* Vầng sáng ambient phía sau */}
-      <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-blue-600/20 blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-96 h-96 rounded-full bg-indigo-600/20 blur-3xl pointer-events-none" />
+    <div className="w-screen h-screen bg-gradient-to-br from-[#0a2550] via-[#0f3b7d] to-[#134e9c] flex items-center justify-center p-4 relative overflow-hidden pointer-events-none select-none">
+      {/* Lưới tọa độ bản đồ mờ tinh tế ở nền */}
+      <div
+        className="absolute inset-0 pointer-events-none opacity-[0.07]"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
+          backgroundSize: '28px 28px',
+        }}
+      />
+      {/* Các quầng sáng xanh biển */}
+      <div className="absolute -top-36 -left-36 w-[440px] h-[440px] rounded-full bg-sky-400/25 blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-36 -right-36 w-[460px] h-[460px] rounded-full bg-blue-300/20 blur-3xl pointer-events-none" />
 
       {/* Hộp đăng nhập hoàn chỉnh y chang trang thật */}
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 p-8 sm:p-10 relative z-10">
+      <div className="w-full max-w-md bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl shadow-[#061836]/40 border border-white/25 p-8 sm:p-10 relative z-10">
         {/* Brand Header */}
         <div className="flex flex-col items-center justify-center text-center mb-6">
           <BrandLogo
@@ -112,7 +121,7 @@ export function SplitShutterTransition({
           </div>
 
           {/* Submit Button y chang */}
-          <div className="w-full mt-2 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/25">
+          <div className="w-full mt-2 bg-gradient-to-r from-[#0f3b7d] via-[#1552ad] to-[#1d6ae5] text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-[#0f3b7d]/30">
             <LogIn className="w-4 h-4" />
             <span>Đăng nhập hệ thống</span>
           </div>
@@ -154,7 +163,7 @@ export function SplitShutterTransition({
     >
       {/* NỬA TRÁI (0 - 50vw): Trượt theo trục dọc */}
       <div
-        className="absolute top-0 left-0 w-1/2 h-full overflow-hidden bg-[#0b1329]"
+        className="absolute top-0 left-0 w-1/2 h-full overflow-hidden bg-[#0c2f64]"
         style={{
           transform: leftTransform,
           transition: 'transform 0.72s cubic-bezier(0.22, 1, 0.36, 1)',
@@ -176,7 +185,7 @@ export function SplitShutterTransition({
 
       {/* NỬA PHẢI (50vw - 100vw): Trượt theo trục dọc */}
       <div
-        className="absolute top-0 left-1/2 w-1/2 h-full overflow-hidden bg-[#0b1329]"
+        className="absolute top-0 left-1/2 w-1/2 h-full overflow-hidden bg-[#0c2f64]"
         style={{
           transform: rightTransform,
           transition: 'transform 0.72s cubic-bezier(0.22, 1, 0.36, 1)',

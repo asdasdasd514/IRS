@@ -654,7 +654,7 @@ export const campaignApi = {
     const { data } = await api.post(`/campaigns/${campaignId}/deploy`, null, { params });
     return data;
   },
-  allocate: async (campaignId: string, payload: { team: any; start_date?: string; end_date?: string; destinations?: any[]; start_point?: any; trip_id?: string }): Promise<any> => {
+  allocate: async (campaignId: string, payload: { team: any; start_date?: string; end_date?: string; destinations?: any[]; start_point?: any; trip_id?: string; trip_name?: string }): Promise<any> => {
     const { data } = await api.post(`/campaigns/${campaignId}/allocate`, payload);
     return data;
   },
@@ -739,8 +739,9 @@ export const surveyApi = {
     const { data } = await api.delete(`/campaigns/${campaignId}/survey-config/school/${schoolId}`);
     return data;
   },
-  getCampaignSurveyResponses: async (campaignId: string): Promise<any> => {
-    const { data } = await api.get(`/campaigns/${campaignId}/survey-responses`);
+  getCampaignSurveyResponses: async (campaignId: string, tripId?: string): Promise<any> => {
+    const params = tripId ? { trip_id: tripId } : undefined;
+    const { data } = await api.get(`/campaigns/${campaignId}/survey-responses`, { params });
     return data;
   },
   importCampaignSurveys: async (
@@ -783,8 +784,24 @@ export const googleFormsApi = {
     connected: boolean;
     google_email?: string | null;
     connected_at?: string | null;
+    export_folder_id?: string;
+    export_folder_name?: string;
   }> => {
     const { data } = await api.get('/google/oauth/status');
+    return data;
+  },
+  setExportFolder: async (
+    folderId: string,
+    folderName: string = ''
+  ): Promise<{
+    success: boolean;
+    export_folder_id: string;
+    export_folder_name: string;
+  }> => {
+    const { data } = await api.put('/google/oauth/export-folder', {
+      folder_id: folderId,
+      folder_name: folderName,
+    });
     return data;
   },
   getAuthorizeUrl: async (): Promise<{ success: boolean; auth_url: string }> => {
@@ -840,6 +857,42 @@ export const googleFormsApi = {
     message?: string;
   }> => {
     const { data } = await api.post(`/campaigns/${campaignId}/surveys/sync-google`);
+    return data;
+  },
+  exportToGoogleSheet: async (payload: {
+    file_name: string;
+    sheet_title?: string;
+    headers?: string[];
+    rows?: any[][];
+    campaign_name?: string;
+    date_label?: string;
+    sheets?: Array<{
+      title: string;
+      banner_title?: string;
+      rows: any[][];
+      header_row_indices?: number[];
+      section_row_indices?: number[];
+      total_row_indices?: number[];
+      freeze_rows?: number;
+      chart?: {
+        title?: string;
+        chart_type?: 'COLUMN' | 'BAR';
+        domain_col: number;
+        series_col: number;
+        start_row: number;
+        end_row: number;
+        x_title?: string;
+        y_title?: string;
+      } | null;
+    }>;
+  }): Promise<{
+    success: boolean;
+    spreadsheet_id: string;
+    spreadsheet_url: string;
+    folder_name: string;
+    updated_existing?: boolean;
+  }> => {
+    const { data } = await api.post('/google/sheets/export', payload);
     return data;
   },
 };

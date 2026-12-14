@@ -295,7 +295,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
                 <select
                   value={viewMonth}
                   onChange={(e) => setViewMonth(Number(e.target.value))}
-                  className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md px-1.5 py-1 outline-hidden cursor-pointer"
+                  className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md px-1.5 py-1 focus:outline-none cursor-pointer"
                 >
                   {MONTHS.map((mName, idx) => (
                     <option key={mName} value={idx}>
@@ -306,7 +306,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
                 <select
                   value={viewYear}
                   onChange={(e) => setViewYear(Number(e.target.value))}
-                  className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md px-1.5 py-1 outline-hidden cursor-pointer"
+                  className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md px-1.5 py-1 focus:outline-none cursor-pointer"
                 >
                   {yearsRange.map((y) => (
                     <option key={y} value={y}>

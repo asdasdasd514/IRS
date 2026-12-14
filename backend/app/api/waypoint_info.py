@@ -6,7 +6,8 @@ Tách bạch hoàn toàn:
 - `schools`: Toàn bộ hồ sơ trường học (Ban giám hiệu, mô tả, website, tuyển sinh).
 """
 
-from fastapi import APIRouter, HTTPException, status, Query
+from fastapi import APIRouter, HTTPException, status, Query, Depends
+from app.services.auth_service import get_current_admin_user
 from typing import List, Optional
 from datetime import datetime, timezone, timedelta
 import uuid
@@ -269,7 +270,11 @@ async def get_waypoint_detail(waypoint_id: str):
 
 
 @router.patch("/{waypoint_id}/detail", response_model=WaypointDetailResponse)
-async def update_waypoint_detail(waypoint_id: str, detail_data: WaypointDetailUpdate):
+async def update_waypoint_detail(
+    waypoint_id: str,
+    detail_data: WaypointDetailUpdate,
+    current_admin: dict = Depends(get_current_admin_user)
+):
     """
     Cập nhật thông tin trường học:
     Cập nhật trực tiếp vào bảng `schools`, tách bạch hoàn toàn với bản đồ.
@@ -501,7 +506,7 @@ async def create_visit_log(waypoint_id: str, log_data: VisitLogCreate):
 
 
 @router.delete("/visit-logs/{log_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_visit_log(log_id: str):
+async def delete_visit_log(log_id: str, current_admin: dict = Depends(get_current_admin_user)):
     """Xóa mềm nhật ký ghé thăm"""
     db = get_database()
     now = datetime.now(timezone.utc)
@@ -531,29 +536,70 @@ async def get_tickets(waypoint_id: str):
     tickets = []
     seen_ids = set()
 
-    # 1. Phiếu của điểm dừng hiện tại
-    for t in wp.get("tickets", []):
+    def _add_ticket(t: dict):
         t_id = t.get("id")
         if not t.get("is_deleted") and t_id not in seen_ids:
             seen_ids.add(t_id)
             tickets.append(t)
 
-    # 2. Phiếu thu từ các chuyến đi / đợt tiếp cận khác của cùng trường này
+    # 1. Phiếu của điểm dừng hiện tại
+    for t in wp.get("tickets", []):
+        _add_ticket(t)
+
+    # 2. Phiếu thu từ các chuyến đi / đợt tiếp cận khác của cùng trường này (campaign_waypoints + waypoints)
     if school_id:
-        related_wps = await db.campaign_waypoints.find({
+        related_cw = await db.campaign_waypoints.find({
             "school_id": school_id,
             "id": {"$ne": waypoint_id},
             "is_deleted": {"$ne": True}
-        }).to_list(length=100)
-        for r_wp in related_wps:
+        }).to_list(length=200)
+        related_wp = await db.waypoints.find({
+            "school_id": school_id,
+            "id": {"$ne": waypoint_id},
+            "is_deleted": {"$ne": True}
+        }).to_list(length=200)
+        for r_wp in related_cw + related_wp:
             for t in r_wp.get("tickets", []):
-                t_id = t.get("id")
-                if not t.get("is_deleted") and t_id not in seen_ids:
-                    seen_ids.add(t_id)
-                    tickets.append(t)
+                _add_ticket(t)
 
-    tickets.sort(key=lambda x: x.get("collection_date") or x.get("created_at") or datetime.min, reverse=True)
-    return [TicketResponse.model_validate(t) for t in tickets]
+    # 3. Phiếu lưu ở cấp chiến dịch (campaigns.tickets) khớp waypoint_id hoặc school_id
+    match_ids = [x for x in {waypoint_id, school_id} if x]
+    if match_ids:
+        camps_with_tickets = await db.campaigns.find({
+            "is_deleted": {"$ne": True},
+            "$or": [
+                {"tickets.waypoint_id": {"$in": match_ids}},
+                {"tickets.school_id": {"$in": match_ids}},
+            ]
+        }, {"tickets": 1}).to_list(length=200)
+        for c in camps_with_tickets:
+            for t in c.get("tickets", []):
+                if t.get("waypoint_id") in match_ids or t.get("school_id") in match_ids:
+                    _add_ticket(t)
+
+    def _parse_ticket_dt(val) -> datetime:
+        if not val:
+            return datetime.min.replace(tzinfo=timezone.utc)
+        if isinstance(val, datetime):
+            return val if val.tzinfo else val.replace(tzinfo=timezone.utc)
+        if isinstance(val, str):
+            try:
+                dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+                return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                return datetime.min.replace(tzinfo=timezone.utc)
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+    tickets.sort(key=lambda x: _parse_ticket_dt(x.get("collection_date") or x.get("created_at")), reverse=True)
+    normalized = []
+    for t in tickets:
+        t_copy = dict(t)
+        if t_copy.get("collection_date"):
+            t_copy["collection_date"] = _parse_ticket_dt(t_copy["collection_date"])
+        if t_copy.get("created_at"):
+            t_copy["created_at"] = _parse_ticket_dt(t_copy["created_at"])
+        normalized.append(TicketResponse.model_validate(t_copy))
+    return normalized
 
 
 @router.post("/{waypoint_id}/tickets", response_model=TicketResponse, status_code=status.HTTP_201_CREATED)
@@ -592,7 +638,7 @@ async def create_ticket(waypoint_id: str, ticket_data: TicketCreate):
 
 
 @router.delete("/tickets/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_ticket(ticket_id: str):
+async def delete_ticket(ticket_id: str, current_admin: dict = Depends(get_current_admin_user)):
     """Xóa mềm phiếu thu"""
     db = get_database()
     now = datetime.now(timezone.utc)
@@ -609,16 +655,29 @@ async def delete_ticket(ticket_id: str):
             if t.get("id") == ticket_id:
                 ticket_to_delete = t
                 break
+    else:
+        camp_doc = await db.campaigns.find_one({"tickets.id": ticket_id})
+        if camp_doc:
+            for t in camp_doc.get("tickets", []):
+                if t.get("id") == ticket_id:
+                    ticket_to_delete = t
+                    school_id = t.get("school_id")
+                    break
 
     res = await db.campaign_waypoints.update_one(
         {"tickets.id": ticket_id},
         {"$set": {"tickets.$.is_deleted": True, "tickets.$.deleted_at": now, "updated_at": now}}
     )
     if res.matched_count == 0:
-        await db.waypoints.update_one(
+        res_wp = await db.waypoints.update_one(
             {"tickets.id": ticket_id},
             {"$set": {"tickets.$.is_deleted": True, "tickets.$.deleted_at": now, "updated_at": now}}
         )
+        if res_wp.matched_count == 0:
+            await db.campaigns.update_one(
+                {"tickets.id": ticket_id},
+                {"$set": {"tickets.$.is_deleted": True, "tickets.$.deleted_at": now, "updated_at": now}}
+            )
 
     # Giảm biến đếm Counter Cache trong bảng schools
     if school_id and ticket_to_delete and ticket_to_delete.get("tickets_collected", 0) > 0:

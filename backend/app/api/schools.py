@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status, File, Uplo
 
 from app.core.database import get_database
 from app.schemas import SchoolCreate, SchoolUpdate, SchoolResponse
-from app.services.auth_service import get_current_user
+from app.services.auth_service import get_current_user, get_current_admin_user
 from app.services.cloudinary_service import CloudinaryService
 
 router = APIRouter(prefix="/schools", tags=["Schools"])
@@ -62,7 +62,7 @@ async def get_school(school_id: str, current_user: dict = Depends(get_current_us
 @router.post("", response_model=SchoolResponse, status_code=status.HTTP_201_CREATED)
 async def create_school(
     school_data: SchoolCreate,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     import uuid
     db = get_database()
@@ -138,7 +138,7 @@ async def create_school(
 async def update_school(
     school_id: str,
     school_data: SchoolUpdate,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """Cập nhật thông tin chi tiết trường học (Ban giám hiệu, liên hệ, ảnh, tuyển sinh)"""
     db = get_database()
@@ -207,7 +207,7 @@ async def update_school(
 
 
 @router.delete("/{school_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_school(school_id: str, current_user: dict = Depends(get_current_user)):
+async def delete_school(school_id: str, current_user: dict = Depends(get_current_admin_user)):
     """Xóa mềm trường học khỏi danh mục"""
     db = get_database()
     now = datetime.now(timezone.utc)
@@ -385,7 +385,7 @@ async def delete_school_media_image(
 
 
 @router.post("/sync-counters")
-async def sync_counters(current_user: dict = Depends(get_current_user)):
+async def sync_counters(current_user: dict = Depends(get_current_admin_user)):
     """Đồng bộ lại toàn bộ biến đếm Counter Cache (total_visits, total_tickets) cho các trường học"""
     from app.services.school_counter_service import sync_all_school_counters
     count = await sync_all_school_counters()

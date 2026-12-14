@@ -46,7 +46,7 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
     : [];
 
   return (
-    <div className="space-y-4 pb-6 h-[500px] overflow-y-auto pr-1">
+    <div className="space-y-4 pb-4">
       {/* Khối 1: Số Điện Thoại Liên Hệ (Contact Phone), Email (Contract_Email) & Website */}
       {(phoneLines.length > 0 || detail?.contact_email || detail?.website) && (
         <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-3">

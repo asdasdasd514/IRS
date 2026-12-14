@@ -5,6 +5,7 @@ Google OAuth 2.0 & Google Drive / Forms API Sync Service
 - Đồng bộ đầy đủ 100% câu hỏi & câu trả lời với cơ chế chống trùng 3 lớp + phân bổ điểm trường 4 tầng ưu tiên
 """
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -30,9 +31,12 @@ GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
 GOOGLE_DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
 GOOGLE_FORMS_API_BASE = "https://forms.googleapis.com/v1/forms"
+GOOGLE_SHEETS_API_BASE = "https://sheets.googleapis.com/v4/spreadsheets"
 
 GOOGLE_SCOPES = [
     "https://www.googleapis.com/auth/drive.readonly",
+    "https://www.googleapis.com/auth/drive.file",
+    "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/forms.body.readonly",
     "https://www.googleapis.com/auth/forms.responses.readonly",
     "https://www.googleapis.com/auth/userinfo.email",
@@ -46,6 +50,10 @@ _sync_cooldown_map: Dict[str, float] = {}
 # Cache danh sách thư mục / form Drive trong 60s để mở thư mục tức thì
 _drive_list_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
 _DRIVE_CACHE_TTL_SECONDS = 60.0
+
+# Cache ID thư mục đã tìm/tạo trong 5 phút để xuất Google Sheets nhanh hơn
+_drive_folder_cache: Dict[str, Tuple[float, str]] = {}
+_DRIVE_FOLDER_CACHE_TTL = 300.0
 
 # Tái sử dụng kết nối Keep-Alive tới Google APIs (tránh TLS handshake lại mỗi lần click thư mục)
 _google_http_client: Optional[httpx.AsyncClient] = None
@@ -202,6 +210,8 @@ async def save_user_google_tokens(
         "expires_at": expires_at,
         "connected_at": existing_oauth.get("connected_at") or now,
         "updated_at": now,
+        "export_folder_id": existing_oauth.get("export_folder_id") or "",
+        "export_folder_name": existing_oauth.get("export_folder_name") or "",
     }
     await db.users.update_one(
         {"id": user_id},
@@ -219,6 +229,8 @@ async def get_user_google_status(db, user_id: str) -> Dict[str, Any]:
         "connected": connected,
         "google_email": oauth.get("google_email") if connected else None,
         "connected_at": oauth.get("connected_at").isoformat() if connected and isinstance(oauth.get("connected_at"), datetime) else None,
+        "export_folder_id": oauth.get("export_folder_id") or "" if connected else "",
+        "export_folder_name": oauth.get("export_folder_name") or "" if connected else "",
     }
 
 
@@ -511,6 +523,8 @@ def _extract_answer_fields(
 
         if not context_code and ("|" in first_val or "mã chuyến" in tl or "mã điểm trường" in tl):
             context_code = first_val
+        elif not school_hint and ("trường" in tl or "school" in tl):
+            school_hint = first_val
         elif not student_name and ("họ và tên" in tl or "họ tên" in tl or "tên học sinh" in tl or tl == "tên" or "name" in tl):
             student_name = first_val
         elif not phone and any(k in tl for k in ["điện thoại", "sđt", "sdt", "phone", "zalo", "liên hệ"]):
@@ -522,8 +536,6 @@ def _extract_answer_fields(
                 for sub in re.split(r"[,;]", v):
                     if sub.strip() and sub.strip() not in majors:
                         majors.append(sub.strip())
-        elif not school_hint and ("trường" in tl or "school" in tl):
-            school_hint = first_val
         elif not notes and any(k in tl for k in ["ghi chú", "câu hỏi", "thắc mắc", "note"]):
             notes = ", ".join(vals)
 
@@ -570,7 +582,7 @@ async def sync_campaign_google_forms(
     campaign_id: str,
     fallback_user_id: Optional[str] = None,
     force: bool = False,
-    cooldown_seconds: int = 30
+    cooldown_seconds: int = 5
 ) -> Dict[str, Any]:
     """
     Đồng bộ dữ liệu từ Google Form cho một chiến dịch cụ thể theo 3 lớp chống trùng + 4 tầng phân bổ điểm trường.
@@ -714,13 +726,14 @@ async def sync_campaign_google_forms(
                             target_col = "campaigns"
                             break
 
-            # Tầng 2: Form riêng của 1 trường HOẶC chiến dịch chỉ có duy nhất 1 trường
+            # Tầng 2: Form riêng của 1 trường HOẶC chiến dịch chỉ có duy nhất 1 trường (kể cả qua nhiều đợt)
             if not target_wp:
+                unique_school_keys = {w.get("school_id") or w.get("id") for w in school_wps if (w.get("school_id") or w.get("id"))}
                 if scope_wp is not None:
                     target_wp = scope_wp
                     target_col = "campaign_waypoints" if any(w.get("id") == scope_wp.get("id") for w in school_wps) else "campaigns"
-                elif len(school_wps) == 1:
-                    target_wp = school_wps[0]
+                elif len(unique_school_keys) == 1 and school_wps:
+                    target_wp = next((w for w in school_wps if w.get("trip_id") == trip_id), school_wps[-1])
                     target_col = "campaign_waypoints"
                 elif len(school_wps) == 0 and len(camp.get("destinations") or []) == 1:
                     target_wp = camp["destinations"][0]
@@ -812,7 +825,7 @@ async def sync_campaign_google_forms(
 async def sync_all_active_google_campaigns(
     db,
     fallback_user_id: Optional[str] = None,
-    cooldown_seconds: int = 60
+    cooldown_seconds: int = 5
 ) -> None:
     """Tự động đồng bộ ngầm cho tất cả chiến dịch chưa completed có gắn Google Form (dùng cho /surveys/all)."""
     now_ts = time.time()
@@ -833,8 +846,8 @@ async def sync_all_active_google_campaigns(
         {"id": 1, "_id": 1}
     ).to_list(length=100)
 
-    for c in active_camps:
-        c_id = c.get("id") or str(c.get("_id"))
+    async def _sync_one(c_doc: Dict[str, Any]) -> None:
+        c_id = c_doc.get("id") or str(c_doc.get("_id"))
         try:
             await sync_campaign_google_forms(
                 db=db,
@@ -845,3 +858,632 @@ async def sync_all_active_google_campaigns(
             )
         except Exception as e:
             logger.warning(f"Silent global sync skipped for campaign {c_id}: {e}")
+
+    if active_camps:
+        await asyncio.gather(*(_sync_one(c) for c in active_camps))
+
+
+def extract_drive_folder_id(raw_value: str) -> str:
+    """Trích xuất Google Drive folder ID từ URL hoặc chuỗi ID thuần."""
+    val = (raw_value or "").strip()
+    if not val:
+        return ""
+    m = re.search(r"/folders/([a-zA-Z0-9_-]+)", val)
+    if m:
+        return m.group(1)
+    m_id = re.search(r"[?&]id=([a-zA-Z0-9_-]+)", val)
+    if m_id:
+        return m_id.group(1)
+    # Nếu là ID thuần (loại bỏ ký tự query/slash dư nếu có)
+    return val.split("?")[0].split("/")[0].strip()
+
+
+async def save_user_export_folder(
+    db,
+    user_id: str,
+    folder_id_or_url: str,
+    folder_name: str = ""
+) -> Dict[str, Any]:
+    folder_id = extract_drive_folder_id(folder_id_or_url)
+    resolved_name = (folder_name or "").strip()
+
+    if folder_id:
+        access_token = await get_valid_access_token(db, user_id)
+        if access_token:
+            client = _get_google_http_client()
+            resp = await client.get(
+                f"{GOOGLE_DRIVE_FILES_URL}/{folder_id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                params={"fields": "id,name,mimeType,trashed", "supportsAllDrives": "true"},
+            )
+            if resp.status_code == 404:
+                raise ValueError("Không tìm thấy thư mục Google Drive với ID này (hoặc tài khoản Google không có quyền truy cập).")
+            if resp.status_code == 200:
+                meta = resp.json()
+                if meta.get("trashed"):
+                    raise ValueError("Thư mục Google Drive này đang nằm trong thùng rác.")
+                if meta.get("mimeType") != "application/vnd.google-apps.folder":
+                    raise ValueError("ID bạn nhập không phải là thư mục Google Drive.")
+                if not resolved_name:
+                    resolved_name = meta.get("name") or folder_id
+    else:
+        resolved_name = ""
+
+    now = datetime.now(timezone.utc)
+    await db.users.update_one(
+        {"id": user_id},
+        {
+            "$set": {
+                "google_oauth.export_folder_id": folder_id,
+                "google_oauth.export_folder_name": resolved_name,
+                "updated_at": now,
+            }
+        },
+    )
+    return {
+        "export_folder_id": folder_id,
+        "export_folder_name": resolved_name,
+    }
+
+
+async def _find_or_create_drive_folder(
+    access_token: str,
+    folder_name: str,
+    parent_id: Optional[str] = None
+) -> str:
+    """Tìm thư mục cùng tên trong parent_id; nếu chưa có thì tạo mới."""
+    clean_name = (folder_name or "IRS Admissions").strip()[:120]
+    cache_key = f"{parent_id or 'root'}::{clean_name}"
+    now_ts = time.time()
+    cached = _drive_folder_cache.get(cache_key)
+    if cached and (now_ts - cached[0] < _DRIVE_FOLDER_CACHE_TTL):
+        return cached[1]
+
+    client = _get_google_http_client()
+    escaped = clean_name.replace("\\", "\\\\").replace("'", "\\'")
+    q_parts = [
+        f"name = '{escaped}'",
+        "mimeType = 'application/vnd.google-apps.folder'",
+        "trashed = false",
+    ]
+    if parent_id:
+        q_parts.append(f"'{parent_id}' in parents")
+
+    search_resp = await client.get(
+        GOOGLE_DRIVE_FILES_URL,
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={
+            "q": " and ".join(q_parts),
+            "fields": "files(id,name)",
+            "pageSize": 5,
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+        },
+    )
+    if search_resp.status_code == 401:
+        raise ValueError("Phiên Google đã hết hạn. Vui lòng kết nối lại Google trong Cài đặt.")
+    if search_resp.status_code in (403, 404):
+        raise ValueError("Không thể truy cập thư mục Google Drive chỉ định. Hãy kiểm tra lại Folder ID hoặc kết nối lại Google.")
+    if search_resp.status_code == 200:
+        files = search_resp.json().get("files") or []
+        if files:
+            fid = files[0]["id"]
+            _drive_folder_cache[cache_key] = (now_ts, fid)
+            return fid
+
+    body: Dict[str, Any] = {
+        "name": clean_name,
+        "mimeType": "application/vnd.google-apps.folder",
+    }
+    if parent_id:
+        body["parents"] = [parent_id]
+
+    create_resp = await client.post(
+        GOOGLE_DRIVE_FILES_URL,
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"fields": "id,name", "supportsAllDrives": "true"},
+        json=body,
+    )
+    if create_resp.status_code not in (200, 201):
+        detail = create_resp.text
+        if create_resp.status_code == 403:
+            raise ValueError("Tài khoản Google chưa được cấp quyền tạo thư mục/file. Vui lòng ngắt kết nối và kết nối lại Google trong Cài đặt.")
+        raise ValueError(f"Không thể tạo thư mục trên Google Drive ({create_resp.status_code}): {detail}")
+    return create_resp.json()["id"]
+
+
+def _sanitize_sheet_tab_title(raw: str, fallback: str, used: Set[str]) -> str:
+    clean = re.sub(r"[\[\]:*?/\\]", " ", (raw or fallback or "Sheet")).strip()
+    clean = re.sub(r"\s+", " ", clean)[:90] or fallback
+    candidate = clean
+    idx = 2
+    while candidate.lower() in used:
+        suffix = f" ({idx})"
+        candidate = f"{clean[: 90 - len(suffix)]}{suffix}"
+        idx += 1
+    used.add(candidate.lower())
+    return candidate
+
+
+async def _find_existing_drive_spreadsheet(
+    access_token: str,
+    file_name: str,
+    parent_id: str,
+) -> Optional[Dict[str, str]]:
+    client = _get_google_http_client()
+    escaped = file_name.replace("\\", "\\\\").replace("'", "\\'")
+    q = (
+        f"name = '{escaped}' and "
+        "mimeType = 'application/vnd.google-apps.spreadsheet' and "
+        "trashed = false and "
+        f"'{parent_id}' in parents"
+    )
+    resp = await client.get(
+        GOOGLE_DRIVE_FILES_URL,
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={
+            "q": q,
+            "fields": "files(id,name,webViewLink)",
+            "pageSize": 1,
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+        },
+    )
+    if resp.status_code == 200:
+        files = resp.json().get("files") or []
+        if files:
+            return files[0]
+    return None
+
+
+async def export_data_to_google_sheet(
+    db,
+    user_id: str,
+    file_name: str,
+    headers: Optional[List[str]] = None,
+    rows: Optional[List[List[Any]]] = None,
+    sheet_title: str = "",
+    campaign_name: str = "",
+    date_label: str = "",
+    sheets: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    access_token = await get_valid_access_token(db, user_id)
+    if not access_token:
+        raise ValueError("Tài khoản chưa kết nối Google hoặc phiên đã hết hạn. Vui lòng kết nối lại Google trong Cài đặt.")
+
+    user = await db.users.find_one({"id": user_id}, {"google_oauth": 1})
+    oauth = (user or {}).get("google_oauth") or {}
+    configured_folder_id = (oauth.get("export_folder_id") or "").strip()
+
+    if configured_folder_id:
+        root_folder_id = configured_folder_id
+    else:
+        root_folder_id = await _find_or_create_drive_folder(access_token, "IRS Admissions", parent_id="root")
+
+    camp_clean = (campaign_name or "").strip()
+    date_clean = (date_label or "").strip()
+    if camp_clean and date_clean:
+        sub_folder_name = f"{camp_clean} - {date_clean}"
+    else:
+        sub_folder_name = camp_clean or date_clean or "Dữ liệu xuất"
+
+    sub_folder_id = await _find_or_create_drive_folder(access_token, sub_folder_name, parent_id=root_folder_id)
+
+    client = _get_google_http_client()
+    clean_file_name = (file_name or "IRS Export").strip()[:120]
+
+    # Chuẩn hóa danh sách các tab cần ghi (hỗ trợ cả single-sheet lẫn multi-sheet)
+    used_tab_names: Set[str] = set()
+    normalized_sheets: List[Dict[str, Any]] = []
+    if sheets and len(sheets) > 0:
+        for idx, s in enumerate(sheets):
+            tab_title = _sanitize_sheet_tab_title(s.get("title") or "", f"Sheet {idx + 1}", used_tab_names)
+            raw_rows = s.get("rows") or []
+            max_cols = max([len(r) for r in raw_rows] + [1])
+            normalized_sheets.append({
+                "sheet_id": 10000 + idx,
+                "title": tab_title,
+                "banner_title": s.get("banner_title") or "",
+                "rows": [[("" if v is None else v) for v in r] for r in raw_rows],
+                "max_cols": max_cols,
+                "header_row_indices": s.get("header_row_indices") or [],
+                "section_row_indices": s.get("section_row_indices") or [],
+                "total_row_indices": s.get("total_row_indices") or [],
+                "freeze_rows": int(s.get("freeze_rows") or 0),
+                "chart": s.get("chart"),
+            })
+    else:
+        safe_headers = headers or []
+        safe_rows = rows or []
+        values: List[List[Any]] = []
+        if sheet_title:
+            values.append([sheet_title])
+            values.append([])
+            header_row_idx = 2
+        else:
+            header_row_idx = 0
+        values.append(safe_headers)
+        for r in safe_rows:
+            values.append([("" if v is None else v) for v in r])
+        max_cols = max([len(safe_headers)] + [len(r) for r in safe_rows] + [1])
+        normalized_sheets.append({
+            "sheet_id": 10000,
+            "title": _sanitize_sheet_tab_title("Dữ liệu", "Dữ liệu", used_tab_names),
+            "banner_title": sheet_title,
+            "rows": values,
+            "max_cols": max_cols,
+            "header_row_indices": [header_row_idx],
+            "section_row_indices": [],
+            "total_row_indices": [],
+            "freeze_rows": header_row_idx + 1,
+            "chart": None,
+        })
+
+    # 1. Tìm file cùng tên trong thư mục con; nếu đã có thì cập nhật đè vào file cũ (không tạo file trùng)
+    existing_file = await _find_existing_drive_spreadsheet(access_token, clean_file_name, sub_folder_id)
+    is_updated_existing = existing_file is not None
+    if existing_file:
+        spreadsheet_id = existing_file["id"]
+        spreadsheet_url = existing_file.get("webViewLink") or f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit"
+    else:
+        create_file_resp = await client.post(
+            GOOGLE_DRIVE_FILES_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"fields": "id,name,webViewLink", "supportsAllDrives": "true"},
+            json={
+                "name": clean_file_name,
+                "mimeType": "application/vnd.google-apps.spreadsheet",
+                "parents": [sub_folder_id],
+            },
+        )
+        if create_file_resp.status_code not in (200, 201):
+            if create_file_resp.status_code == 403:
+                raise ValueError("Tài khoản Google chưa có quyền tạo Google Sheets. Vui lòng ngắt kết nối và kết nối lại Google trong Cài đặt.")
+            raise ValueError(f"Không thể tạo Google Sheet ({create_file_resp.status_code}): {create_file_resp.text}")
+
+        file_meta = create_file_resp.json()
+        spreadsheet_id = file_meta["id"]
+        spreadsheet_url = file_meta.get("webViewLink") or f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit"
+
+    # 2. Đọc cấu trúc tab hiện tại & tái tạo sạch các tab mới (tránh trùng tên tab & xóa biểu đồ cũ)
+    meta_resp = await client.get(
+        f"{GOOGLE_SHEETS_API_BASE}/{spreadsheet_id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"fields": "sheets(properties(sheetId,title),charts(chartId))"},
+    )
+    if meta_resp.status_code == 403:
+        raise ValueError(
+            "Chưa bật Google Sheets API hoặc chưa cấp quyền Google Sheets. "
+            "Hãy bật Google Sheets API trên Google Cloud Console và kết nối lại Google."
+        )
+    if meta_resp.status_code != 200:
+        raise ValueError(f"Không thể đọc cấu trúc Google Sheet ({meta_resp.status_code}): {meta_resp.text}")
+
+    old_sheets = meta_resp.json().get("sheets") or []
+    existing_ids: Set[int] = {s["properties"]["sheetId"] for s in old_sheets}
+    setup_requests: List[Dict[str, Any]] = []
+    temp_sheet_id: Optional[int] = None
+
+    if old_sheets:
+        # Xóa biểu đồ cũ & các tab phụ cũ, giữ tạm tab đầu tiên để không vi phạm luật "không được xóa hết tất cả tab"
+        for s_item in old_sheets:
+            for ch in s_item.get("charts") or []:
+                if ch.get("chartId") is not None:
+                    setup_requests.append({"deleteEmbeddedObject": {"objectId": ch["chartId"]}})
+        first_old_id = old_sheets[0]["properties"]["sheetId"]
+        temp_sheet_id = first_old_id
+        setup_requests.append({
+            "updateSheetProperties": {
+                "properties": {"sheetId": first_old_id, "title": f"__tmp_irs_{uuid.uuid4().hex[:6]}"},
+                "fields": "title",
+            }
+        })
+        for extra_s in old_sheets[1:]:
+            setup_requests.append({"deleteSheet": {"sheetId": extra_s["properties"]["sheetId"]}})
+
+    for idx, ns in enumerate(normalized_sheets):
+        new_sid = secrets.randbelow(900_000_000) + 100_000
+        while new_sid in existing_ids:
+            new_sid = secrets.randbelow(900_000_000) + 100_000
+        existing_ids.add(new_sid)
+        ns["sheet_id"] = new_sid
+        setup_requests.append({
+            "addSheet": {
+                "properties": {
+                    "sheetId": new_sid,
+                    "title": ns["title"],
+                    "index": idx,
+                    "gridProperties": {
+                        "rowCount": max(len(ns["rows"]) + 20, 60),
+                        "columnCount": max(ns["max_cols"] + 10, 20),
+                        **({"frozenRowCount": ns["freeze_rows"]} if ns["freeze_rows"] > 0 else {}),
+                    },
+                }
+            }
+        })
+
+    if temp_sheet_id is not None:
+        setup_requests.append({"deleteSheet": {"sheetId": temp_sheet_id}})
+
+    setup_resp = await client.post(
+        f"{GOOGLE_SHEETS_API_BASE}/{spreadsheet_id}:batchUpdate",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"requests": setup_requests},
+    )
+    if setup_resp.status_code != 200:
+        raise ValueError(f"Không thể khởi tạo tab Google Sheet ({setup_resp.status_code}): {setup_resp.text}")
+
+    # 3. Ghi toàn bộ dữ liệu cho tất cả các tab trong 1 request
+    value_data = [
+        {
+            "range": f"'{ns['title']}'!A1",
+            "values": ns["rows"],
+        }
+        for ns in normalized_sheets
+    ]
+    batch_val_resp = await client.post(
+        f"{GOOGLE_SHEETS_API_BASE}/{spreadsheet_id}/values:batchUpdate",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"valueInputOption": "USER_ENTERED", "data": value_data},
+    )
+    if batch_val_resp.status_code != 200:
+        raise ValueError(f"Không thể ghi dữ liệu vào Google Sheet ({batch_val_resp.status_code}): {batch_val_resp.text}")
+
+    # 4. Định dạng đẹp (banner, section, header #0f3b7d, tổng cộng, viền bảng, auto-resize, biểu đồ)
+    format_requests: List[Dict[str, Any]] = []
+    chart_requests: List[Dict[str, Any]] = []
+    navy = {"red": 15 / 255, "green": 59 / 255, "blue": 125 / 255}
+    light_blue = {"red": 239 / 255, "green": 246 / 255, "blue": 255 / 255}
+    light_slate = {"red": 241 / 255, "green": 245 / 255, "blue": 249 / 255}
+    border_gray = {"style": "SOLID", "width": 1, "color": {"red": 203 / 255, "green": 213 / 255, "blue": 225 / 255}}
+
+    for ns in normalized_sheets:
+        sid = ns["sheet_id"]
+        col_count = ns["max_cols"]
+        row_count = len(ns["rows"])
+
+        if ns["banner_title"] and row_count > 0:
+            format_requests.append({
+                "mergeCells": {
+                    "range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": col_count},
+                    "mergeType": "MERGE_ALL",
+                }
+            })
+            format_requests.append({
+                "repeatCell": {
+                    "range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": col_count},
+                    "cell": {
+                        "userEnteredFormat": {
+                            "backgroundColor": light_blue,
+                            "textFormat": {"bold": True, "fontSize": 13, "foregroundColor": navy},
+                            "verticalAlignment": "MIDDLE",
+                        }
+                    },
+                    "fields": "userEnteredFormat(backgroundColor,textFormat,verticalAlignment)",
+                }
+            })
+            format_requests.append({
+                "updateDimensionProperties": {
+                    "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": 0, "endIndex": 1},
+                    "properties": {"pixelSize": 36},
+                    "fields": "pixelSize",
+                }
+            })
+
+        for sec_idx in ns["section_row_indices"]:
+            if 0 <= sec_idx < row_count:
+                format_requests.append({
+                    "repeatCell": {
+                        "range": {"sheetId": sid, "startRowIndex": sec_idx, "endRowIndex": sec_idx + 1, "startColumnIndex": 0, "endColumnIndex": col_count},
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": light_blue,
+                                "textFormat": {"bold": True, "fontSize": 10, "foregroundColor": navy},
+                                "verticalAlignment": "MIDDLE",
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,textFormat,verticalAlignment)",
+                    }
+                })
+
+        for hdr_idx in ns["header_row_indices"]:
+            if 0 <= hdr_idx < row_count:
+                format_requests.append({
+                    "repeatCell": {
+                        "range": {"sheetId": sid, "startRowIndex": hdr_idx, "endRowIndex": hdr_idx + 1, "startColumnIndex": 0, "endColumnIndex": col_count},
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": navy,
+                                "textFormat": {"foregroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}, "bold": True, "fontSize": 10},
+                                "verticalAlignment": "MIDDLE",
+                                "wrapStrategy": "WRAP",
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,textFormat,verticalAlignment,wrapStrategy)",
+                    }
+                })
+                format_requests.append({
+                    "updateDimensionProperties": {
+                        "range": {"sheetId": sid, "dimension": "ROWS", "startIndex": hdr_idx, "endIndex": hdr_idx + 1},
+                        "properties": {"pixelSize": 34},
+                        "fields": "pixelSize",
+                    }
+                })
+
+        for tot_idx in ns["total_row_indices"]:
+            if 0 <= tot_idx < row_count:
+                format_requests.append({
+                    "repeatCell": {
+                        "range": {"sheetId": sid, "startRowIndex": tot_idx, "endRowIndex": tot_idx + 1, "startColumnIndex": 0, "endColumnIndex": col_count},
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": light_slate,
+                                "textFormat": {"bold": True, "fontSize": 10, "foregroundColor": navy},
+                                "verticalAlignment": "MIDDLE",
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,textFormat,verticalAlignment)",
+                    }
+                })
+
+        # Viền mảnh cho toàn bộ vùng dữ liệu bảng (từ header đầu tiên đến hết bảng)
+        if ns["header_row_indices"] and row_count > 0:
+            first_hdr = min(ns["header_row_indices"])
+            format_requests.append({
+                "updateBorders": {
+                    "range": {"sheetId": sid, "startRowIndex": first_hdr, "endRowIndex": row_count, "startColumnIndex": 0, "endColumnIndex": col_count},
+                    "top": border_gray,
+                    "bottom": border_gray,
+                    "left": border_gray,
+                    "right": border_gray,
+                    "innerHorizontal": border_gray,
+                    "innerVertical": border_gray,
+                }
+            })
+
+        # Bật wrap chữ cho vùng dữ liệu để địa chỉ/ghi chú dài không bị tràn hoặc kéo giãn cột quá mức
+        if row_count > 1:
+            format_requests.append({
+                "repeatCell": {
+                    "range": {"sheetId": sid, "startRowIndex": 1, "endRowIndex": row_count, "startColumnIndex": 0, "endColumnIndex": col_count},
+                    "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}},
+                    "fields": "userEnteredFormat(wrapStrategy,verticalAlignment)",
+                }
+            })
+
+        # Tính độ rộng cột vừa vặn theo nội dung thực tế (bỏ qua dòng banner merge A1 và dòng section)
+        skip_width_rows = set(ns["section_row_indices"])
+        if ns["banner_title"]:
+            skip_width_rows.add(0)
+        hdr_set = set(ns["header_row_indices"])
+        for c_idx in range(col_count):
+            max_chars = 8
+            for r_idx, r_vals in enumerate(ns["rows"]):
+                if r_idx in skip_width_rows:
+                    continue
+                # Ở các dòng thông tin chung (trước bảng đầu tiên), bỏ qua cột B nếu nội dung quá dài? Không, chỉ clamp hợp lý
+                val_str = str(r_vals[c_idx]) if c_idx < len(r_vals) and r_vals[c_idx] is not None else ""
+                # Nếu có xuống dòng, lấy dòng dài nhất
+                line_len = max((len(line) for line in val_str.split("\n")), default=0)
+                if r_idx in hdr_set:
+                    line_len = max(line_len, len(val_str))
+                if line_len > max_chars:
+                    max_chars = line_len
+            first_hdr_is_stt = bool(
+                ns["header_row_indices"]
+                and 0 <= ns["header_row_indices"][0] < len(ns["rows"])
+                and len(ns["rows"][ns["header_row_indices"][0]]) > 0
+                and str(ns["rows"][ns["header_row_indices"][0]][0]).strip().upper() == "STT"
+            )
+            if c_idx == 0 and first_hdr_is_stt:
+                px_width = 58
+            elif c_idx == 0:
+                px_width = min(max(int(max_chars * 8.5 + 24), 210), 260)
+            else:
+                px_width = min(max(int(max_chars * 8.2 + 28), 105), 320)
+            format_requests.append({
+                "updateDimensionProperties": {
+                    "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": c_idx, "endIndex": c_idx + 1},
+                    "properties": {"pixelSize": px_width},
+                    "fields": "pixelSize",
+                }
+            })
+
+        # Thêm biểu đồ cột/thanh nếu có dữ liệu (tách riêng để lỗi chart không làm mất định dạng bảng)
+        ch = ns.get("chart")
+        if isinstance(ch, dict) and ch.get("end_row", 0) > ch.get("start_row", 0) + 1:
+            start_r = int(ch["start_row"])
+            end_r = int(ch["end_row"])
+            dom_col = int(ch.get("domain_col", 0))
+            ser_col = int(ch.get("series_col", 1))
+            chart_type = (ch.get("chart_type") or "COLUMN").upper()
+            series_axis = "BOTTOM_AXIS" if chart_type == "BAR" else "LEFT_AXIS"
+            chart_requests.append({
+                "addChart": {
+                    "chart": {
+                        "spec": {
+                            "title": ch.get("title") or "Biểu đồ thống kê",
+                            "basicChart": {
+                                "chartType": chart_type,
+                                "legendPosition": "BOTTOM_LEGEND",
+                                "headerCount": 1,
+                                "axis": [
+                                    {"position": "BOTTOM_AXIS", "title": ch.get("x_title") or ""},
+                                    {"position": "LEFT_AXIS", "title": ch.get("y_title") or "Số lượng"},
+                                ],
+                                "domains": [{
+                                    "domain": {
+                                        "sourceRange": {
+                                            "sources": [{
+                                                "sheetId": sid,
+                                                "startRowIndex": start_r,
+                                                "endRowIndex": end_r,
+                                                "startColumnIndex": dom_col,
+                                                "endColumnIndex": dom_col + 1,
+                                            }]
+                                        }
+                                    }
+                                }],
+                                "series": [{
+                                    "series": {
+                                        "sourceRange": {
+                                            "sources": [{
+                                                "sheetId": sid,
+                                                "startRowIndex": start_r,
+                                                "endRowIndex": end_r,
+                                                "startColumnIndex": ser_col,
+                                                "endColumnIndex": ser_col + 1,
+                                            }]
+                                        }
+                                    },
+                                    "targetAxis": series_axis,
+                                    "color": navy,
+                                }],
+                            },
+                        },
+                        "position": {
+                            "overlayPosition": {
+                                "anchorCell": {
+                                    "sheetId": sid,
+                                    "rowIndex": 2,
+                                    "columnIndex": col_count + 1,
+                                },
+                                "widthPixels": 560,
+                                "heightPixels": 340,
+                            }
+                        },
+                    }
+                }
+            })
+
+    if format_requests:
+        try:
+            fmt_resp = await client.post(
+                f"{GOOGLE_SHEETS_API_BASE}/{spreadsheet_id}:batchUpdate",
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={"requests": format_requests},
+            )
+            if fmt_resp.status_code != 200:
+                logger.warning(f"Google Sheets formatting warning ({fmt_resp.status_code}): {fmt_resp.text}")
+        except Exception as fmt_err:
+            logger.warning(f"Google Sheets formatting skipped: {fmt_err}")
+
+    if chart_requests:
+        try:
+            ch_resp = await client.post(
+                f"{GOOGLE_SHEETS_API_BASE}/{spreadsheet_id}:batchUpdate",
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={"requests": chart_requests},
+            )
+            if ch_resp.status_code != 200:
+                logger.warning(f"Google Sheets chart warning ({ch_resp.status_code}): {ch_resp.text}")
+        except Exception as ch_err:
+            logger.warning(f"Google Sheets chart skipped: {ch_err}")
+
+    return {
+        "success": True,
+        "spreadsheet_id": spreadsheet_id,
+        "spreadsheet_url": spreadsheet_url,
+        "folder_name": sub_folder_name,
+        "updated_existing": is_updated_existing,
+    }

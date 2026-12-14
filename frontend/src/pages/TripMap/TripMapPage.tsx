@@ -907,42 +907,46 @@ export const TripMapPage: React.FC = () => {
           </div>
         )}
 
-        {/* Thanh chọn tuyến đường thay thế cho chặng đang đi (góc dưới bên phải) */}
+        {/* Nút tròn 1, 2, 3 chọn tuyến đường thay thế đặt ngay phía trên khung lộ trình (BottomSheet) */}
         {!isTripCompleted && activeNextHop && !showFoodSearch && routeOptions.length > 1 && (
-          <div className="absolute bottom-24 left-3 right-3 md:bottom-7 md:left-auto md:right-4 md:max-w-[520px] z-[999] pointer-events-auto">
-            <div className="bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/90 p-2 flex flex-wrap items-center justify-end gap-1.5">
-              {routeOptions.map((opt) => {
-                  const isActive = opt.index === selectedRouteIndex;
-                  return (
-                    <button
-                      key={opt.index}
-                      type="button"
-                      onClick={() => handleSelectRoute(opt.index)}
-                      className={`px-2.5 py-1.5 rounded-lg text-left transition cursor-pointer border text-[11px] leading-tight ${
-                        isActive
-                          ? 'bg-[#0f3b7d] text-white border-[#0f3b7d] shadow-xs'
-                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                      }`}
-                    >
-                      <div className="font-bold flex items-center gap-1">
-                        <span>{opt.label}</span>
-                        <span className={isActive ? 'text-blue-200 font-semibold' : 'text-slate-500 font-normal'}>
-                          · {opt.distance_text} ({opt.duration_text})
-                        </span>
-                      </div>
-                      {opt.summary && (
-                        <div
-                          className={`text-[10px] truncate max-w-[200px] ${
-                            isActive ? 'text-blue-100' : 'text-slate-500'
-                          }`}
-                        >
-                          Qua {opt.summary}
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
+          <div className="absolute bottom-[164px] left-3 right-3 sm:left-4 sm:right-auto z-[999] pointer-events-auto flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-white/95 backdrop-blur-md p-1 rounded-full shadow-md border border-slate-200/90">
+              {routeOptions.map((opt, idx) => {
+                const isActive = opt.index === selectedRouteIndex;
+                return (
+                  <button
+                    key={opt.index}
+                    type="button"
+                    onClick={() => handleSelectRoute(opt.index)}
+                    title={`${opt.label} · ${opt.distance_text} (${opt.duration_text})${opt.summary ? ` - Qua ${opt.summary}` : ''}`}
+                    className={`w-8 h-8 rounded-full font-extrabold text-xs flex items-center justify-center transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#0f3b7d] text-white shadow-xs scale-105'
+                        : 'bg-slate-100 hover:bg-blue-50 text-[#0f3b7d]'
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
             </div>
+            {(() => {
+              const activeOpt = routeOptions.find((o) => o.index === selectedRouteIndex) || routeOptions[0];
+              if (!activeOpt) return null;
+              return (
+                <div className="bg-white/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200/90 px-2.5 py-1.5 text-[11px] leading-tight text-slate-700 max-w-[230px] sm:max-w-[280px]">
+                  <div className="truncate">
+                    <span className="font-bold text-[#0f3b7d]">{activeOpt.label}</span>
+                    <span className="text-slate-500"> · {activeOpt.distance_text} ({activeOpt.duration_text})</span>
+                  </div>
+                  {activeOpt.summary && (
+                    <div className="text-[10px] text-slate-500 truncate">
+                      Qua {activeOpt.summary}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 

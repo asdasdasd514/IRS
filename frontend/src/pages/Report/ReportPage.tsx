@@ -9,12 +9,19 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { reportApi, campaignApi } from '../../services/api';
-import { exportReportToExcel, exportCampaignSummaryToExcel } from '../../utils/reportExcelExporter';
+import {
+  exportReportToExcel,
+  exportCampaignSummaryToExcel,
+  buildReportGoogleSheetPayload,
+  buildCampaignSummaryGoogleSheetPayload,
+} from '../../utils/reportExcelExporter';
+import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../utils/googleSheetsExport';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 
 export const ReportPage: React.FC = () => {
   const { reportId, campaignId } = useParams<{ reportId?: string; campaignId?: string }>();
   const navigate = useNavigate();
+  const googleConnected = useGoogleConnected();
 
   // Mode: 'summary' hoặc 'round'
   const [viewMode, setViewMode] = useState<'summary' | 'round'>(campaignId ? 'summary' : 'round');
@@ -103,10 +110,25 @@ export const ReportPage: React.FC = () => {
     return s || e || 'Chưa thiết lập';
   };
 
-  // Xuất file Excel thích ứng với chế độ đang xem
-  const handleExportExcel = () => {
+  // Xuất file Excel hoặc Google Sheets thích ứng với chế độ đang xem
+  const handleExportExcel = async () => {
     try {
       setDownloading(true);
+      if (googleConnected) {
+        if (viewMode === 'summary' && campaignSummary) {
+          const rounds = campaignSummary.rounds_data || [];
+          const roundReports = await Promise.all(
+            rounds.map((r: any) =>
+              r?.report_id ? reportApi.getReport(r.report_id).catch(() => null) : Promise.resolve(null)
+            )
+          );
+          await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(campaignSummary, roundReports));
+        } else if (currentReport) {
+          await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(currentReport));
+        }
+        setDownloading(false);
+        return;
+      }
       if (viewMode === 'summary') {
         if (campaignSummary) {
           exportCampaignSummaryToExcel(campaignSummary);
@@ -118,7 +140,7 @@ export const ReportPage: React.FC = () => {
       }
       setTimeout(() => setDownloading(false), 800);
     } catch (err) {
-      console.error('Failed to export excel:', err);
+      console.error('Failed to export:', err);
       setDownloading(false);
     }
   };
@@ -171,7 +193,7 @@ export const ReportPage: React.FC = () => {
                       setViewMode('round');
                     }
                   }}
-                  className="w-full pl-3 pr-8 py-2 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-bold text-slate-800 shadow-2xs outline-hidden focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition appearance-none cursor-pointer"
+                  className="w-full pl-3 pr-8 py-2 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-bold text-slate-800 shadow-2xs focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition appearance-none cursor-pointer"
                 >
                   <option value="summary">
                     📊 Báo Cáo Tổng Hợp Toàn Chiến Dịch ({roundsList.length} đợt)
@@ -208,14 +230,18 @@ export const ReportPage: React.FC = () => {
             onClick={handleExportExcel}
             disabled={downloading}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold shadow-2xs transition cursor-pointer disabled:opacity-60"
-            title="Xuất file Excel (.xlsx)"
+            title={googleConnected ? 'Mở trực tiếp trên Google Sheets' : 'Xuất file Excel (.xlsx)'}
           >
             {downloading ? (
               <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
             ) : (
               <Download className="w-3.5 h-3.5" />
             )}
-            <span>{downloading ? 'Đang xuất...' : 'Export'}</span>
+            <span>
+              {downloading
+                ? 'Đang xuất...'
+                : (googleConnected ? 'Mở Google Sheets' : 'Xuất Excel')}
+            </span>
           </button>
         </div>
       </div>
@@ -597,9 +623,7 @@ export const ReportPage: React.FC = () => {
                         <th className="py-2.5 px-3 w-56">Tên Trường Học</th>
                         <th className="py-2.5 px-3 max-w-xs">Địa Chỉ</th>
                         <th className="py-2.5 px-3 w-36">Thời Gian Ghé</th>
-                        <th className="py-2.5 px-3">Ban Giám Hiệu / Người Tiếp Đón</th>
                         <th className="py-2.5 px-3 text-center w-28">Số Phiếu Thu</th>
-                        <th className="py-2.5 px-3">Ghi Chú / Đánh Giá Thực Địa</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -617,45 +641,60 @@ export const ReportPage: React.FC = () => {
                             ? formatDateTime(sch.visited_at)
                             : (sch.is_visited ? 'Đã hoàn tất' : 'Chưa tiếp cận');
 
-                          const contacts: string[] = [];
-                          if (sch.principal_name) contacts.push(`HT: ${sch.principal_name}${sch.principal_phone ? ` (${sch.principal_phone})` : ''}`);
-                          if (sch.vice_principal_name) contacts.push(`Phó HT: ${sch.vice_principal_name}${sch.vice_principal_phone ? ` (${sch.vice_principal_phone})` : ''}`);
-                          if (sch.representative_name) contacts.push(`Đại diện: ${sch.representative_name}`);
-                          const contactStr = contacts.length > 0 ? contacts.join('; ') : (sch.contact_name || sch.phone || 'Chưa cập nhật');
-
                           return (
                             <tr key={sch.school_id || idx} className="hover:bg-slate-50/80 transition">
                               <td className="py-2.5 px-3 text-center font-bold text-slate-400">{idx + 1}</td>
                               <td className="py-2.5 px-3 font-bold text-slate-900">{sch.name}</td>
                               <td className="py-2.5 px-3 text-slate-600 max-w-xs">{sch.address || 'Chưa có'}</td>
                               <td className="py-2.5 px-3 text-slate-700">{visitedTime}</td>
-                              <td className="py-2.5 px-3 text-slate-700">{contactStr}</td>
                               <td className="py-2.5 px-3 text-center font-black text-purple-700 text-sm">{ticketsCount}</td>
-                              <td className="py-2.5 px-3 text-slate-600 max-w-xs">{sch.notes || 'Đã làm việc và tư vấn trực tiếp'}</td>
                             </tr>
                           );
                         })
                       ) : (
                         <tr>
-                          <td colSpan={7} className="py-6 text-center text-slate-400">Chưa có thông tin điểm trường</td>
+                          <td colSpan={5} className="py-6 text-center text-slate-400">Chưa có thông tin điểm trường</td>
                         </tr>
                       )}
                       {/* Dòng tổng cộng căn gióng chuẩn cột */}
                       {currentReport.schools_data && currentReport.schools_data.length > 0 && (
                         <tr className="bg-slate-50 font-black text-slate-900 border-t-2 border-slate-200">
-                          <td colSpan={5} className="py-2.5 px-3 uppercase text-xs text-left">
+                          <td colSpan={4} className="py-2.5 px-3 uppercase text-xs text-left">
                             TỔNG CỘNG ({currentReport.schools_data.length} TRƯỜNG)
                           </td>
                           <td className="py-2.5 px-3 text-center text-xs text-purple-700 font-black text-sm">
                             {currentReport.total_tickets} phiếu
                           </td>
-                          <td className="text-center text-slate-400 text-xs">—</td>
                         </tr>
                       )}
                     </tbody>
                   </table>
                 </div>
               </div>
+
+              {/* 4. GHI CHÚ THỰC ĐỊA TRONG CHUYẾN ĐI (Chỉ hiển thị nếu có ghi chú tạo trong chuyến đi) */}
+              {Array.isArray(currentReport.field_notes) && currentReport.field_notes.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-sm font-extrabold text-slate-800 uppercase tracking-wide">
+                    4. Ghi Chú Thực Địa Trong Chuyến Đi
+                  </h2>
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-[5px] bg-slate-50/40">
+                    {currentReport.field_notes.map((fn: any, idx: number) => (
+                      <div key={fn.id || idx} className="p-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-bold text-slate-900">
+                            {fn.school_name || 'Điểm trường'} • <span className="text-[#0f3b7d]">{fn.category || 'Ghi chú thực địa'}</span>
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {[fn.author_name, fn.created_at ? formatDateTime(fn.created_at) : ''].filter(Boolean).join(' • ')}
+                          </span>
+                        </div>
+                        <p className="text-slate-700 leading-relaxed">{fn.content}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
             </div>
           ) : (

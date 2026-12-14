@@ -12,9 +12,10 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-from fastapi import APIRouter, HTTPException, Query, status, Response
+from fastapi import APIRouter, HTTPException, Query, status, Response, Depends
 from pydantic import BaseModel, Field
 from app.core.database import get_database
+from app.services.auth_service import get_current_admin_user
 
 router = APIRouter(prefix="/visits", tags=["Visit History"])
 
@@ -30,8 +31,11 @@ class CreateVisitRequest(BaseModel):
 
 async def _gather_all_visits(db) -> List[Dict[str, Any]]:
     """Tổng hợp toàn bộ các lượt ghé thăm từ campaign_waypoints và waypoints"""
-    # 1. Lấy thông tin chuyến đi & chiến dịch để cache
-    trips_cursor = db.admission_trips.find({"is_deleted": {"$ne": True}})
+    # 1. Lấy thông tin chuyến đi & chiến dịch để cache (chỉ lấy các trường cần thiết)
+    trips_cursor = db.admission_trips.find(
+        {"is_deleted": {"$ne": True}},
+        {"id": 1, "_id": 1, "trip_code": 1, "name": 1, "trip_name": 1, "campaign_id": 1, "team": 1}
+    )
     trips_cache = {}
     async for t in trips_cursor:
         t_id = t.get("id") or str(t.get("_id"))
@@ -55,8 +59,8 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
             "members_names": ", ".join(m_list) if m_list else None
         }
 
-    # Cache chiến dịch
-    camps_cursor = db.campaigns.find({"is_deleted": {"$ne": True}})
+    # Cache chiến dịch (chỉ lấy id và name)
+    camps_cursor = db.campaigns.find({"is_deleted": {"$ne": True}}, {"id": 1, "_id": 1, "name": 1})
     camps_cache = {}
     async for c in camps_cursor:
         c_id = c.get("id") or str(c.get("_id"))
@@ -80,8 +84,8 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
     all_visits = []
     seen_ids = set()
 
-    # 2. Duyệt qua campaign_waypoints
-    cw_cursor = db.campaign_waypoints.find({"is_deleted": {"$ne": True}})
+    # 2. Duyệt qua campaign_waypoints (loại bỏ mảng tickets nặng để load nhanh)
+    cw_cursor = db.campaign_waypoints.find({"is_deleted": {"$ne": True}}, {"tickets": 0})
     async for item in cw_cursor:
         wp_id = item.get("id") or str(item.get("_id"))
         s_name = item.get("name") or "Điểm trường thực địa"
@@ -169,7 +173,7 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
             isinstance(log, dict) and not log.get("is_deleted")
             for log in (item.get("visit_logs") or [])
         )
-        if item.get("is_visited") and not has_manual_visit:
+        if item.get("is_visited") and not has_manual_visit and not item.get("hide_auto_visit"):
             auto_id = f"auto-visit-{wp_id}"
             if auto_id not in seen_ids:
                 seen_ids.add(auto_id)
@@ -196,8 +200,8 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
                     vn_dt = v_date_dt.astimezone(timezone(timedelta(hours=7)))
                     time_display = vn_dt.strftime("%H:%M ngày %d/%m/%Y")
 
-                trip_desc = f" trong chuyến đi {t_info.get('trip_code')}" if t_info.get('trip_code') else ""
-                content = f"Đoàn đã tới trường lúc {time_display}{trip_desc}" if time_display else "Đoàn đã tới trường và check-in thực tế"
+                trip_desc = f" ({t_info.get('trip_code')})" if t_info.get('trip_code') else ""
+                content = f"Đã check-in thực địa lúc {time_display}{trip_desc}." if time_display else "Đã check-in thực địa tại điểm trường."
 
                 all_visits.append({
                     "id": auto_id,
@@ -375,10 +379,25 @@ async def create_visit(data: CreateVisitRequest):
 
 
 @router.delete("/{visit_id}")
-async def delete_visit(visit_id: str):
-    """Xóa một bản ghi lịch sử tham quan"""
+async def delete_visit(visit_id: str, current_admin: dict = Depends(get_current_admin_user)):
+    """Xóa một bản ghi lịch sử tham quan (hỗ trợ cả ẩn bản ghi check-in tự động)"""
     db = get_database()
     now_iso = datetime.now(timezone.utc).isoformat()
+
+    # Hướng A: Nếu là bản ghi check-in tự động (auto-visit-{wp_id}) -> chỉ ẩn khỏi Lịch sử tham quan, giữ nguyên trạng thái bản đồ
+    if visit_id.startswith("auto-visit-"):
+        target_wp_id = visit_id[len("auto-visit-"):]
+        res1 = await db.campaign_waypoints.update_one(
+            {"id": target_wp_id, "is_deleted": {"$ne": True}},
+            {"$set": {"hide_auto_visit": True, "updated_at": now_iso}}
+        )
+        res2 = await db.waypoints.update_one(
+            {"id": target_wp_id, "is_deleted": {"$ne": True}},
+            {"$set": {"hide_auto_visit": True, "updated_at": now_iso}}
+        )
+        if res1.matched_count == 0 and res2.matched_count == 0:
+            raise HTTPException(status_code=404, detail="Không tìm thấy lịch sử check-in để ẩn")
+        return {"success": True, "message": "Đã ẩn bản ghi check-in khỏi lịch sử tham quan"}
 
     # Xóa trong campaign_waypoints
     res1 = await db.campaign_waypoints.update_one(

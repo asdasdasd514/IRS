@@ -90,6 +90,32 @@ async def sync_all_school_counters():
         logger.warning("Database chưa sẵn sàng để đồng bộ Counter Cache")
         return 0
 
+    def _to_utc_dt(val):
+        if not val:
+            return None
+        if isinstance(val, datetime):
+            return val if val.tzinfo else val.replace(tzinfo=timezone.utc)
+        if isinstance(val, str):
+            try:
+                dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+                return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                return None
+        return None
+
+    # Gom sẵn các phiếu lưu trực tiếp ở cấp chiến dịch (campaigns.tickets) theo school_id
+    campaign_tickets_by_school = {}
+    async for camp in db.campaigns.find(
+        {"is_deleted": {"$ne": True}, "tickets": {"$exists": True, "$ne": []}},
+        {"tickets": 1}
+    ):
+        for t in camp.get("tickets") or []:
+            if t.get("is_deleted"):
+                continue
+            sid = t.get("school_id")
+            if sid:
+                campaign_tickets_by_school.setdefault(sid, []).append(t)
+
     schools = await db.schools.find({"is_deleted": {"$ne": True}}).to_list(length=3000)
     synced_count = 0
 
@@ -117,6 +143,7 @@ async def sync_all_school_counters():
         last_visited_at = None
 
         seen_point_ids = set()
+        seen_ticket_ids = set()
         for pt in all_points:
             pt_id = pt.get("id")
             if pt_id in seen_point_ids:
@@ -129,22 +156,43 @@ async def sync_all_school_counters():
             elif len(logs) > 0:
                 total_visits += len(logs)
 
-            if pt.get("visited_at"):
-                v_time = pt.get("visited_at")
-                if not last_visited_at or v_time > last_visited_at:
-                    last_visited_at = v_time
+            v_dt = _to_utc_dt(pt.get("visited_at"))
+            if v_dt and (not last_visited_at or v_dt > last_visited_at):
+                last_visited_at = v_dt
 
             for l in logs:
-                l_time = l.get("visit_date") or l.get("created_at")
-                if l_time and (not last_visited_at or l_time > last_visited_at):
-                    last_visited_at = l_time
+                l_dt = _to_utc_dt(l.get("visit_date") or l.get("created_at"))
+                if l_dt and (not last_visited_at or l_dt > last_visited_at):
+                    last_visited_at = l_dt
 
             tickets = [t for t in pt.get("tickets", []) if not t.get("is_deleted")]
             for t in tickets:
+                tid = t.get("id")
+                if tid and tid in seen_ticket_ids:
+                    continue
+                if tid:
+                    seen_ticket_ids.add(tid)
                 total_tickets += int(t.get("tickets_collected", 0))
-                t_time = t.get("collection_date") or t.get("created_at")
-                if t_time and (not last_visited_at or t_time > last_visited_at):
-                    last_visited_at = t_time
+                t_dt = _to_utc_dt(t.get("collection_date") or t.get("created_at"))
+                if t_dt and (not last_visited_at or t_dt > last_visited_at):
+                    last_visited_at = t_dt
+
+        # Cộng thêm phiếu nằm ở campaigns.tickets của trường này
+        extra_camp_tickets = []
+        if school_id and school_id in campaign_tickets_by_school:
+            extra_camp_tickets.extend(campaign_tickets_by_school[school_id])
+        if school_code and school_code != school_id and school_code in campaign_tickets_by_school:
+            extra_camp_tickets.extend(campaign_tickets_by_school[school_code])
+        for t in extra_camp_tickets:
+            tid = t.get("id")
+            if tid and tid in seen_ticket_ids:
+                continue
+            if tid:
+                seen_ticket_ids.add(tid)
+            total_tickets += int(t.get("tickets_collected", 1))
+            t_dt = _to_utc_dt(t.get("collection_date") or t.get("created_at"))
+            if t_dt and (not last_visited_at or t_dt > last_visited_at):
+                last_visited_at = t_dt
 
         await db.schools.update_one(
             {"_id": s["_id"]},

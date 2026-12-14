@@ -5,10 +5,11 @@ Google OAuth 2.0 & Google Forms Integration API Router
 import html
 import json
 import logging
-from typing import Optional
+from typing import Any, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 
 from app.api.auth import get_current_user
 from app.core.database import get_database
@@ -16,11 +17,13 @@ from app.services.google_forms_service import (
     build_oauth_authorize_url,
     disconnect_user_google,
     exchange_code_for_tokens,
+    export_data_to_google_sheet,
     fetch_google_user_email,
     get_form_structure,
     get_user_google_status,
     get_valid_access_token,
     list_user_google_forms,
+    save_user_export_folder,
     save_user_google_tokens,
     sync_campaign_google_forms,
     verify_oauth_state,
@@ -143,6 +146,61 @@ async def google_oauth_disconnect(current_user: dict = Depends(get_current_user)
     db = get_database()
     await disconnect_user_google(db, current_user["id"])
     return {"success": True, "message": "Đã ngắt kết nối tài khoản Google."}
+
+
+class ExportFolderPayload(BaseModel):
+    folder_id: str = ""
+    folder_name: str = ""
+
+
+@router.put("/google/oauth/export-folder")
+async def update_google_export_folder(
+    payload: ExportFolderPayload,
+    current_user: dict = Depends(get_current_user),
+):
+    db = get_database()
+    try:
+        res = await save_user_export_folder(
+            db,
+            current_user["id"],
+            payload.folder_id,
+            payload.folder_name,
+        )
+        return {"success": True, **res}
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+class GoogleSheetExportPayload(BaseModel):
+    file_name: str
+    sheet_title: str = ""
+    headers: List[str] = []
+    rows: List[List[Any]] = []
+    campaign_name: str = ""
+    date_label: str = ""
+    sheets: Optional[List[dict]] = None
+
+
+@router.post("/google/sheets/export")
+async def export_to_google_sheet_endpoint(
+    payload: GoogleSheetExportPayload,
+    current_user: dict = Depends(get_current_user),
+):
+    db = get_database()
+    try:
+        return await export_data_to_google_sheet(
+            db=db,
+            user_id=current_user["id"],
+            file_name=payload.file_name,
+            headers=payload.headers,
+            rows=payload.rows,
+            sheet_title=payload.sheet_title,
+            campaign_name=payload.campaign_name,
+            date_label=payload.date_label,
+            sheets=payload.sheets,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.get("/google/forms")

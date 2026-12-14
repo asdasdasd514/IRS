@@ -232,6 +232,33 @@ export function StaffCampaignsPage() {
     loadData();
   }, []);
 
+  const handleOpenTrip = async (camp: any) => {
+    if (camp.trip_id) {
+      navigate(`/trips/${camp.trip_id}`);
+      return;
+    }
+    if (camp.deployed_trip_id && camp.deployed_trip_id !== camp.id && camp.deployed_trip_id !== camp._id) {
+      navigate(`/trips/${camp.deployed_trip_id}`);
+      return;
+    }
+    const campId = camp.id || camp._id;
+    if (!campId) return;
+    try {
+      const startPt = camp.start_point
+        ? { lat: Number(camp.start_point.lat), lng: Number(camp.start_point.lng) }
+        : undefined;
+      const res = await campaignApi.deploy(campId, startPt);
+      if (res?.trip_id) {
+        navigate(`/trips/${res.trip_id}`);
+        return;
+      }
+      alert('Không thể khởi tạo chuyến đi cho chiến dịch này.');
+    } catch (err: any) {
+      console.error('Failed to deploy campaign before opening trip:', err);
+      alert(err?.response?.data?.detail || 'Không tìm thấy chuyến đi tương ứng với chiến dịch này.');
+    }
+  };
+
   // Lấy đối tượng Staff đang được chọn xem
   const activeStaff = useMemo(() => {
     if (!selectedStaffId) return user;
@@ -684,7 +711,7 @@ export function StaffCampaignsPage() {
                   placeholder="Tìm tên chiến dịch, mã chuyến, tên trường..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3.5 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-hidden transition"
+                  className="w-full pl-9 pr-3.5 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition"
                 />
               </div>
             </div>
@@ -1048,7 +1075,7 @@ export function StaffCampaignsPage() {
                     </div>
 
                     {/* Footer Thao tác Thẻ */}
-                    <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -1084,7 +1111,7 @@ export function StaffCampaignsPage() {
                         {camp.status === 'completed' ? (
                           <button
                             type="button"
-                            onClick={() => navigate(`/trips/${camp.id || camp.deployed_trip_id}`)}
+                            onClick={() => handleOpenTrip(camp)}
                             className="px-2.5 py-1 rounded-[5px] bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                             title="Xem lại lộ trình chuyến đi đã hoàn thành (chế độ chỉ xem)"
                           >
@@ -1094,7 +1121,7 @@ export function StaffCampaignsPage() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => navigate(`/trips/${camp.id || camp.deployed_trip_id}`)}
+                            onClick={() => handleOpenTrip(camp)}
                             className="px-2.5 py-1 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer"
                             title="Mở ứng dụng điều hướng thực địa"
                           >

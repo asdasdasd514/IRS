@@ -70,12 +70,31 @@ async def get_dashboard_stats(
 
         visited_schools_count = len(visited_school_ids)
 
-        # 4. Trích xuất Phiếu khảo sát thực tế (Tickets)
+        # 4. Trích xuất Phiếu khảo sát thực tế (Tickets) từ cả waypoints & campaigns.tickets
         extracted_tickets: List[Dict[str, Any]] = []
+        seen_dash_ticket_ids = set()
         for wp in waypoints:
             t_list = wp.get("tickets")
-            if isinstance(t_list, list) and len(t_list) > 0:
-                extracted_tickets.extend(t_list)
+            if isinstance(t_list, list):
+                for t in t_list:
+                    if isinstance(t, dict) and not t.get("is_deleted"):
+                        tid = t.get("id")
+                        if tid and tid in seen_dash_ticket_ids:
+                            continue
+                        if tid:
+                            seen_dash_ticket_ids.add(tid)
+                        extracted_tickets.append(t)
+        for c in campaigns:
+            c_tickets = c.get("tickets")
+            if isinstance(c_tickets, list):
+                for t in c_tickets:
+                    if isinstance(t, dict) and not t.get("is_deleted"):
+                        tid = t.get("id")
+                        if tid and tid in seen_dash_ticket_ids:
+                            continue
+                        if tid:
+                            seen_dash_ticket_ids.add(tid)
+                        extracted_tickets.append(t)
 
         total_tickets_on_schools = sum((s.get("total_tickets") or 0) for s in schools)
         total_surveys_count = max(len(extracted_tickets), total_tickets_on_schools)

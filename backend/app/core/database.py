@@ -30,9 +30,15 @@ async def ensure_database_indexes(db):
         ])
         await db.campaign_waypoints.create_index([("campaign_id", 1), ("is_deleted", 1)])
 
-        # 3. admission_trips indexes
+        # 3. admission_trips, campaigns, trip_reports, route_plans indexes
+        await db.admission_trips.create_index([("id", 1), ("is_deleted", 1)])
         await db.admission_trips.create_index([("campaign_id", 1), ("is_deleted", 1)])
         await db.admission_trips.create_index([("status", 1), ("is_deleted", 1)])
+        await db.campaigns.create_index([("id", 1), ("is_deleted", 1)])
+        await db.trip_reports.create_index([("id", 1), ("is_deleted", 1)])
+        await db.trip_reports.create_index([("trip_id", 1), ("is_deleted", 1)])
+        await db.trip_reports.create_index([("campaign_id", 1), ("is_deleted", 1)])
+        await db.route_plans.create_index([("campaign_id", 1)])
 
         # 4. schools indexes
         await db.schools.create_index([("id", 1), ("is_deleted", 1)])

@@ -180,9 +180,45 @@ export const PublicSurveyPage: React.FC = () => {
         }
       }
 
-      const grade = String(formValues['grade'] || '').trim();
-      const notes = String(formValues['notes'] || '').trim();
-      const majors = Array.isArray(formValues['majors']) ? formValues['majors'] : [];
+      let grade = String(formValues['grade'] || '').trim();
+      if (!grade) {
+        const gradeQ = activeQuestions.find(
+          (q) =>
+            q.title.toLowerCase().includes('khối') ||
+            q.title.toLowerCase().includes('lớp') ||
+            q.id.toLowerCase().includes('grade')
+        );
+        if (gradeQ && formValues[gradeQ.id]) {
+          grade = String(formValues[gradeQ.id]).trim();
+        }
+      }
+
+      let notes = String(formValues['notes'] || '').trim();
+      if (!notes) {
+        const notesQ = activeQuestions.find(
+          (q) =>
+            q.title.toLowerCase().includes('ghi chú') ||
+            q.title.toLowerCase().includes('câu hỏi') ||
+            q.title.toLowerCase().includes('note')
+        );
+        if (notesQ && formValues[notesQ.id]) {
+          notes = String(formValues[notesQ.id]).trim();
+        }
+      }
+
+      let majors: string[] = Array.isArray(formValues['majors']) ? formValues['majors'] : [];
+      if (majors.length === 0) {
+        const majorsQ = activeQuestions.find(
+          (q) =>
+            q.title.toLowerCase().includes('ngành') ||
+            q.title.toLowerCase().includes('major') ||
+            q.id.toLowerCase().includes('major')
+        );
+        if (majorsQ && formValues[majorsQ.id]) {
+          const rawM = formValues[majorsQ.id];
+          majors = Array.isArray(rawM) ? rawM : [String(rawM)];
+        }
+      }
 
       return surveyApi.submitPublicSurvey({
         trip_id: tripId!,
@@ -422,7 +458,7 @@ export const PublicSurveyPage: React.FC = () => {
                       value={currentVal || ''}
                       onChange={(e) => handleValueChange(q.id, e.target.value)}
                       placeholder={q.placeholder || 'Câu trả lời của bạn...'}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-semibold text-slate-800 focus:focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition"
                     />
                   </div>
                 )}
@@ -435,7 +471,7 @@ export const PublicSurveyPage: React.FC = () => {
                       value={currentVal || ''}
                       onChange={(e) => handleValueChange(q.id, e.target.value)}
                       placeholder={q.placeholder || 'Nhập câu trả lời chi tiết của bạn...'}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-medium text-slate-800 focus:outline-hidden focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition resize-none"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-medium text-slate-800 focus:focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition resize-none"
                     />
                   </div>
                 )}
@@ -511,7 +547,7 @@ export const PublicSurveyPage: React.FC = () => {
                     <select
                       value={currentVal || ''}
                       onChange={(e) => handleValueChange(q.id, e.target.value)}
-                      className="w-full appearance-none px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition cursor-pointer pr-10"
+                      className="w-full appearance-none px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-semibold text-slate-800 focus:focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition cursor-pointer pr-10"
                     >
                       <option value="">-- Chọn một câu trả lời --</option>
                       {(q.options || []).map((opt, optIdx) => (

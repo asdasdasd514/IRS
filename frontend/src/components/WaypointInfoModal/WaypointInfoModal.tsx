@@ -8,6 +8,7 @@ import { DetailTab } from './DetailTab';
 import { VisitLogTab } from './VisitLogTab';
 import { TicketTab } from './TicketTab';
 import { Portal } from '../common/Portal';
+import { useAppStore } from '../../store/useAppStore';
 
 interface WaypointInfoModalProps {
   waypoint: Waypoint | null;
@@ -28,6 +29,9 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>('detail');
   const queryClient = useQueryClient();
+  const user = useAppStore((state) => state.user);
+  const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
+  const effectiveReadOnly = readOnly || !isAdmin;
 
   // Quán ăn / điểm dừng chân không hiển thị modal này
   const isRestStop = waypoint?.type === 'REST_STOP';
@@ -71,7 +75,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
   return (
     <Portal>
       <div className="fixed inset-0 z-[9999] bg-black bg-opacity-50 flex items-end sm:items-center sm:justify-center">
-        <div className="bg-white w-full sm:max-w-3xl sm:rounded-2xl rounded-t-2xl max-h-[90vh] flex flex-col animate-slide-up shadow-2xl overflow-hidden">
+        <div className="bg-white w-full sm:max-w-3xl sm:rounded-2xl rounded-t-2xl max-h-[90dvh] flex flex-col animate-slide-up shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex-shrink-0 flex items-start justify-between gap-3 p-4 border-b border-slate-200">
           <div className="min-w-0 flex-1">
@@ -109,7 +113,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
                 <ExternalLink className="w-3 h-3 opacity-70" />
               </a>
             )}
-            {onEditSchool && (
+            {isAdmin && onEditSchool && (
               <button
                 type="button"
                 onClick={() => onEditSchool(waypoint.school_id || waypoint.id)}
@@ -166,8 +170,8 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
           )}
         </div>
 
-        {/* Tab Content - Fixed height để không bị nhảy khi chuyển tab */}
-        <div className="flex-1 overflow-y-auto p-4 min-h-[500px] max-h-[60vh]">
+        {/* Tab Content - Linh hoạt theo màn hình mobile và desktop */}
+        <div className="flex-1 overflow-y-auto p-4 sm:min-h-[420px]">
           {activeTab === 'detail' && (
             <DetailTab
               waypoint={waypoint}
@@ -182,7 +186,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
               waypointId={waypoint.id}
               logs={visitLogs}
               isLoading={logsLoading}
-              readOnly={readOnly}
+              readOnly={effectiveReadOnly}
               onUpdate={invalidateAll}
             />
           )}
@@ -191,7 +195,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
               waypointId={waypoint.id}
               tickets={tickets}
               isLoading={ticketsLoading}
-              readOnly={readOnly}
+              readOnly={effectiveReadOnly}
               onUpdate={invalidateAll}
             />
           )}

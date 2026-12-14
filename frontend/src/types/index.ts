@@ -334,6 +334,7 @@ export interface Report {
   total_tickets: number;
   schools_data?: any[];
   rest_stops_data?: any[];
+  field_notes?: any[];
   created_at: string;
 }
 

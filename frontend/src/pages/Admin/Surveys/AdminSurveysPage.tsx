@@ -17,11 +17,14 @@ import {
 } from 'lucide-react';
 import { surveyApi } from '../../../services/api';
 import { AnimatedCounter } from '../../../components/common/AnimatedCounter';
-import { exportSurveysToExcel } from '../../../utils/surveyExcelExporter';
+import { exportSurveysToExcel, buildSurveyExportPayload } from '../../../utils/surveyExcelExporter';
+import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../../utils/googleSheetsExport';
 import { Portal } from '../../../components/common/Portal';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
 
 export function AdminSurveysPage() {
+  const googleConnected = useGoogleConnected();
+  const [exportingSheet, setExportingSheet] = useState(false);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<{
     summary: {
@@ -116,17 +119,38 @@ export function AdminSurveysPage() {
     return data.responses.slice(start, start + pageSize);
   }, [data.responses, currentPage, pageSize]);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     let campaignLabel = '';
     if (selectedCampaign !== 'all') {
       const c = data.filters_meta.campaigns.find((item) => item.id === selectedCampaign);
       if (c) campaignLabel = c.name;
     }
-    exportSurveysToExcel(data.responses, campaignLabel || 'Toàn hệ thống');
+    const label = campaignLabel || 'Toàn hệ thống';
+    if (googleConnected) {
+      try {
+        setExportingSheet(true);
+        const { title, headerRow, dataRows } = buildSurveyExportPayload(data.responses, label);
+        const todayLabel = new Date().toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+        await exportAndOpenGoogleSheet({
+          file_name: `Khao_sat_tuyen_sinh_${label}_${todayLabel}`,
+          sheet_title: title,
+          headers: headerRow,
+          rows: dataRows,
+          campaign_name: label,
+          date_label: todayLabel,
+        });
+      } catch {
+        // Đã hiển thị thông báo lỗi trong helper
+      } finally {
+        setExportingSheet(false);
+      }
+      return;
+    }
+    exportSurveysToExcel(data.responses, label);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/70 p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="space-y-6 pb-8">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -160,11 +184,15 @@ export function AdminSurveysPage() {
           <button
             type="button"
             onClick={handleExport}
-            disabled={data.responses.length === 0}
+            disabled={data.responses.length === 0 || exportingSheet}
             className="px-4 py-2.5 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition shadow-xs cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            <span>Xuất Excel ({data.responses.length})</span>
+            <span>
+              {googleConnected
+                ? (exportingSheet ? 'Đang mở Sheets...' : `Mở Google Sheets (${data.responses.length})`)
+                : `Xuất Excel (${data.responses.length})`}
+            </span>
           </button>
         </div>
       </div>
@@ -522,22 +550,24 @@ export function AdminSurveysPage() {
           <div className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
               {/* Modal Header */}
-              <div className="px-6 py-4 bg-[#0f3b7d] text-white flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <GraduationCap className="w-5 h-5 text-blue-200" />
+              <div className="px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
+                    <GraduationCap className="w-5 h-5" />
+                  </div>
                   <div>
-                    <h3 className="font-bold text-base">Thông Tin Phiếu Khảo Sát</h3>
-                    <p className="text-xs text-blue-100">Chi tiết nguyện vọng của học sinh</p>
+                    <h3 className="font-bold text-base text-slate-900">Thông Tin Phiếu Khảo Sát</h3>
+                    <p className="text-xs text-slate-500">Chi tiết nguyện vọng của học sinh</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedTicket(null)}
-                  className="p-1.5 rounded-lg hover:bg-white/10 text-white transition cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
                 >
                   <X className="w-4 h-4" />
-              </button>
-            </div>
+                </button>
+              </div>
 
             {/* Modal Body */}
             <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs sm:text-sm">
@@ -620,17 +650,29 @@ export function AdminSurveysPage() {
                 </div>
               </div>
 
-              {/* Ghi chú */}
-              {selectedTicket.notes && (
-                <div className="space-y-1 bg-slate-50 p-3 rounded-[5px] border border-slate-200/60">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Câu hỏi / Ghi chú từ học sinh
-                  </span>
-                  <p className="text-slate-700 italic text-xs leading-relaxed">
-                    "{selectedTicket.notes}"
-                  </p>
-                </div>
-              )}
+              {/* Chi tiết câu trả lời tùy biến */}
+              {selectedTicket.answers &&
+                typeof selectedTicket.answers === 'object' &&
+                Object.keys(selectedTicket.answers).length > 0 && (
+                  <div className="space-y-2 pt-3 border-t border-slate-100">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                      Chi tiết câu trả lời khảo sát
+                    </span>
+                    <div className="space-y-2">
+                      {Object.entries(selectedTicket.answers).map(([qTitle, ansVal]) => (
+                        <div
+                          key={qTitle}
+                          className="p-2.5 bg-slate-50 rounded-[5px] border border-slate-200/60 text-xs"
+                        >
+                          <div className="font-semibold text-slate-700">{qTitle}</div>
+                          <div className="text-slate-600 mt-0.5 break-words">
+                            {Array.isArray(ansVal) ? ansVal.join(', ') : String(ansVal ?? '')}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
             </div>
 
             {/* Modal Footer */}

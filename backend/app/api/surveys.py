@@ -109,15 +109,39 @@ async def _resolve_survey_target(
     wp = None
     col_name = "campaign_waypoints"
 
+    # Nếu trip_id truyền vào là trip_code (VD: TRIP-NHC-01), chuẩn hóa về UUID trip.id
+    resolved_trip_id = trip_id
+    if trip_id:
+        trip_doc = await db.admission_trips.find_one(
+            {"$or": [{"id": trip_id}, {"trip_code": trip_id}], "is_deleted": {"$ne": True}},
+            {"id": 1, "campaign_id": 1}
+        )
+        if trip_doc:
+            resolved_trip_id = trip_doc.get("id") or trip_id
+            if not campaign_id_hint and trip_doc.get("campaign_id"):
+                campaign_id_hint = trip_doc.get("campaign_id")
+
     if waypoint_id:
+        # 1. Tìm chính xác theo waypoint_id trong campaign_waypoints / waypoints
         wp = await db.campaign_waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}})
         if not wp:
             wp = await db.waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}})
             if wp:
                 col_name = "waypoints"
-        if not wp:
+
+        # 2. Nếu waypoint_id thực chất là school_id: BẮT BUỘC lọc kèm trip_id hoặc campaign_id
+        #    để tránh lưu nhầm vào campaign_waypoints của chiến dịch cũ!
+        if not wp and (resolved_trip_id or campaign_id_hint):
+            scope_or = []
+            if resolved_trip_id:
+                scope_or.extend([{"trip_id": resolved_trip_id}, {"campaign_id": resolved_trip_id}])
+            if campaign_id_hint:
+                scope_or.append({"campaign_id": campaign_id_hint})
             wp = await db.campaign_waypoints.find_one({
-                "$or": [{"school_id": waypoint_id}, {"id": waypoint_id}],
+                "$and": [
+                    {"$or": [{"school_id": waypoint_id}, {"id": waypoint_id}]},
+                    {"$or": scope_or},
+                ],
                 "is_deleted": {"$ne": True}
             })
             if wp:
@@ -324,16 +348,28 @@ async def get_public_survey_info(trip_id: str, waypoint_id: str):
     wp = await db.campaign_waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}})
     if not wp:
         wp = await db.waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}})
-    if not wp:
-        wp = await db.campaign_waypoints.find_one({
-            "$or": [{"school_id": waypoint_id}, {"id": waypoint_id}],
-            "is_deleted": {"$ne": True}
-        })
-    
-    # 2. Lấy thông tin chuyến đi hoặc chiến dịch
-    trip = await db.admission_trips.find_one({"id": trip_id, "is_deleted": {"$ne": True}})
+
+    # 2. Lấy thông tin chuyến đi hoặc chiến dịch (hỗ trợ cả trip.id và trip_code)
+    trip = await db.admission_trips.find_one({
+        "$or": [{"id": trip_id}, {"trip_code": trip_id}],
+        "is_deleted": {"$ne": True}
+    })
+    resolved_trip_id = trip.get("id") if trip else trip_id
     trip_name = trip.get("name") if trip else "Chuyến đi tuyển sinh"
     campaign_id = trip.get("campaign_id") if trip else (wp.get("campaign_id") if wp else trip_id)
+
+    # Nếu chưa thấy wp theo id chính xác và waypoint_id là school_id: lọc theo trip_id / campaign_id
+    if not wp and (resolved_trip_id or campaign_id):
+        scope_or = [{"trip_id": resolved_trip_id}]
+        if campaign_id:
+            scope_or.append({"campaign_id": campaign_id})
+        wp = await db.campaign_waypoints.find_one({
+            "$and": [
+                {"$or": [{"school_id": waypoint_id}, {"id": waypoint_id}]},
+                {"$or": scope_or},
+            ],
+            "is_deleted": {"$ne": True}
+        })
 
     camp = None
     if campaign_id:
@@ -974,11 +1010,12 @@ async def revert_school_survey_config(
 @router.get("/campaigns/{campaign_id}/survey-responses")
 async def get_campaign_survey_responses(
     campaign_id: str,
+    trip_id: Optional[str] = Query(None, description="Lọc phiếu theo một chuyến đi cụ thể"),
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Lấy danh sách học sinh đã điền phiếu của RIÊNG chiến dịch này.
-    Được dùng cho Tab 'Phiếu đã nộp' trong popup của trang Triển khai.
+    Lấy danh sách học sinh đã điền phiếu của chiến dịch (hoặc lọc riêng theo trip_id của chuyến đi).
+    Được dùng cho Tab 'Phiếu đã nộp' trong popup Khảo sát của trang Phân công.
     """
     db = get_database()
     # Tự động đồng bộ ngầm từ Google Form nếu chiến dịch đang gắn Google Form (cooldown 30s)
@@ -997,12 +1034,33 @@ async def get_campaign_survey_responses(
     camp = await db.campaigns.find_one({"$or": [{"id": campaign_id}, {"_id": campaign_id}], "is_deleted": {"$ne": True}})
     camp_name = camp.get("name") if camp else "Chiến dịch tuyển sinh"
 
-    # Lấy toàn bộ waypoints thuộc chiến dịch
-    cursor = db.campaign_waypoints.find({
-        "campaign_id": campaign_id,
+    # Chuẩn hóa trip_id nếu truyền trip_code
+    target_trip_id = None
+    if trip_id and trip_id.strip():
+        t_doc = await db.admission_trips.find_one(
+            {"$or": [{"id": trip_id.strip()}, {"trip_code": trip_id.strip()}], "is_deleted": {"$ne": True}},
+            {"id": 1}
+        )
+        target_trip_id = t_doc.get("id") if t_doc else trip_id.strip()
+
+    # Lấy toàn bộ waypoints thuộc chiến dịch (lọc theo trip_id nếu được truyền)
+    deployed_trip_id = target_trip_id or (camp.get("deployed_trip_id") or camp.get("trip_id") if camp else None)
+    cw_query: Dict[str, Any] = {"campaign_id": campaign_id, "is_deleted": {"$ne": True}}
+    if target_trip_id:
+        cw_query["trip_id"] = target_trip_id
+    cw_list = await db.campaign_waypoints.find(cw_query).sort("created_at", 1).to_list(length=500)
+
+    if target_trip_id:
+        legacy_wp_or: List[Dict[str, Any]] = [{"trip_id": target_trip_id}]
+    else:
+        legacy_wp_or = [{"campaign_id": campaign_id}]
+        if deployed_trip_id:
+            legacy_wp_or.append({"trip_id": deployed_trip_id})
+    legacy_wps = await db.waypoints.find({
+        "$or": legacy_wp_or,
         "is_deleted": {"$ne": True}
-    }).sort("created_at", 1)
-    waypoints = await cursor.to_list(length=500)
+    }).to_list(length=500)
+    waypoints = cw_list + legacy_wps
 
     # Lấy thêm chuyến đi để map trip_name
     trip_ids = list(set([w.get("trip_id") for w in waypoints if w.get("trip_id")]))
@@ -1012,7 +1070,9 @@ async def get_campaign_survey_responses(
         for t in trips:
             trips_map[t["id"]] = t.get("name") or "Đợt công tác"
 
+    VALID_SURVEY_SOURCES = ("QR_ONLINE", "GOOGLE_FORM_API", "GOOGLE_FORM_WEBHOOK", "GOOGLE_SHEET_IMPORT")
     items: List[dict] = []
+    seen_ticket_ids = set()
     for wp in waypoints:
         wp_name = wp.get("name") or "Điểm trường"
         s_id = wp.get("school_id") or wp.get("id")
@@ -1023,10 +1083,15 @@ async def get_campaign_survey_responses(
         for t in tickets:
             if t.get("is_deleted"):
                 continue
-            # Chỉ lấy các phiếu có học sinh nộp online hoặc có tên học sinh
-            if t.get("student_name") or t.get("source") == "QR_ONLINE":
+            tid = t.get("id")
+            if tid and tid in seen_ticket_ids:
+                continue
+            if t.get("student_name") or t.get("source") in VALID_SURVEY_SOURCES:
+                if tid:
+                    seen_ticket_ids.add(tid)
+                raw_dt = t.get("created_at") or t.get("collection_date")
                 items.append({
-                    "id": t.get("id"),
+                    "id": tid,
                     "trip_id": t_id,
                     "trip_name": t_name,
                     "waypoint_id": wp.get("id"),
@@ -1041,16 +1106,23 @@ async def get_campaign_survey_responses(
                     "answers": t.get("answers") or {},
                     "notes": t.get("notes") or "",
                     "source": t.get("source") or "QR_ONLINE",
-                    "created_at": to_vietnam_time_str(t.get("created_at") or t.get("collection_date"))
+                    "created_at": to_vietnam_time_str(raw_dt),
+                    "_raw_dt": raw_dt.isoformat() if isinstance(raw_dt, datetime) else str(raw_dt or "")
                 })
 
     # Bao gồm cả phiếu lưu trực tiếp ở cấp chiến dịch (planning / fallback Chung chiến dịch)
     for t in (camp.get("tickets") or []) if camp else []:
         if t.get("is_deleted"):
             continue
-        if t.get("student_name") or t.get("source") in ("QR_ONLINE", "GOOGLE_FORM_API", "GOOGLE_FORM_WEBHOOK", "GOOGLE_SHEET_IMPORT"):
+        tid = t.get("id")
+        if tid and tid in seen_ticket_ids:
+            continue
+        if t.get("student_name") or t.get("source") in VALID_SURVEY_SOURCES:
+            if tid:
+                seen_ticket_ids.add(tid)
+            raw_dt = t.get("created_at") or t.get("collection_date")
             items.append({
-                "id": t.get("id"),
+                "id": tid,
                 "trip_id": camp.get("deployed_trip_id") or campaign_id,
                 "trip_name": camp_name,
                 "waypoint_id": t.get("waypoint_id") or "",
@@ -1065,11 +1137,12 @@ async def get_campaign_survey_responses(
                 "answers": t.get("answers") or {},
                 "notes": t.get("notes") or "",
                 "source": t.get("source") or "QR_ONLINE",
-                "created_at": to_vietnam_time_str(t.get("created_at") or t.get("collection_date"))
+                "created_at": to_vietnam_time_str(raw_dt),
+                "_raw_dt": raw_dt.isoformat() if isinstance(raw_dt, datetime) else str(raw_dt or "")
             })
 
-    # Sắp xếp mới nhất lên đầu
-    items.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    # Sắp xếp mới nhất lên đầu theo timestamp gốc (không sort theo chuỗi dd/mm/yyyy)
+    items.sort(key=lambda x: x.pop("_raw_dt", ""), reverse=True)
 
     return {
         "success": True,
@@ -1101,49 +1174,127 @@ async def get_all_survey_responses(
     """
     db = get_database()
 
-    # Tự động đồng bộ ngầm cho các chiến dịch đang hoạt động có gắn Google Form (cooldown 60s)
+    # Tự động đồng bộ ngầm không chặn phản hồi HTTP cho các chiến dịch đang hoạt động có gắn Google Form
     try:
+        import asyncio
         from app.services.google_forms_service import sync_all_active_google_campaigns
-        await sync_all_active_google_campaigns(
-            db=db,
-            fallback_user_id=current_user.get("id"),
-            cooldown_seconds=60,
+        asyncio.create_task(
+            sync_all_active_google_campaigns(
+                db=db,
+                fallback_user_id=current_user.get("id"),
+                cooldown_seconds=15,
+            )
         )
     except Exception as e:
         logger.debug(f"Silent global Google Form sync skipped: {e}")
 
-    # 1. Tạo bản đồ tra cứu nhanh Tên Chiến Dịch và Tên Trường
-    camps = await db.campaigns.find({"is_deleted": {"$ne": True}}).to_list(length=200)
+    # 1. Tạo bản đồ tra cứu nhanh Tên Chiến Dịch, Tên Trường, Tên Chuyến Đi
+    camps = await db.campaigns.find({"is_deleted": {"$ne": True}}, {"id": 1, "_id": 1, "name": 1}).to_list(length=500)
     camps_map = {c.get("id") or str(c.get("_id")): c.get("name") for c in camps}
 
-    schools = await db.schools.find({"is_deleted": {"$ne": True}}).to_list(length=500)
+    schools = await db.schools.find({"is_deleted": {"$ne": True}}).to_list(length=1000)
     schools_map = {s.get("id") or str(s.get("_id")): s.get("name") for s in schools}
 
-    trips = await db.admission_trips.find({"is_deleted": {"$ne": True}}).to_list(length=500)
+    trips = await db.admission_trips.find({"is_deleted": {"$ne": True}}).to_list(length=1000)
     trips_map = {t.get("id"): t.get("name") for t in trips}
+    trip_to_camp_map = {t.get("id"): t.get("campaign_id") for t in trips if t.get("id") and t.get("campaign_id")}
 
-    # 2. Tính thống kê TỔNG TOÀN HỆ THỐNG CỐ ĐỊNH (không thay đổi theo bộ lọc/tìm kiếm)
-    all_active_waypoints = await db.campaign_waypoints.find({"is_deleted": {"$ne": True}}).to_list(length=5000)
+    VALID_SURVEY_SOURCES = ("QR_ONLINE", "GOOGLE_FORM_API", "GOOGLE_FORM_WEBHOOK", "GOOGLE_SHEET_IMPORT")
 
-    global_total_tickets = 0
+    # Thu thập toàn bộ phiếu hợp lệ từ 3 nguồn: campaign_waypoints, waypoints, và campaigns.tickets
+    all_cw = await db.campaign_waypoints.find({"is_deleted": {"$ne": True}}).to_list(length=5000)
+    all_legacy_wps = await db.waypoints.find({"is_deleted": {"$ne": True}}).to_list(length=2000)
+
+    all_records: List[Dict[str, Any]] = []
+    seen_ticket_ids = set()
+
+    def _append_ticket_record(
+        t: dict,
+        c_id: Optional[str],
+        t_id: Optional[str],
+        wp_id: Optional[str],
+        s_id: Optional[str],
+        fallback_school_name: str,
+    ):
+        if t.get("is_deleted"):
+            return
+        st_name = t.get("student_name") or ""
+        if not st_name and t.get("source") not in VALID_SURVEY_SOURCES:
+            return
+        # Bỏ qua phiếu của chiến dịch đã bị xóa mềm
+        if c_id and c_id not in camps_map:
+            return
+        tid = t.get("id") or str(uuid.uuid4())
+        if tid in seen_ticket_ids:
+            return
+        seen_ticket_ids.add(tid)
+
+        wp_school_name = (schools_map.get(s_id) if s_id else None) or fallback_school_name
+        wp_camp_name = camps_map.get(c_id) or "Chiến dịch tuyển sinh"
+        wp_trip_name = trips_map.get(t_id) or (wp_camp_name if c_id else "Đợt thực địa")
+        raw_date = t.get("created_at") or t.get("collection_date")
+        if isinstance(raw_date, datetime):
+            dt_norm = raw_date if raw_date.tzinfo else raw_date.replace(tzinfo=timezone.utc)
+            raw_sort = dt_norm.isoformat()
+        else:
+            raw_sort = str(raw_date or "")
+
+        all_records.append({
+            "id": tid,
+            "student_name": st_name or "Học sinh",
+            "phone": t.get("phone") or "",
+            "grade": t.get("grade") or "",
+            "interested_majors": t.get("interested_majors") or [],
+            "answers": t.get("answers") or {},
+            "notes": t.get("notes") or "",
+            "waypoint_id": wp_id or "",
+            "school_id": s_id or "",
+            "school_name": wp_school_name,
+            "campaign_id": c_id or "",
+            "campaign_name": wp_camp_name,
+            "trip_id": t_id or "",
+            "trip_name": wp_trip_name,
+            "source": t.get("source") or "QR_ONLINE",
+            "created_at": to_vietnam_time_str(raw_date),
+            "raw_date": raw_sort,
+        })
+
+    for wp in all_cw + all_legacy_wps:
+        wp_id = wp.get("id")
+        wp_name = wp.get("name") or "Điểm trường"
+        s_id = wp.get("school_id") or wp_id
+        t_id = wp.get("trip_id")
+        c_id = wp.get("campaign_id") or (trip_to_camp_map.get(t_id) if t_id else None)
+        for t in (wp.get("tickets") or []):
+            _append_ticket_record(t, c_id, t_id, wp_id, s_id, wp_name)
+
+    for camp in camps:
+        c_id = camp.get("id") or str(camp.get("_id"))
+        t_id = camp.get("deployed_trip_id") or camp.get("trip_id") or c_id
+        for t in (camp.get("tickets") or []):
+            _append_ticket_record(
+                t,
+                c_id,
+                t_id,
+                t.get("waypoint_id"),
+                t.get("school_id"),
+                t.get("school_name") or "Chung chiến dịch",
+            )
+
+    # 2. Tính thống kê TỔNG TOÀN HỆ THỐNG CỐ ĐỊNH + tập ngành học thực tế
+    global_total_tickets = len(all_records)
     global_schools_with_responses = set()
     global_majors_counter: Dict[str, int] = {}
+    all_majors_set = set(DEFAULT_MAJORS_LIST)
 
-    for wp in all_active_waypoints:
-        s_id = wp.get("school_id") or wp.get("id")
-        wp_school_name = schools_map.get(s_id) or wp.get("name") or "Điểm trường"
-        tickets = wp.get("tickets") or []
-        for t in tickets:
-            if t.get("is_deleted"):
-                continue
-            st_name = t.get("student_name") or ""
-            if not st_name and t.get("source") != "QR_ONLINE":
-                continue
-            global_total_tickets += 1
-            global_schools_with_responses.add(wp_school_name)
-            for m in (t.get("interested_majors") or []):
-                if m and str(m).strip():
-                    global_majors_counter[m] = global_majors_counter.get(m, 0) + 1
+    for rec in all_records:
+        if rec["school_name"]:
+            global_schools_with_responses.add(rec["school_name"])
+        for m in rec["interested_majors"]:
+            m_clean = str(m).strip()
+            if m_clean:
+                global_majors_counter[m_clean] = global_majors_counter.get(m_clean, 0) + 1
+                all_majors_set.add(m_clean)
 
     global_top_majors = sorted(
         [{"major": m, "count": cnt} for m, cnt in global_majors_counter.items()],
@@ -1151,84 +1302,34 @@ async def get_all_survey_responses(
         reverse=True
     )
 
-    # 3. Xây dựng bộ lọc waypoints cho danh sách hiển thị
-    wp_query: Dict[str, Any] = {"is_deleted": {"$ne": True}}
-    if campaign_id and campaign_id != "all":
-        wp_query["campaign_id"] = campaign_id
-    if school_id and school_id != "all":
-        wp_query["$or"] = [{"school_id": school_id}, {"id": school_id}]
-
-    waypoints = await db.campaign_waypoints.find(wp_query).to_list(length=2000)
-
-    # 4. Lọc và bóc tách dữ liệu học sinh theo từ khóa & bộ lọc
+    # 3. Lọc theo Chiến dịch, Điểm trường, Ngành, Từ khóa
     search_q = search.strip().lower() if search else None
     major_filter = major.strip() if major and major != "all" else None
+    camp_filter = campaign_id if campaign_id and campaign_id != "all" else None
+    school_filter = school_id if school_id and school_id != "all" else None
 
     responses = []
     filtered_majors_counter: Dict[str, int] = {}
     filtered_schools_with_responses = set()
 
-    for wp in waypoints:
-        wp_id = wp.get("id")
-        wp_name = wp.get("name") or "Điểm trường"
-        s_id = wp.get("school_id") or wp_id
-        c_id = wp.get("campaign_id")
-        t_id = wp.get("trip_id")
-
-        wp_school_name = schools_map.get(s_id) or wp_name
-        wp_camp_name = camps_map.get(c_id) or "Chiến dịch tuyển sinh"
-        wp_trip_name = trips_map.get(t_id) or "Đợt thực địa"
-
-        tickets = wp.get("tickets") or []
-        for t in tickets:
-            if t.get("is_deleted"):
+    for rec in all_records:
+        if camp_filter and rec["campaign_id"] != camp_filter:
+            continue
+        if school_filter and rec["school_id"] != school_filter and rec["waypoint_id"] != school_filter:
+            continue
+        if search_q:
+            if search_q not in rec["student_name"].lower() and search_q not in rec["phone"].lower():
                 continue
+        if major_filter and major_filter not in rec["interested_majors"]:
+            continue
 
-            # Chỉ lấy các phiếu có học sinh
-            st_name = t.get("student_name") or ""
-            phone = t.get("phone") or ""
-            if not st_name and t.get("source") != "QR_ONLINE":
-                continue
-
-            # Áp dụng bộ lọc tìm kiếm (Tên hoặc SĐT)
-            if search_q:
-                match_name = search_q in st_name.lower()
-                match_phone = search_q in phone.lower()
-                if not match_name and not match_phone:
-                    continue
-
-            # Áp dụng bộ lọc ngành
-            st_majors = t.get("interested_majors") or []
-            if major_filter:
-                if major_filter not in st_majors:
-                    continue
-
-            # Đếm thống kê theo bộ lọc
-            filtered_schools_with_responses.add(wp_school_name)
-            for m in st_majors:
-                filtered_majors_counter[m] = filtered_majors_counter.get(m, 0) + 1
-
-            raw_date = t.get("created_at") or t.get("collection_date")
-            responses.append({
-                "id": t.get("id") or str(uuid.uuid4()),
-                "student_name": st_name or "Học sinh",
-                "phone": phone,
-                "grade": t.get("grade") or "",
-                "interested_majors": st_majors,
-                "notes": t.get("notes") or "",
-                "school_id": s_id,
-                "school_name": wp_school_name,
-                "campaign_id": c_id,
-                "campaign_name": wp_camp_name,
-                "trip_id": t_id,
-                "trip_name": wp_trip_name,
-                "source": t.get("source") or "QR_ONLINE",
-                "created_at": to_vietnam_time_str(raw_date),
-                "raw_date": raw_date
-            })
+        filtered_schools_with_responses.add(rec["school_name"])
+        for m in rec["interested_majors"]:
+            filtered_majors_counter[m] = filtered_majors_counter.get(m, 0) + 1
+        responses.append(rec)
 
     # Sắp xếp mới nhất lên đầu
-    responses.sort(key=lambda x: str(x.get("raw_date") or ""), reverse=True)
+    responses.sort(key=lambda x: x.get("raw_date") or "", reverse=True)
 
     # Thống kê top ngành quan tâm theo bộ lọc
     filtered_top_majors = sorted(
@@ -1254,7 +1355,7 @@ async def get_all_survey_responses(
         "filters_meta": {
             "campaigns": [{"id": c_id, "name": name} for c_id, name in camps_map.items()],
             "schools": [{"id": s_id, "name": name} for s_id, name in schools_map.items()],
-            "majors": list(DEFAULT_MAJORS_LIST)
+            "majors": sorted(all_majors_set)
         },
         "responses": responses
     }

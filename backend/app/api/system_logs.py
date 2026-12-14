@@ -1,6 +1,6 @@
 from typing import Optional, List
 from fastapi import APIRouter, Depends, Query, HTTPException, status
-from app.services.auth_service import get_current_user
+from app.services.auth_service import get_current_user, get_current_admin_user
 from app.services import log_service
 from app.schemas.log_schemas import SystemLogResponse, SystemLogListResponse
 
@@ -16,7 +16,7 @@ async def list_logs(
     search: Optional[str] = Query(None, description="Tìm kiếm từ khóa"),
     page: int = Query(1, ge=1, description="Số trang"),
     page_size: int = Query(20, ge=1, le=100, description="Số lượng mỗi trang"),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Lấy danh sách nhật ký hệ thống gom nhóm theo phiên (Log Cha - Con)

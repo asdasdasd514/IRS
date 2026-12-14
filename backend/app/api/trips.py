@@ -22,7 +22,7 @@ from app.schemas import (
 from app.services.trip_service import trip_service
 from app.services.routing_service import routing_service
 from app.services.maps_service import parse_google_maps_link, GoogleMapsParseError
-from app.services.auth_service import get_current_user, get_current_user_optional
+from app.services.auth_service import get_current_user, get_current_user_optional, get_current_admin_user
 from app.services.places_service import places_service
 from app.services import report_service
 from app.core.cache import api_response_cache
@@ -151,7 +151,7 @@ async def update_trip(
 @router.delete("/{trip_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_trip(
     trip_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     success = await trip_service.delete_trip(trip_id)
     if not success:
@@ -385,7 +385,7 @@ async def get_all_reports(current_user: dict = Depends(get_current_user)):
 @router.delete("/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_report(
     report_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     success = await report_service.delete_report(report_id)
     if not success:
