@@ -65,15 +65,18 @@ async def init_mongo_database():
         "trip_reports"         # 8. Báo cáo tổng kết chuyến đi
     ]
 
-    print("\n[Bước 1/3]: Đang làm sạch và tái tạo các Collections (Bảng)...")
+    print("\n[Bước 1/3]: Kiểm tra và khởi tạo các Collections (chỉ xóa dữ liệu cũ nếu truyền cờ --force)...")
     existing_cols = await db.list_collection_names()
-    for col in existing_cols:
-        await db[col].drop()
-        print(f"  - Đã dọn dẹp collection cũ: '{col}'")
+    if "--force" in sys.argv:
+        for col in existing_cols:
+            await db[col].drop()
+            print(f"  - Đã dọn dẹp collection cũ: '{col}'")
+        existing_cols = []
 
     for col in collections:
-        await db.create_collection(col)
-        print(f"  + Khởi tạo collection cốt lõi: '{col}'")
+        if col not in existing_cols:
+            await db.create_collection(col)
+            print(f"  + Khởi tạo collection cốt lõi: '{col}'")
 
     print("\n[Bước 2/3]: Đang thiết lập các Indexes & Ràng buộc toàn vẹn...")
     # 1. users
