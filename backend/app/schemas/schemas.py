@@ -553,6 +553,7 @@ class ReportResponse(BaseModel):
     total_tickets: int = 0
     schools_data: Optional[List[dict]] = None
     rest_stops_data: Optional[List[dict]] = None
+    field_notes: Optional[List[dict]] = None
     created_at: Optional[datetime] = None
 
     @field_serializer('created_at', when_used='json')

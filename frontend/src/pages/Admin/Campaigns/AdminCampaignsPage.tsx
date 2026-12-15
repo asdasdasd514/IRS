@@ -39,7 +39,7 @@ import {
   QrCode,
   GripVertical,
 } from 'lucide-react';
-import { campaignApi, schoolApi, authApi, tripApi } from '../../../services/api';
+import { campaignApi, schoolApi, authApi, tripApi, reportApi } from '../../../services/api';
 import { CampaignSurveyModal } from './CampaignSurveyModal';
 import { Portal } from '../../../components/common/Portal';
 
@@ -421,6 +421,7 @@ export function AdminCampaignsPage() {
 
   // Danh sách các chuyến đi đã phân bổ (mỗi chuyến lưu riêng biệt)
   const [allocatedTrips, setAllocatedTrips] = useState<any[]>([]);
+  const [tripReportMap, setTripReportMap] = useState<Record<string, string>>({});
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
 
   // Prompt hỏi phân công ngay sau khi tạo chiến dịch thành công
@@ -684,11 +685,29 @@ export function AdminCampaignsPage() {
     }
   };
 
+  const loadReportsIndex = async () => {
+    try {
+      const reports = await reportApi.getAllReports();
+      const map: Record<string, string> = {};
+      if (Array.isArray(reports)) {
+        reports.forEach((r: any) => {
+          if (r?.trip_id && r?.id) {
+            map[r.trip_id] = r.id;
+          }
+        });
+      }
+      setTripReportMap(map);
+    } catch {
+      setTripReportMap({});
+    }
+  };
+
   useEffect(() => {
     loadCampaigns();
     loadSchools();
     loadSystemUsers();
     loadAllocatedTrips();
+    loadReportsIndex();
   }, []);
 
   const openCreateModal = async () => {
@@ -1887,15 +1906,6 @@ export function AdminCampaignsPage() {
 
                     <button
                       type="button"
-                      onClick={() => navigate('/reports')}
-                      title="Báo cáo tuyển sinh & Xuất Excel"
-                      className="p-2 rounded-[5px] border border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300 transition text-xs cursor-pointer flex items-center gap-1"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => openEditCampaign(camp)}
                       title="Chỉnh sửa chiến dịch"
                       className="p-2 rounded-[5px] border border-slate-200 text-slate-600 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-200 transition text-xs cursor-pointer"
@@ -1971,15 +1981,6 @@ export function AdminCampaignsPage() {
                             >
                               <Eye className="w-3.5 h-3.5" />
                               <span>Xem chi tiết</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => navigate('/reports')}
-                              className="py-1.5 px-2 rounded-[5px] border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-                              title="Báo cáo tuyển sinh & Xuất Excel"
-                            >
-                              <FileSpreadsheet className="w-3.5 h-3.5" />
-                              <span className="hidden lg:inline">Báo cáo</span>
                             </button>
                             <button
                               type="button"
@@ -2289,6 +2290,17 @@ export function AdminCampaignsPage() {
                           <QrCode className="w-3.5 h-3.5" />
                           <span>Khảo sát</span>
                         </button>
+                        {Boolean(tripReportMap[camp.deployed_trip_id || camp.id]) && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/reports/summary/${camp.campaign_id || camp.id}`)}
+                            className="text-xs font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 py-1 px-2 rounded-[5px] hover:bg-emerald-50 transition cursor-pointer"
+                            title="Xem báo cáo tổng hợp của chiến dịch"
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                            <span>Báo cáo</span>
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1">
@@ -2422,6 +2434,17 @@ export function AdminCampaignsPage() {
                                 <QrCode className="w-3.5 h-3.5" />
                                 <span>Khảo sát</span>
                               </button>
+                              {Boolean(tripReportMap[camp.deployed_trip_id || camp.id]) && (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(`/reports/summary/${camp.campaign_id || camp.id}`)}
+                                  className="py-1.5 px-2.5 rounded-[5px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                                  title="Xem báo cáo tổng hợp của chiến dịch"
+                                >
+                                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                                  <span>Báo cáo</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => openAllocationModal(camp)}
@@ -4647,18 +4670,21 @@ export function AdminCampaignsPage() {
               </button>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewingAllocatedTrip(null);
-                    navigate('/reports');
-                  }}
-                  className="px-3.5 py-2 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-                  title="Xem báo cáo chuyến đi và xuất Excel"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>Báo cáo & Xuất Excel</span>
-                </button>
+                {Boolean(tripReportMap[viewingAllocatedTrip.deployed_trip_id || viewingAllocatedTrip.id]) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetCampId = viewingAllocatedTrip.campaign_id || viewingAllocatedTrip.id;
+                      setViewingAllocatedTrip(null);
+                      navigate(`/reports/summary/${targetCampId}`);
+                    }}
+                    className="px-3.5 py-2 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    title="Xem báo cáo tổng hợp của chiến dịch"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Báo cáo tổng hợp</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
