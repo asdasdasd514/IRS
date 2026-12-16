@@ -246,6 +246,7 @@ async def get_waypoint_detail(waypoint_id: str):
         description=school.get("description") if school else None,
         image_url=school.get("image_url") if school else None,
         website=school.get("website") if school else None,
+        facebook=school.get("facebook") if school else None,
         representative_name=school.get("representative_name") if school else None,
         representative_phone=school.get("representative_phone") if school else None,
         contact_phone=school.get("contact_phone") if school else wp.get("contact_phone"),

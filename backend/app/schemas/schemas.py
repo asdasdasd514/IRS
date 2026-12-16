@@ -191,6 +191,7 @@ class SchoolBase(BaseModel):
     lng: float
     description: Optional[str] = None # Giới thiệu trường
     website: Optional[str] = None # Website trường
+    facebook: Optional[str] = None # Facebook trường
     image_url: Optional[str] = None # Ảnh đại diện
     banner_url: Optional[str] = None # Ảnh bìa trường
     theme: Optional[dict] = None # Tùy chỉnh màu sắc / theme
@@ -225,6 +226,7 @@ class SchoolUpdate(BaseModel):
     lng: Optional[float] = None
     description: Optional[str] = None
     website: Optional[str] = None
+    facebook: Optional[str] = None
     image_url: Optional[str] = None
     banner_url: Optional[str] = None
     theme: Optional[dict] = None

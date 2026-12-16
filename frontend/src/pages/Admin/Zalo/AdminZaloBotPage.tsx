@@ -65,6 +65,8 @@ export function AdminZaloBotPage() {
   const [qrLoading, setQrLoading] = useState(false);
 
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [statusToast, setStatusToast] = useState<{ type: 'amber' | 'red'; title: string; text: string } | null>(null);
+  const lastStatusWarnRef = useRef<string>('');
 
   // History filters
   const [logSearch, setLogSearch] = useState('');
@@ -279,9 +281,42 @@ export function AdminZaloBotPage() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 10000);
+    const timer = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    if (!overview) return;
+    let warnKey = '';
+    if (!overview.service_online) {
+      warnKey = 'offline';
+      if (lastStatusWarnRef.current !== warnKey) {
+        setStatusToast({
+          type: 'amber',
+          title: 'Dịch vụ Zalo Bot chưa kết nối',
+          text: 'Service Node.js zalo-bot hiện chưa phản hồi. Hãy kiểm tra lại dịch vụ rồi bấm Làm mới.',
+        });
+      }
+    } else if (overview.enabled && (overview.ready_accounts_count ?? 0) === 0) {
+      warnKey = 'no_ready';
+      if (lastStatusWarnRef.current !== warnKey) {
+        setStatusToast({
+          type: 'red',
+          title: 'Bot đang BẬT nhưng chưa có nick sẵn sàng gửi',
+          text: 'Các tài khoản đang tắt, mất phiên, tạm nghỉ cooldown hoặc đạt giới hạn giờ/ngày. Tin nhắn mới sẽ tạm chờ trong hàng đợi.',
+        });
+      }
+    } else {
+      setStatusToast(null);
+    }
+    lastStatusWarnRef.current = warnKey;
+  }, [overview]);
+
+  useEffect(() => {
+    if (!statusToast) return;
+    const timer = setTimeout(() => setStatusToast(null), 8000);
+    return () => clearTimeout(timer);
+  }, [statusToast]);
 
   useEffect(() => {
     if (!lightboxUrl) return;
@@ -1022,46 +1057,68 @@ export function AdminZaloBotPage() {
         </div>
       </div>
 
-      {notice && (
-        <div
-          className={`p-3.5 rounded-[6px] text-xs font-semibold flex items-center gap-2.5 border ${
-            notice.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-              : 'bg-red-50 text-red-800 border-red-200'
-          }`}
-        >
-          {notice.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-          ) : (
-            <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
-          )}
-          <span>{notice.text}</span>
-        </div>
-      )}
+      {(notice || statusToast) &&
+        createPortal(
+          <div className="fixed top-4 right-4 z-[9999] flex flex-col gap-2.5 w-[calc(100vw-2rem)] max-w-md pointer-events-none">
+            {notice && (
+              <div
+                className={`pointer-events-auto p-3.5 rounded-[8px] text-xs font-semibold flex items-start justify-between gap-2.5 border shadow-lg backdrop-blur-xs animate-fade-in ${
+                  notice.type === 'success'
+                    ? 'bg-emerald-50/95 text-emerald-900 border-emerald-200'
+                    : 'bg-red-50/95 text-red-900 border-red-200'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {notice.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                  )}
+                  <span className="leading-relaxed">{notice.text}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotice(null)}
+                  className="p-0.5 rounded hover:bg-black/5 text-slate-500 shrink-0 cursor-pointer"
+                  aria-label="Đóng thông báo"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
-      {/* Cảnh báo nếu service zalo-bot chưa chạy */}
-      {overview && !overview.service_online && (
-        <div className="p-4 rounded-[6px] bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1">
-          <div className="font-bold flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-amber-600" />
-            <span>Dịch vụ Zalo Bot (Node.js) chưa được khởi động</span>
-          </div>
-          <p className="text-amber-800">
-            Hãy mở terminal tại thư mục <code className="bg-amber-100 px-1.5 py-0.5 rounded">zalo-bot</code> và chạy{' '}
-            <code className="bg-amber-100 px-1.5 py-0.5 rounded font-bold">npm start</code> rồi bấm Làm mới.
-          </p>
-        </div>
-      )}
-
-      {/* Cảnh báo tổng khi Bot đang BẬT nhưng không có nick nào sẵn sàng */}
-      {overview && overview.service_online && overview.enabled && (overview.ready_accounts_count ?? 0) === 0 && (
-        <div className="p-3.5 rounded-[6px] bg-red-50 border border-red-200 text-red-900 text-xs flex items-center gap-2.5">
-          <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
-          <span>
-            <strong>Bot đang BẬT nhưng không có nick Zalo nào sẵn sàng gửi</strong> (đang tắt, mất phiên, tạm nghỉ cooldown hoặc đã đạt giới hạn giờ/ngày). Tin nhắn mới sẽ tạm chờ trong hàng đợi.
-          </span>
-        </div>
-      )}
+            {statusToast && (
+              <div
+                className={`pointer-events-auto p-3.5 rounded-[8px] text-xs flex items-start justify-between gap-2.5 border shadow-lg backdrop-blur-xs animate-fade-in ${
+                  statusToast.type === 'amber'
+                    ? 'bg-amber-50/95 text-amber-900 border-amber-200'
+                    : 'bg-red-50/95 text-red-900 border-red-200'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {statusToast.type === 'amber' ? (
+                    <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                  )}
+                  <div className="space-y-0.5">
+                    <div className="font-bold">{statusToast.title}</div>
+                    <div className="text-[11px] opacity-90 leading-relaxed">{statusToast.text}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStatusToast(null)}
+                  className="p-0.5 rounded hover:bg-black/5 text-slate-500 shrink-0 cursor-pointer"
+                  aria-label="Đóng cảnh báo"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

@@ -63,6 +63,7 @@ export function AdminLocationsPage() {
     principal_name: '',
     vice_principal_name: '',
     website: '',
+    facebook: '',
     notes: '',
   });
 
@@ -216,6 +217,7 @@ export function AdminLocationsPage() {
       principal_name: '',
       vice_principal_name: '',
       website: '',
+      facebook: '',
       notes: '',
     });
     setMapsLink('');
@@ -237,6 +239,7 @@ export function AdminLocationsPage() {
       principal_name: school.principal_name || school.school_board?.principal_name || '',
       vice_principal_name: school.vice_principal_name || school.school_board?.vice_principal_name || '',
       website: school.website || '',
+      facebook: school.facebook || '',
       notes: school.notes || '',
     });
     setMapsLink('');
@@ -268,6 +271,7 @@ export function AdminLocationsPage() {
       principal_name: formData.principal_name.trim() || undefined,
       vice_principal_name: formData.vice_principal_name.trim() || undefined,
       website: formData.website.trim() || undefined,
+      facebook: formData.facebook.trim() || undefined,
       notes: formData.notes.trim() || undefined,
     };
 
@@ -293,6 +297,7 @@ export function AdminLocationsPage() {
         principal_name: '',
         vice_principal_name: '',
         website: '',
+        facebook: '',
         notes: '',
       });
       setMapsLink('');
@@ -516,41 +521,52 @@ export function AdminLocationsPage() {
                     </div>
                   )}
 
-                  {/* Tọa độ Google Maps */}
+                  {/* Link Google Maps */}
                   {s.lat && s.lng ? (
-                    <div className="pt-1 flex items-center justify-between">
-                      <span className="text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold">
-                        GPS: {Number(s.lat).toFixed(4)}, {Number(s.lng).toFixed(4)}
-                      </span>
+                    <div className="pt-1 flex items-center">
                       <a
                         href={getGoogleMapsPlaceUrl(s)}
                         target="_blank"
                         rel="noreferrer"
                         className="text-[11px] text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium hover:underline"
                       >
+                        <MapPin className="w-3 h-3 shrink-0" />
                         <span>Google Maps</span>
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>
                   ) : (
                     <div className="text-[11px] text-amber-600 italic">
-                      Chưa có tọa độ GPS
+                      Chưa có vị trí bản đồ
                     </div>
                   )}
                 </div>
               </div>
 
-              {s.website && (
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <a
-                    href={s.website.startsWith('http') ? s.website : `https://${s.website}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-blue-600 hover:underline flex items-center gap-1 font-medium truncate"
-                  >
-                    <Globe className="w-3 h-3 shrink-0" />
-                    <span className="truncate">Website trường</span>
-                  </a>
+              {(s.website || s.facebook) && (
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-4 text-xs flex-wrap">
+                  {s.website && (
+                    <a
+                      href={s.website.startsWith('http') ? s.website : `https://${s.website}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-blue-600 hover:underline flex items-center gap-1 font-medium truncate"
+                    >
+                      <Globe className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Website trường</span>
+                    </a>
+                  )}
+                  {s.facebook && (
+                    <a
+                      href={s.facebook.startsWith('http') ? s.facebook : `https://${s.facebook}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-indigo-600 hover:underline flex items-center gap-1 font-medium truncate"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Facebook</span>
+                    </a>
+                  )}
                 </div>
               )}
             </div>
@@ -565,8 +581,8 @@ export function AdminLocationsPage() {
                 <tr className="bg-slate-50/90 border-b border-slate-200/80 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
                   <th className="py-3.5 px-4">Tên trường & Mã</th>
                   <th className="py-3.5 px-4 min-w-[260px]">Địa chỉ chi tiết</th>
-                  <th className="py-3.5 px-4 min-w-[170px]">Tọa độ GPS & Map</th>
-                  <th className="py-3.5 px-4">Website</th>
+                  <th className="py-3.5 px-4 min-w-[130px]">Bản đồ</th>
+                  <th className="py-3.5 px-4">Website / Facebook</th>
                   <th className="py-3.5 px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
@@ -605,37 +621,46 @@ export function AdminLocationsPage() {
                     </td>
                     <td className="py-3.5 px-4">
                       {s.lat && s.lng ? (
-                        <div className="space-y-1">
-                          <span className="font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px] font-semibold inline-block">
-                            GPS: {Number(s.lat).toFixed(4)}, {Number(s.lng).toFixed(4)}
-                          </span>
-                          <div>
-                            <a
-                              href={getGoogleMapsPlaceUrl(s)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[11px] text-blue-600 hover:text-blue-800 hover:underline inline-flex items-center gap-1 font-medium"
-                            >
-                              <span>Google Maps</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          </div>
-                        </div>
+                        <a
+                          href={getGoogleMapsPlaceUrl(s)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs text-blue-600 hover:text-blue-800 hover:underline inline-flex items-center gap-1 font-medium"
+                        >
+                          <MapPin className="w-3.5 h-3.5 shrink-0" />
+                          <span>Google Maps</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
                       ) : (
-                        <span className="text-amber-600 italic text-[11px]">Chưa có tọa độ</span>
+                        <span className="text-amber-600 italic text-[11px]">Chưa có vị trí</span>
                       )}
                     </td>
                     <td className="py-3.5 px-4">
-                      {s.website ? (
-                        <a
-                          href={s.website.startsWith('http') ? s.website : `https://${s.website}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-blue-600 hover:underline inline-flex items-center gap-1 font-medium truncate max-w-[140px]"
-                        >
-                          <Globe className="w-3 h-3 shrink-0" />
-                          <span className="truncate">Website</span>
-                        </a>
+                      {s.website || s.facebook ? (
+                        <div className="flex flex-col gap-1">
+                          {s.website && (
+                            <a
+                              href={s.website.startsWith('http') ? s.website : `https://${s.website}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-blue-600 hover:underline inline-flex items-center gap-1 font-medium truncate max-w-[140px]"
+                            >
+                              <Globe className="w-3 h-3 shrink-0" />
+                              <span className="truncate">Website</span>
+                            </a>
+                          )}
+                          {s.facebook && (
+                            <a
+                              href={s.facebook.startsWith('http') ? s.facebook : `https://${s.facebook}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-indigo-600 hover:underline inline-flex items-center gap-1 font-medium truncate max-w-[140px]"
+                            >
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                              <span className="truncate">Facebook</span>
+                            </a>
+                          )}
+                        </div>
                       ) : (
                         <span className="text-slate-400 italic text-[11px]">—</span>
                       )}
@@ -949,17 +974,31 @@ export function AdminLocationsPage() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Website trường
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.website}
-                    onChange={(e) => setFormData({ ...formData, website: e.target.value })}
-                    className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
-                    placeholder="https://..."
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Website trường
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.website}
+                      onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                      className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
+                      placeholder="https://..."
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Facebook trường
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.facebook}
+                      onChange={(e) => setFormData({ ...formData, facebook: e.target.value })}
+                      className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
+                      placeholder="https://facebook.com/..."
+                    />
+                  </div>
                 </div>
               </div>
 

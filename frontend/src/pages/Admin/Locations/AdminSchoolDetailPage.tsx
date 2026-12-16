@@ -291,6 +291,7 @@ export function AdminSchoolDetailPage() {
     vice_principal_name: '',
     vice_principal_phone: '',
     website: '',
+    facebook: '',
     description: '',
     notes: '',
   });
@@ -457,6 +458,7 @@ export function AdminSchoolDetailPage() {
         vice_principal_name: data.school_board?.vice_principal_name || '',
         vice_principal_phone: data.school_board?.vice_principal_phone || '',
         website: data.website || '',
+        facebook: data.facebook || '',
         description: data.description || '',
         notes: data.notes || '',
       });
@@ -579,6 +581,7 @@ export function AdminSchoolDetailPage() {
           vice_principal_phone: schoolInfo.vice_principal_phone.trim(),
         },
         website: schoolInfo.website.trim(),
+        facebook: schoolInfo.facebook.trim(),
         description: schoolInfo.description.trim(),
         notes: schoolInfo.notes.trim(),
         banner_url: bannerUrl.trim(),
@@ -1740,6 +1743,17 @@ export function AdminSchoolDetailPage() {
                               className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs"
                             />
                           </div>
+                        </div>
+
+                        <div>
+                          <label className="font-semibold text-slate-700 block mb-1">Facebook trường</label>
+                          <input
+                            type="text"
+                            value={schoolInfo.facebook}
+                            onChange={(e) => handleUpdateSchoolInfo('facebook', e.target.value)}
+                            placeholder="https://facebook.com/..."
+                            className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs"
+                          />
                         </div>
 
                         <div>

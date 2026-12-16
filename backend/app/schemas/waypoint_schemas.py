@@ -21,6 +21,7 @@ class WaypointDetailBase(BaseModel):
     description: Optional[str] = None # Giới thiệu về trường
     image_url: Optional[str] = None # Ảnh trường
     website: Optional[str] = None # Website trường
+    facebook: Optional[str] = None # Facebook trường
     representative_name: Optional[str] = None # Người đại diện
     representative_phone: Optional[str] = None # SĐT người đại diện
     contact_phone: Optional[str] = None # SĐT liên hệ trường
@@ -49,6 +50,7 @@ class WaypointDetailUpdate(BaseModel):
     description: Optional[str] = None
     image_url: Optional[str] = None
     website: Optional[str] = None
+    facebook: Optional[str] = None
     google_map_url: Optional[str] = None
     contact_phone: Optional[str] = None
     contact_email: Optional[str] = None

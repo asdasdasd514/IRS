@@ -48,7 +48,7 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
   return (
     <div className="space-y-4 pb-4">
       {/* Khối 1: Số Điện Thoại Liên Hệ (Contact Phone), Email (Contract_Email) & Website */}
-      {(phoneLines.length > 0 || detail?.contact_email || detail?.website) && (
+      {(phoneLines.length > 0 || detail?.contact_email || detail?.website || detail?.facebook) && (
         <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-3">
           {phoneLines.length > 0 && (
             <div className="bg-gradient-to-r from-blue-50/80 to-slate-50 border border-blue-100 rounded-[5px] p-3.5 space-y-2">
@@ -97,6 +97,24 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
                 className="inline-flex items-center gap-1.5 text-blue-600 hover:text-blue-800 hover:underline font-bold text-xs sm:text-sm truncate max-w-full"
               >
                 <span className="truncate">{detail.website}</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              </a>
+            </div>
+          )}
+
+          {detail?.facebook && (
+            <div className="bg-slate-50 border border-slate-200/60 rounded-[5px] p-3 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                <ExternalLink className="w-4 h-4 text-indigo-500 shrink-0" />
+                <span>Facebook nhà trường:</span>
+              </div>
+              <a
+                href={detail.facebook.startsWith('http') ? detail.facebook : `https://${detail.facebook}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-indigo-600 hover:text-indigo-800 hover:underline font-bold text-xs sm:text-sm truncate max-w-full"
+              >
+                <span className="truncate">{detail.facebook}</span>
                 <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
               </a>
             </div>

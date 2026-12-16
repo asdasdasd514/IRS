@@ -68,6 +68,8 @@ async def sync_waypoint_to_school(db, school_id: str, updated_fields: dict):
         school_set["representative_phone"] = updated_fields["representative_phone"]
     if "website" in updated_fields and updated_fields["website"]:
         school_set["website"] = updated_fields["website"]
+    if "facebook" in updated_fields and updated_fields["facebook"]:
+        school_set["facebook"] = updated_fields["facebook"]
     if "image_url" in updated_fields and updated_fields["image_url"]:
         school_set["image_url"] = updated_fields["image_url"]
     if "description" in updated_fields and updated_fields["description"]:

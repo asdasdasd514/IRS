@@ -61,6 +61,7 @@ export interface Waypoint {
   image_url?: string | null;
   images?: string[];
   website?: string | null;
+  facebook?: string | null;
   representative_name?: string | null;
   representative_phone?: string | null;
   principal_name?: string | null;
@@ -97,6 +98,7 @@ export interface School {
   lng: number;
   description?: string;
   website?: string;
+  facebook?: string;
   image_url?: string;
   banner_url?: string;
   images?: string[];
@@ -143,6 +145,7 @@ export interface CreateWaypointInput {
   description?: string;
   image_url?: string;
   website?: string;
+  facebook?: string;
   representative_name?: string;
   representative_phone?: string;
   principal_name?: string;
@@ -168,6 +171,7 @@ export interface WaypointDetail {
   description?: string;
   image_url?: string;
   website?: string;
+  facebook?: string;
   google_map_url?: string | null;
   representative_name?: string;
   representative_phone?: string;
@@ -194,6 +198,7 @@ export interface WaypointDetailFormData {
   description?: string;
   image_url?: string;
   website?: string;
+  facebook?: string;
   google_map_url?: string;
   contact_phone?: string;
   contact_email?: string;
