@@ -5,7 +5,8 @@ const crypto = require('crypto');
 const express = require('express');
 const { Zalo, ThreadType, LoginQRCallbackEventType } = require('zca-js');
 
-const PORT = Number(process.env.ZALO_BOT_PORT || 3100);
+const PORT = Number(process.env.PORT || process.env.ZALO_BOT_PORT || 3100);
+const HOST = process.env.HOST || '0.0.0.0';
 const BACKEND_WEBHOOK_URL = process.env.BACKEND_WEBHOOK_URL || 'http://127.0.0.1:8000/api/zalo/webhook/incoming';
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
 if (!fs.existsSync(SESSIONS_DIR)) {
@@ -735,7 +736,7 @@ app.get('/stickers', async (req, res) => {
   }
 });
 
-app.listen(PORT, '127.0.0.1', async () => {
-  console.log(`[ZaloBot] Service listening on http://127.0.0.1:${PORT}`);
+app.listen(PORT, HOST, async () => {
+  console.log(`[ZaloBot] Service listening on http://${HOST}:${PORT}`);
   await restoreSavedSessions();
 });
