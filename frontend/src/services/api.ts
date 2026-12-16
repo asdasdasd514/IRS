@@ -633,7 +633,15 @@ export const campaignApi = {
       preferred_visit_time?: string;
       visit_duration_minutes?: number;
     }>;
-    start_point: { lat: number; lng: number; name: string };
+    start_point: {
+      lat: number;
+      lng: number;
+      name: string;
+      departure_time?: string;
+      lunch_break_enabled?: boolean;
+      lunch_break_start?: string;
+      lunch_break_end?: string;
+    };
   }): Promise<any> => {
     const { data } = await api.post('/campaigns/preview-route', payload);
     return data;
@@ -719,6 +727,7 @@ export const surveyApi = {
     interested_majors?: string[];
     answers?: any;
     notes?: string;
+    staff_id?: string;
   }): Promise<any> => {
     const { data } = await api.post('/surveys/public/submit', payload);
     return data;
@@ -893,6 +902,217 @@ export const googleFormsApi = {
     updated_existing?: boolean;
   }> => {
     const { data } = await api.post('/google/sheets/export', payload);
+    return data;
+  },
+};
+
+export const zaloApi = {
+  getOverview: async (): Promise<{
+    service_online: boolean;
+    service_error?: string;
+    enabled: boolean;
+    templates: string[];
+    delay_min: number;
+    delay_max: number;
+    daily_limit_per_account: number;
+    pending_queue: number;
+    sent_today_total: number;
+    accounts: Array<{
+      account_id: string;
+      status: string;
+      display_name: string;
+      avatar?: string;
+      uid?: string;
+      phone?: string;
+      error?: string;
+      qr_image?: string;
+      enabled: boolean;
+      sent_today: number;
+      daily_limit: number;
+      sent_this_hour?: number;
+      hourly_limit?: number;
+      consecutive_errors?: number;
+      cooldown_until?: string | null;
+      warning_level?: 'none' | 'warning' | 'danger';
+      warning_message?: string;
+      is_ready?: boolean;
+    }>;
+    hourly_limit_per_account?: number;
+    ready_accounts_count?: number;
+    inbox_unread_total?: number;
+    faqs?: Array<{
+      id: string;
+      shortcut: string;
+      title: string;
+      keywords: string;
+      answer: string;
+      image_url?: string;
+      image_public_id?: string;
+      image_data?: string;
+      image_name?: string;
+      auto_reply: boolean;
+    }>;
+  }> => {
+    const { data } = await api.get('/zalo/overview');
+    return data;
+  },
+  loginQr: async (accountId?: string): Promise<{ success: boolean; account: any }> => {
+    const { data } = await api.post('/zalo/accounts/login-qr', { account_id: accountId || null });
+    return data;
+  },
+  toggleAccount: async (accountId: string, enabled: boolean): Promise<{ success: boolean; enabled: boolean }> => {
+    const { data } = await api.post(`/zalo/accounts/${accountId}/toggle`, { enabled });
+    return data;
+  },
+  clearAccountCooldown: async (accountId: string): Promise<{ success: boolean; account_id: string }> => {
+    const { data } = await api.post(`/zalo/accounts/${accountId}/clear-cooldown`);
+    return data;
+  },
+  logoutAccount: async (accountId: string): Promise<{ success: boolean }> => {
+    const { data } = await api.post(`/zalo/accounts/${accountId}/logout`);
+    return data;
+  },
+  checkAccountStatus: async (
+    accountId: string
+  ): Promise<{ success: boolean; alive: boolean; account: any; detail: string }> => {
+    const { data } = await api.post(`/zalo/accounts/${accountId}/check-status`);
+    return data;
+  },
+  findZaloUser: async (
+    phone: string,
+    accountId?: string
+  ): Promise<{
+    success: boolean;
+    found: boolean;
+    account_id?: string;
+    account_name?: string;
+    phone?: string;
+    existing_thread?: boolean;
+    user?: { uid: string; display_name: string; avatar: string; phone: string };
+  }> => {
+    const { data } = await api.post('/zalo/inbox/find-user', {
+      phone,
+      account_id: accountId || null,
+    });
+    return data;
+  },
+  openInboxThread: async (payload: {
+    account_id: string;
+    thread_id: string;
+    student_name: string;
+    phone: string;
+    avatar?: string;
+  }): Promise<{ success: boolean; thread: any }> => {
+    const { data } = await api.post('/zalo/inbox/threads/open', payload);
+    return data;
+  },
+  updateConfig: async (payload: {
+    enabled?: boolean;
+    templates?: string[];
+    delay_min?: number;
+    delay_max?: number;
+    hourly_limit_per_account?: number;
+    daily_limit_per_account?: number;
+    faqs?: Array<{
+      id: string;
+      shortcut: string;
+      title: string;
+      keywords: string;
+      answer: string;
+      image_url?: string;
+      image_public_id?: string;
+      image_data?: string;
+      image_name?: string;
+      auto_reply: boolean;
+    }>;
+  }) => {
+    const { data } = await api.put('/zalo/config', payload);
+    return data;
+  },
+  uploadQuickReplyImage: async (
+    file: File
+  ): Promise<{ success: boolean; image_url: string; image_public_id: string; image_name: string }> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await api.post('/zalo/quick-reply-image', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+  deleteQuickReplyImage: async (publicId: string): Promise<{ success: boolean; deleted: boolean }> => {
+    const { data } = await api.delete('/zalo/quick-reply-image', {
+      params: { public_id: publicId },
+    });
+    return data;
+  },
+  resetDefaultKnowledge: async () => {
+    const { data } = await api.post('/zalo/knowledge/reset-default');
+    return data;
+  },
+  testSend: async (payload: { phone: string; student_name?: string; message?: string; account_id?: string }) => {
+    const { data } = await api.post('/zalo/test-send', payload);
+    return data;
+  },
+  getLogs: async (limit: number = 50) => {
+    const { data } = await api.get('/zalo/logs', { params: { limit } });
+    return data;
+  },
+  retryLog: async (logId: string) => {
+    const { data } = await api.post(`/zalo/logs/${logId}/retry`);
+    return data;
+  },
+  getInboxStreamUrl: () => {
+    const token = localStorage.getItem('token') || '';
+    return `${API_BASE_URL}/zalo/inbox/stream?token=${encodeURIComponent(token)}`;
+  },
+  getInboxThreads: async (limit: number = 100) => {
+    const { data } = await api.get('/zalo/inbox/threads', { params: { limit } });
+    return data;
+  },
+  getThreadMessages: async (accountId: string, threadId: string, limit: number = 200, markRead: boolean = true) => {
+    const { data } = await api.get(`/zalo/inbox/threads/${accountId}/${threadId}/messages`, {
+      params: { limit, mark_read: markRead },
+    });
+    return data;
+  },
+  getStickers: async (accountId: string = '', keyword: string = 'chào') => {
+    const { data } = await api.get('/zalo/stickers', { params: { account_id: accountId, keyword } });
+    return data;
+  },
+  replyThread: async (
+    accountId: string,
+    threadId: string,
+    message: string,
+    sticker?: { id: number; cateId: number; type: number; url?: string },
+    quoteMessageId?: string
+  ) => {
+    const { data } = await api.post(`/zalo/inbox/threads/${accountId}/${threadId}/reply`, {
+      message,
+      sticker,
+      quote_message_id: quoteMessageId || null,
+    });
+    return data;
+  },
+  replyThreadMedia: async (
+    accountId: string,
+    threadId: string,
+    file: File,
+    message: string = '',
+    quoteMessageId?: string
+  ) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('message', message);
+    if (quoteMessageId) {
+      form.append('quote_message_id', quoteMessageId);
+    }
+    const { data } = await api.post(`/zalo/inbox/threads/${accountId}/${threadId}/reply-media`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+  recallMessage: async (accountId: string, threadId: string, messageId: string) => {
+    const { data } = await api.post(`/zalo/inbox/threads/${accountId}/${threadId}/messages/${messageId}/recall`);
     return data;
   },
 };

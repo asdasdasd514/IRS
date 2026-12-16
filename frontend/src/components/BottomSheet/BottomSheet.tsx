@@ -78,8 +78,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   showVisitedSheet = false,
   onToggleVisitedSheet,
 }) => {
-  // Thứ tự hiển thị timeline: Mặc định true = Dưới lên trên (Điểm đi trước ở dưới, điểm tiếp theo ở trên)
-  const [isBottomUp, setIsBottomUp] = useState(true);
+  // Thứ tự hiển thị timeline: Mặc định false = Trên xuống dưới (Xuất phát ở trên, điểm cuối ở dưới) để dễ theo dõi theo giờ
+  const [isBottomUp, setIsBottomUp] = useState(false);
   const recommendedRef = useRef<HTMLDivElement | null>(null);
 
   // Tự động cuộn tới điểm tiếp theo (Màu ĐỎ) khi mở rộng thẻ
@@ -182,15 +182,24 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       : (chronologicalWaypoints.length > 0 ? chronologicalWaypoints[chronologicalWaypoints.length - 1].id : null);
 
     // 2. Điểm xuất phát
+    const startDepTime =
+      trip?.start_point?.departure_time ||
+      trip?.start_point?.start_departure_time ||
+      trip?.destinations?.[0]?.start_departure_time ||
+      trip?.start_point?.preferred_time ||
+      '07:30';
     const startNode = {
       isStart: true,
       id: 'start-point',
       name: startName,
-      timeText: `Điểm xuất phát • ${trip?.start_point?.preferred_time || '07:00 AM'}`,
+      timeText: `Khởi hành lúc ${startDepTime}`,
+      arrTime: '',
+      depTime: startDepTime,
       isRec: false,
       isVisited: true,
       isLast: false,
       isRestStop: false,
+      isLunchBreak: false,
       waypoint: null as Waypoint | null,
     };
 
@@ -200,9 +209,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       const isRestStop = wp.type === 'REST_STOP';
       const isFinalDestination = wp.id === finalWaypointId && !isRec && !wp.is_visited;
 
-      let timeText = (wp as any).preferred_visit_time
-        ? `Dự kiến đến: ${(wp as any).preferred_visit_time}`
-        : (isRec && recommended?.duration_text ? `Dự kiến đến sau ${recommended.duration_text}` : 'Theo thứ tự chặng');
+      const arrTime = (wp as any).preferred_visit_time || (wp as any).estimated_arrival_time;
+      const depTime = (wp as any).departure_time;
+      let timeText = arrTime && depTime
+        ? `Đến ${arrTime} · Rời ${depTime}`
+        : arrTime
+        ? `Đến ${arrTime}`
+        : (isRec && recommended?.duration_text ? `Đến sau ${recommended.duration_text}` : 'Theo thứ tự chặng');
 
       if (wp.is_visited) {
         timeText = wp.visited_at
@@ -215,17 +228,65 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         id: wp.id,
         name: wp.name,
         timeText: isFinalDestination ? `Điểm kết thúc • ${timeText}` : timeText,
+        arrTime: arrTime || '',
+        depTime: depTime || '',
         isRec,
         isVisited: !!wp.is_visited,
         isLast: isFinalDestination,
         isRestStop,
+        isLunchBreak: false,
         waypoint: wp,
       };
     });
 
-    // Danh sách toàn bộ chặng theo thứ tự thời gian từ lúc Xuất phát đến Đích đến:
-    // [Start, (Đã đi...), Điểm tiếp theo (ĐỎ), Các điểm sắp tới..., Điểm kết thúc (ĐÍCH ĐẾN)]
-    const fullChronologicalList = [startNode, ...waypointNodes];
+    const parseHHMM = (val?: string): number | null => {
+      const s = String(val || '').trim();
+      if (!s || !s.includes(':')) return null;
+      const [h, m] = s.split(':').map(Number);
+      if (isNaN(h) || isNaN(m)) return null;
+      return h * 60 + m;
+    };
+
+    const lunchEnabled = trip?.start_point?.lunch_break_enabled ?? true;
+    const lunchStartStr = trip?.start_point?.lunch_break_start || '11:30';
+    const lunchEndStr = trip?.start_point?.lunch_break_end || '13:30';
+    const lunchStartMins = lunchEnabled ? parseHHMM(lunchStartStr) : null;
+    const lunchEndMins = lunchEnabled ? parseHHMM(lunchEndStr) : null;
+
+    const rawChronological = [startNode, ...waypointNodes];
+    const fullChronologicalList: typeof rawChronological = [];
+    let lunchInserted = false;
+    for (let i = 0; i < rawChronological.length; i++) {
+      const cur = rawChronological[i];
+      if (
+        !lunchInserted &&
+        i > 0 &&
+        lunchStartMins !== null &&
+        lunchEndMins !== null &&
+        lunchStartMins < lunchEndMins
+      ) {
+        const prevDep = parseHHMM(rawChronological[i - 1].depTime);
+        const curArr = parseHHMM(cur.arrTime);
+        if (prevDep !== null && curArr !== null && prevDep <= lunchStartMins + 15 && curArr >= lunchEndMins) {
+          lunchInserted = true;
+          fullChronologicalList.push({
+            isStart: false,
+            id: 'lunch-break-node',
+            name: 'Nghỉ trưa',
+            timeText: `Khung giờ nghỉ trưa (${lunchStartStr} – ${lunchEndStr})`,
+            arrTime: lunchStartStr,
+            depTime: lunchEndStr,
+            isRec: false,
+            isVisited: false,
+            isLast: false,
+            isRestStop: false,
+            isLunchBreak: true,
+            waypoint: null as Waypoint | null,
+          });
+        }
+      }
+      fullChronologicalList.push(cur);
+    }
 
     // Nếu isBottomUp = true: Điểm đi trước (Xuất phát, đã đi, chặng trước) ở DƯỚI,
     // các điểm tiếp theo và đích đến ở BÊN TRÊN
@@ -267,8 +328,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="px-1.5 py-0.2 rounded-[5px] bg-red-50 text-red-600 text-[10px] font-bold border border-red-200 flex items-center gap-1">
-                      ⭐ {isRecommendedRestStop ? 'Điểm dừng ăn uống' : 'Điểm tới tiếp theo'} ({totalUnvisitedSchools} trường)
+                    <span className="px-1.5 py-0.5 rounded-[5px] bg-red-50 text-red-600 text-[10px] font-bold border border-red-200 flex items-center gap-1">
+                      ⭐ {isRecommendedRestStop ? 'Điểm ăn uống' : 'Điểm tiếp theo'} · Còn {totalUnvisitedSchools}
                     </span>
                   </div>
 
@@ -282,23 +343,25 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                     {recommended.waypoint.name}
                   </h3>
 
-                  <div className="flex items-center gap-2 text-xs text-slate-500 font-medium mt-0.5 flex-wrap">
+                  <div className="flex items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 font-medium mt-1 flex-wrap">
                     <span className="text-blue-600 font-bold flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
                       {recommended.duration_text}
                     </span>
-                    <span>•</span>
                     <span className="text-emerald-600 font-semibold flex items-center gap-1">
                       <MapPin className="w-3.5 h-3.5" />
                       {recommended.distance_text}
                     </span>
+                    {((recommended.waypoint as any).preferred_visit_time || (recommended.waypoint as any).estimated_arrival_time) && (
+                      <span className="text-indigo-700 font-bold bg-indigo-50 px-1.5 py-0.5 rounded text-[11px]">
+                        Đến {(recommended.waypoint as any).preferred_visit_time || (recommended.waypoint as any).estimated_arrival_time}
+                        {(recommended.waypoint as any).departure_time ? ` · Rời ${(recommended.waypoint as any).departure_time}` : ''}
+                      </span>
+                    )}
                     {recommended.waypoint.address && (
-                      <>
-                        <span className="hidden sm:inline text-slate-300">•</span>
-                        <span className="text-slate-400 text-[11px] truncate max-w-[140px] hidden sm:inline" title={recommended.waypoint.address}>
-                          {recommended.waypoint.address}
-                        </span>
-                      </>
+                      <span className="text-slate-400 text-[11px] truncate max-w-[140px] hidden sm:inline" title={recommended.waypoint.address}>
+                        {recommended.waypoint.address}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -310,7 +373,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 className="p-1.5 px-2 rounded-[5px] hover:bg-slate-100 text-slate-700 border border-slate-200/90 bg-slate-50 text-xs font-bold transition flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
                 title="Mở rộng chi tiết lộ trình"
               >
-                <span className="text-[11px] font-bold text-slate-700 hidden sm:inline">Lộ trình</span>
+                <span className="text-[11px] font-bold text-slate-700">Lộ trình</span>
                 <ChevronUp className="w-4 h-4 text-slate-600" />
               </button>
             </div>
@@ -417,27 +480,27 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         /* 2. GIAO DIỆN KHI MỞ RỘNG (EXPANDED): HEADER + TABS + TIMELINE CHI TIẾT   */
         /* ========================================================================= */
         <>
-          {/* HEADER CARD - CHUẨN ĐỒNG BỘ THEO HÌNH 2 */}
-          <div className="p-4 sm:p-5 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
-            <div className="flex items-center gap-3 min-w-0">
-              {/* Biểu tượng ô tô bo góc 5px */}
-              <div className="w-11 h-11 rounded-[5px] bg-[#E8F1FC] text-[#1A56DB] flex items-center justify-center shrink-0 shadow-xs">
-                <Car className="w-5 h-5" />
+          {/* HEADER CARD */}
+          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0 bg-white">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-[5px] bg-[#E8F1FC] text-[#1A56DB] flex items-center justify-center shrink-0">
+                <Car className="w-4 h-4" />
               </div>
 
               <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">Chi tiết lộ trình</h3>
-                <p className="text-xs sm:text-sm text-slate-500 font-medium truncate mt-0.5">{routeSubtitle}</p>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight whitespace-nowrap">
+                  Chi tiết lộ trình
+                </h3>
+                <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate mt-0.5">{routeSubtitle}</p>
               </div>
             </div>
 
             {/* Nút hành động góc phải */}
-            <div className="flex items-center gap-1 shrink-0 ml-1">
-              {/* Nút Hoàn thành / Xem Báo cáo nhanh trong thẻ mở rộng */}
+            <div className="flex items-center gap-1.5 shrink-0">
               {onCompleteTripAndReport && (
                 <button
                   onClick={onCompleteTripAndReport}
-                  className="p-1.5 px-2.5 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer mr-1"
+                  className="px-2 py-1.5 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 transition shadow-xs cursor-pointer"
                   title={
                     trip?.status === 'completed'
                       ? 'Xem báo cáo tổng kết tuyển sinh'
@@ -445,30 +508,26 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   }
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span className="text-[11px] hidden sm:inline">
-                    {trip?.status === 'completed' ? 'Xem báo cáo' : 'Báo cáo & Excel'}
-                  </span>
+                  <span className="text-[11px]">Báo cáo</span>
                 </button>
               )}
 
-              {/* Nút đảo chiều thứ tự hiển thị (Dưới lên / Trên xuống) */}
               {!showVisitedSheet && (
                 <button
                   onClick={() => setIsBottomUp(!isBottomUp)}
-                  className="p-1.5 px-2 rounded-[5px] bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 transition shadow-2xs cursor-pointer"
-                  title={isBottomUp ? "Đang hiển thị: Điểm đi trước ở DƯỚI, điểm tiếp theo ở TRÊN. Bấm để đổi sang Trên xuống." : "Đang hiển thị: Trên xuống. Bấm để đổi sang Dưới lên."}
+                  className="px-2 py-1.5 rounded-[5px] bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                  title={isBottomUp ? 'Đổi sang Trên xuống' : 'Đổi sang Dưới lên'}
                 >
                   <ArrowUpDown className="w-3.5 h-3.5 text-blue-600" />
-                  <span className="text-[11px] font-bold text-slate-700 hidden sm:inline">
-                    {isBottomUp ? 'Dưới lên ↑' : 'Trên xuống ↓'}
+                  <span className="text-[11px] font-bold text-slate-700">
+                    {isBottomUp ? 'Dưới lên' : 'Trên xuống'}
                   </span>
                 </button>
               )}
 
-              {/* Nút thu nhỏ */}
               <button
                 onClick={onToggle}
-                className="p-2 rounded-[5px] hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition cursor-pointer"
+                className="p-1.5 rounded-[5px] hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition cursor-pointer"
                 title="Thu gọn thẻ"
               >
                 <ChevronDown className="w-5 h-5" />
@@ -533,6 +592,19 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
           <div className="space-y-6 relative z-10">
             {timelineNodes.map((node) => {
+              if (node.isLunchBreak) {
+                return (
+                  <div key={node.id} className="flex items-center gap-3 py-0.5">
+                    <div className="w-6 h-6 rounded-full border-2 border-amber-400 bg-amber-50 text-amber-600 flex items-center justify-center ring-4 ring-white text-[11px] shrink-0">
+                      ☕
+                    </div>
+                    <div className="px-2.5 py-1 rounded-[5px] bg-amber-50/90 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                      {node.timeText}
+                    </div>
+                  </div>
+                );
+              }
+
               // 1. Render Icon cho từng loại điểm
               let nodeIcon = (
                 // Vòng tròn xám nhạt trung gian (Khớp THPT Phú Mỹ trong Hình 2)

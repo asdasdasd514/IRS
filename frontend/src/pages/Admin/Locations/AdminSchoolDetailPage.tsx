@@ -1512,7 +1512,7 @@ export function AdminSchoolDetailPage() {
                             value={selectedBlock.data?.targetGroups || ''}
                             onChange={(e) => handleUpdateBlockData('targetGroups', e.target.value)}
                             className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
-                            placeholder="VD: Học sinh lớp 12, sinh viên, phụ huynh..."
+                            placeholder="Nhập đối tượng..."
                           />
                         </div>
                         <div>
@@ -1522,7 +1522,7 @@ export function AdminSchoolDetailPage() {
                             value={selectedBlock.data?.notes || ''}
                             onChange={(e) => handleUpdateBlockData('notes', e.target.value)}
                             className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
-                            placeholder="VD: Lưu ý kiểm tra lịch học trước khi đến trường..."
+                            placeholder="Nhập lưu ý..."
                           />
                         </div>
                         <div>
@@ -1532,7 +1532,7 @@ export function AdminSchoolDetailPage() {
                             value={selectedBlock.data?.hotline || ''}
                             onChange={(e) => handleUpdateBlockData('hotline', e.target.value)}
                             className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
-                            placeholder="VD: 0909 123 456..."
+                            placeholder="Nhập số điện thoại liên hệ..."
                           />
                         </div>
                         <div>

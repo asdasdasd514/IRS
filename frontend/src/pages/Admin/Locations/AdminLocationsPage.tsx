@@ -930,7 +930,7 @@ export function AdminLocationsPage() {
                       value={formData.contact_phone}
                       onChange={(e) => setFormData({ ...formData, contact_phone: e.target.value })}
                       className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
-                      placeholder="Ví dụ: 0251 382 8107"
+                      placeholder="Nhập số điện thoại..."
                     />
                   </div>
 

@@ -1348,10 +1348,37 @@ class RoutingService:
             computed_legs.append((leg_dist, leg_dur, leg_geom, leg_dist_txt, leg_dur_txt))
             curr_pt = target_pt
 
-        # Xác định giờ xuất phát thông minh:
-        # - Nếu điểm đầu có cài giờ hẹn -> tính ngược: Giờ xuất phát = Giờ hẹn điểm 1 - Thời gian chạy chặng 1
-        # - Nếu điểm đầu linh hoạt -> mặc định 07:30 sáng
-        if ordered and get_dest_time_minutes(ordered[0]) is not None:
+        # Xác định giờ xuất phát:
+        # - Ưu tiên giờ xuất phát người dùng chọn (start_point.departure_time)
+        # - Nếu không có và điểm đầu có cài giờ hẹn -> tính ngược: Giờ hẹn điểm 1 - Thời gian chạy chặng 1
+        # - Mặc định 07:30 sáng
+        def parse_hhmm(val: Any) -> Optional[int]:
+            s = str(val or "").strip()
+            if not s or ":" not in s:
+                return None
+            try:
+                ch, cm = s.split(":", 1)
+                ch_i, cm_i = int(ch), int(cm)
+                if 0 <= ch_i < 24 and 0 <= cm_i < 60:
+                    return ch_i * 60 + cm_i
+            except (ValueError, TypeError):
+                return None
+            return None
+
+        custom_start_mins = parse_hhmm(start_point.get("departure_time") or start_point.get("start_departure_time"))
+
+        lunch_enabled = start_point.get("lunch_break_enabled")
+        if lunch_enabled is None:
+            lunch_enabled = True
+        lunch_start_mins = parse_hhmm(start_point.get("lunch_break_start") or "11:30") if lunch_enabled else None
+        lunch_end_mins = parse_hhmm(start_point.get("lunch_break_end") or "13:30") if lunch_enabled else None
+        if lunch_start_mins is not None and lunch_end_mins is not None and lunch_start_mins >= lunch_end_mins:
+            lunch_start_mins = None
+            lunch_end_mins = None
+
+        if custom_start_mins is not None:
+            start_dep_mins = custom_start_mins
+        elif ordered and get_dest_time_minutes(ordered[0]) is not None:
             first_user_time = get_dest_time_minutes(ordered[0])
             first_travel_mins = max(1, round(computed_legs[0][1] / 60))
             start_dep_mins = max(0, first_user_time - first_travel_mins)
@@ -1379,8 +1406,14 @@ class RoutingService:
                 # Giữ nguyên giờ hẹn người dùng nhập trong preferred_visit_time
                 dest["preferred_visit_time"] = dest.get("preferred_visit_time") or format_clock(user_set_time)
             else:
-                # Điểm linh hoạt: KHÔNG ghi đè preferred_visit_time để lần tối ưu sau không bị khóa cứng nhầm
-                arrival_mins = earliest_arrival
+                # Điểm linh hoạt: làm tròn lên mốc 5 phút cho lịch trình gọn đẹp, KHÔNG ghi đè preferred_visit_time
+                arrival_mins = ((earliest_arrival + 4) // 5) * 5
+                # Tự động né giờ nghỉ trưa nếu bật
+                if lunch_start_mins is not None and lunch_end_mins is not None:
+                    if lunch_start_mins <= arrival_mins < lunch_end_mins or (
+                        arrival_mins < lunch_end_mins and (arrival_mins + stay_mins) > (lunch_start_mins + 15)
+                    ):
+                        arrival_mins = lunch_end_mins
                 is_conflict = False
                 dest["preferred_visit_time"] = None
 

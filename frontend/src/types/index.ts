@@ -335,6 +335,13 @@ export interface Report {
   schools_data?: any[];
   rest_stops_data?: any[];
   field_notes?: any[];
+  staff_ticket_stats?: Array<{
+    staff_id: string;
+    staff_name: string;
+    username?: string;
+    total_tickets: number;
+    schools?: Array<{ school_name: string; tickets: number }>;
+  }>;
   created_at: string;
 }
 

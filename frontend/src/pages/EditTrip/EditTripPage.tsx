@@ -421,7 +421,7 @@ export const EditTripPage: React.FC = () => {
               value={tripName}
               onChange={(e) => setTripName(e.target.value)}
               className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-[5px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              placeholder="VD: Tuyển sinh Tây Ninh đợt 1"
+              placeholder="Nhập tên chuyến đi..."
             />
           </div>
         </div>
@@ -751,7 +751,7 @@ export const EditTripPage: React.FC = () => {
                             type="text"
                             value={newWaypoint.notes || ''}
                             onChange={(e) => setNewWaypoint({ ...newWaypoint, notes: e.target.value })}
-                            placeholder="VD: Gặp Ban giám hiệu..."
+                            placeholder="Nhập ghi chú..."
                             className="w-full px-2.5 py-1.5 text-xs bg-white border border-blue-200 rounded-[5px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
                           />
                         </div>
@@ -775,7 +775,7 @@ export const EditTripPage: React.FC = () => {
                       value={newWaypoint.name}
                       onChange={(e) => setNewWaypoint({ ...newWaypoint, name: e.target.value })}
                       className="w-full px-3 py-2 text-xs border border-slate-300 rounded-[5px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      placeholder="VD: Trụ sở / Điểm dừng chân..."
+                      placeholder="Nhập tên điểm dừng..."
                     />
                   </div>
 
@@ -788,7 +788,7 @@ export const EditTripPage: React.FC = () => {
                       value={newWaypoint.address}
                       onChange={(e) => setNewWaypoint({ ...newWaypoint, address: e.target.value })}
                       className="w-full px-3 py-2 text-xs border border-slate-300 rounded-[5px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      placeholder="VD: 123 Đường ABC..."
+                      placeholder="Nhập địa chỉ..."
                     />
                   </div>
 
@@ -959,7 +959,7 @@ export const EditTripPage: React.FC = () => {
                   value={newRestStop.name}
                   onChange={(e) => setNewRestStop({ ...newRestStop, name: e.target.value })}
                   className="w-full px-4 py-2 border border-gray-300 rounded-[5px] focus:ring-2 focus:ring-amber-500 focus:border-transparent"
-                  placeholder="VD: Quán cơm Bà Hai, Quán cafe..."
+                  placeholder="Nhập tên quán ăn..."
                 />
               </div>
 

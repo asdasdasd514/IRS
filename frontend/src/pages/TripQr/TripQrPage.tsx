@@ -55,11 +55,29 @@ export const TripQrPage: React.FC = () => {
     return nextUnvisited || schoolWaypoints[0];
   }, [schoolWaypoints, selectedSchoolId]);
 
-  // URL khảo sát online dành cho học sinh của trường được chọn
-  const surveyUrl = useMemo(() => {
+  // Lấy ID cán bộ đang đăng nhập để gắn vào link/QR thu phiếu tính công
+  const currentStaffId = useMemo(() => {
+    try {
+      const raw = localStorage.getItem('user');
+      if (!raw) return '';
+      const parsed = JSON.parse(raw);
+      return parsed?.id ? String(parsed.id) : '';
+    } catch {
+      return '';
+    }
+  }, []);
+
+  // Link QR chung cho học sinh tự quét (không gắn staff_id -> ghi nhận "Học sinh quét")
+  const publicQrUrl = useMemo(() => {
     if (!tripId || !activeSchool?.id) return '';
     return `${window.location.origin}/survey/${tripId}/${activeSchool.id}`;
   }, [tripId, activeSchool]);
+
+  // Link mở form trên máy Staff đang đăng nhập (gắn staff_id -> cộng công cho Staff đó)
+  const staffFormUrl = useMemo(() => {
+    if (!publicQrUrl) return '';
+    return currentStaffId ? `${publicQrUrl}?staff_id=${encodeURIComponent(currentStaffId)}` : publicQrUrl;
+  }, [publicQrUrl, currentStaffId]);
 
   // Xử lý tải xuống mã QR (DUY NHẤT 1 NÚT TẢI XUỐNG theo yêu cầu)
   const handleDownloadQr = () => {
@@ -255,7 +273,7 @@ export const TripQrPage: React.FC = () => {
               <div className="bg-white p-5 sm:p-6 rounded-[5px] border-2 border-slate-200 shadow-md inline-block">
                 <QRCodeCanvas
                   id="dedicated-qr-canvas"
-                  value={surveyUrl}
+                  value={publicQrUrl}
                   size={320}
                   level="H"
                   includeMargin={true}
@@ -265,10 +283,10 @@ export const TripQrPage: React.FC = () => {
               {/* Đường dẫn & Nút xem thử Form */}
               <div className="mt-4 flex items-center justify-center gap-2 max-w-full">
                 <span className="font-mono bg-slate-100 px-3 py-1.5 rounded-[5px] text-[11px] sm:text-xs text-slate-600 border border-slate-200 truncate max-w-xs sm:max-w-md">
-                  {surveyUrl}
+                  {publicQrUrl}
                 </span>
                 <a
-                  href={surveyUrl}
+                  href={publicQrUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-1.5 rounded-[5px] hover:bg-blue-50 text-[#0f3b7d] transition shrink-0"
@@ -278,8 +296,17 @@ export const TripQrPage: React.FC = () => {
                 </a>
               </div>
 
-              {/* DUY NHẤT 1 NÚT TẢI XUỐNG THEO ĐÚNG YÊU CẦU NGƯỜI DÙNG */}
-              <div className="mt-6 w-full max-w-xs">
+              {/* Nút mở form trên điện thoại Staff & nút tải QR */}
+              <div className="mt-6 w-full max-w-xs space-y-2.5">
+                <a
+                  href={staffFormUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3 px-5 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition cursor-pointer"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>Mở form</span>
+                </a>
                 <button
                   type="button"
                   onClick={handleDownloadQr}

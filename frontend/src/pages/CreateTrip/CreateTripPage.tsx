@@ -121,7 +121,7 @@ export const CreateTripPage: React.FC = () => {
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="VD: Tuyển sinh Đồng Nai đợt 1"
+            placeholder="Nhập tên chuyến đi..."
             className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent"
           />
         </div>

@@ -62,7 +62,11 @@ async def preview_campaign_route_direct(
         "lng": float(origin_lng),
         "name": origin_name,
         "address": origin_address,
-        "school_id": start_point.get("school_id")
+        "school_id": start_point.get("school_id"),
+        "departure_time": start_point.get("departure_time") or start_point.get("start_departure_time"),
+        "lunch_break_enabled": start_point.get("lunch_break_enabled"),
+        "lunch_break_start": start_point.get("lunch_break_start"),
+        "lunch_break_end": start_point.get("lunch_break_end"),
     }
 
     ordered_dests, total_dist_meters, total_dur_seconds, route_geometry, encoded_polyline, duration_text = (
@@ -412,7 +416,16 @@ async def preview_optimized_route(
     origin_lng = start_lng if start_lng is not None else destinations[0]["lng"]
     origin_name = start_name or existing_start.get("name") or "Điểm xuất phát"
     origin_address = start_address or existing_start.get("address")
-    start_point = {"lat": origin_lat, "lng": origin_lng, "name": origin_name, "address": origin_address}
+    start_point = {
+        "lat": origin_lat,
+        "lng": origin_lng,
+        "name": origin_name,
+        "address": origin_address,
+        "departure_time": existing_start.get("departure_time") or existing_start.get("start_departure_time"),
+        "lunch_break_enabled": existing_start.get("lunch_break_enabled"),
+        "lunch_break_start": existing_start.get("lunch_break_start"),
+        "lunch_break_end": existing_start.get("lunch_break_end"),
+    }
 
     ordered_dests, total_dist_meters, total_dur_seconds, route_geometry, encoded_polyline, duration_text = (
         routing_service.plan_dynamic_next_hop_route(start_point, destinations)
@@ -441,6 +454,8 @@ async def preview_optimized_route(
                 "order": idx + 1,
                 "priority": d.get("priority"),
                 "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time"),
+                "estimated_arrival_time": d.get("estimated_arrival_time"),
+                "departure_time": d.get("departure_time"),
                 "visit_duration_minutes": d.get("visit_duration_minutes", 60),
                 "school_id": d.get("school_id"),
                 "waypoint_id": d.get("waypoint_id") or d.get("id"),
@@ -465,11 +480,22 @@ async def preview_optimized_route(
     await db.route_plans.insert_one(route_plan_doc)
 
     # Cập nhật trực tiếp kết quả định tuyến vào collection campaigns
+    saved_sp = dict(existing_start) if isinstance(existing_start, dict) else {}
+    saved_sp.update({
+        "lat": origin_lat,
+        "lng": origin_lng,
+        "name": origin_name,
+        "address": origin_address,
+        "departure_time": start_point.get("departure_time"),
+        "lunch_break_enabled": start_point.get("lunch_break_enabled"),
+        "lunch_break_start": start_point.get("lunch_break_start"),
+        "lunch_break_end": start_point.get("lunch_break_end"),
+    })
     await db.campaigns.update_one(
         {"id": campaign_id},
         {
             "$set": {
-                "start_point": {"lat": origin_lat, "lng": origin_lng, "name": origin_name, "address": origin_address},
+                "start_point": saved_sp,
                 "estimated_distance_km": round(total_dist_meters / 1000, 2),
                 "estimated_duration_minutes": int(total_dur_seconds / 60),
                 "estimated_duration_text": duration_text,
@@ -527,7 +553,12 @@ async def allocate_campaign(
         existing_trip = await db.admission_trips.find_one({"id": payload.trip_id, "is_deleted": {"$ne": True}})
 
     destinations = payload.destinations if payload.destinations is not None else camp.get("destinations", [])
-    start_point = payload.start_point if payload.start_point is not None else camp.get("start_point")
+    camp_sp = camp.get("start_point") or {}
+    start_point = dict(payload.start_point) if payload.start_point is not None else (dict(camp_sp) if camp_sp else None)
+    if start_point is not None and camp_sp:
+        for tk in ("departure_time", "start_departure_time", "lunch_break_enabled", "lunch_break_start", "lunch_break_end"):
+            if start_point.get(tk) is None and camp_sp.get(tk) is not None:
+                start_point[tk] = camp_sp.get(tk)
     origin_lat = start_point.get("lat") if start_point else (destinations[0]["lat"] if destinations else None)
     origin_lng = start_point.get("lng") if start_point else (destinations[0]["lng"] if destinations else None)
 
@@ -539,7 +570,15 @@ async def allocate_campaign(
     # Luôn tối ưu lại thứ tự và tính tọa độ từng chặng khi phân bổ
     if destinations and origin_lat is not None and origin_lng is not None:
         try:
-            st_pt = {"lat": origin_lat, "lng": origin_lng, "name": start_point.get("name") if start_point else "Điểm xuất phát"}
+            st_pt = {
+                "lat": origin_lat,
+                "lng": origin_lng,
+                "name": start_point.get("name") if start_point else "Điểm xuất phát",
+                "departure_time": start_point.get("departure_time") or start_point.get("start_departure_time") if start_point else None,
+                "lunch_break_enabled": start_point.get("lunch_break_enabled") if start_point else None,
+                "lunch_break_start": start_point.get("lunch_break_start") if start_point else None,
+                "lunch_break_end": start_point.get("lunch_break_end") if start_point else None,
+            }
             ordered_dests, total_dist_meters, total_dur_seconds, route_geom, poly, duration_text = (
                 routing_service.plan_dynamic_next_hop_route(st_pt, destinations)
             )
@@ -598,6 +637,8 @@ async def allocate_campaign(
                             "assigned_staff": d.get("assigned_staff") or [],
                             "notes": d.get("notes") or match_cw.get("notes") or "",
                             "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time") or match_cw.get("preferred_visit_time"),
+                            "estimated_arrival_time": d.get("estimated_arrival_time") or match_cw.get("estimated_arrival_time"),
+                            "departure_time": d.get("departure_time") or match_cw.get("departure_time"),
                             "visit_duration_minutes": d.get("visit_duration_minutes") or match_cw.get("visit_duration_minutes") or 60,
                             "updated_at": now
                         }}
@@ -782,9 +823,18 @@ async def deploy_campaign_route(
         raise HTTPException(status_code=400, detail="Chiến dịch chưa có địa điểm nào để triển khai lộ trình.")
 
     # Điểm xuất phát
-    origin_lat = start_lat if start_lat is not None else destinations[0]["lat"]
-    origin_lng = start_lng if start_lng is not None else destinations[0]["lng"]
-    start_point = {"lat": origin_lat, "lng": origin_lng}
+    camp_sp = camp.get("start_point") or {}
+    origin_lat = start_lat if start_lat is not None else camp_sp.get("lat", destinations[0]["lat"])
+    origin_lng = start_lng if start_lng is not None else camp_sp.get("lng", destinations[0]["lng"])
+    start_point = {
+        "lat": origin_lat,
+        "lng": origin_lng,
+        "name": camp_sp.get("name") or "Điểm xuất phát",
+        "departure_time": camp_sp.get("departure_time") or camp_sp.get("start_departure_time"),
+        "lunch_break_enabled": camp_sp.get("lunch_break_enabled"),
+        "lunch_break_start": camp_sp.get("lunch_break_start"),
+        "lunch_break_end": camp_sp.get("lunch_break_end"),
+    }
 
     # 1. Thuật toán Dynamic Next-Hop Routing đường bộ
     ordered_dests, total_dist_meters, total_dur_seconds, route_geometry, encoded_polyline, duration_text = (
@@ -828,6 +878,8 @@ async def deploy_campaign_route(
             "visit_order": i,
             "priority": dest.get("priority"),
             "preferred_visit_time": dest.get("preferred_visit_time") or dest.get("preferred_time"),
+            "estimated_arrival_time": dest.get("estimated_arrival_time"),
+            "departure_time": dest.get("departure_time"),
             "visit_duration_minutes": dest.get("visit_duration_minutes", 60),
             "is_visited": False,
             "visited_at": None,
@@ -864,6 +916,8 @@ async def deploy_campaign_route(
                 "order": idx + 1,
                 "priority": d.get("priority"),
                 "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time"),
+                "estimated_arrival_time": d.get("estimated_arrival_time"),
+                "departure_time": d.get("departure_time"),
                 "visit_duration_minutes": d.get("visit_duration_minutes", 60),
                 "school_id": d.get("school_id"),
                 "waypoint_id": d.get("waypoint_id") or d.get("id"),

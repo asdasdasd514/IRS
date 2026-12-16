@@ -798,6 +798,18 @@ async def sync_campaign_google_forms(
                 except Exception as e:
                     logger.warning(f"Could not increment school tickets for {school_id_val}: {e}")
 
+            try:
+                from app.services.zalo_service import enqueue_survey_zalo_message
+                await enqueue_survey_zalo_message(
+                    db=db,
+                    student_name=parsed["student_name"],
+                    phone=parsed["phone"],
+                    campaign_id=camp_id,
+                    source="google_form",
+                )
+            except Exception as ze:
+                logger.warning(f"Zalo enqueue skipped for Google Form {resp_id}: {ze}")
+
             global_existing_ids.add(resp_id)
             imported_count += 1
 

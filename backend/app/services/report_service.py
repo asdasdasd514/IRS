@@ -113,6 +113,57 @@ def is_point_visited(p: dict) -> bool:
     return bool(p.get("is_visited") or p.get("visited") or False)
 
 
+def aggregate_staff_ticket_stats(schools_list: List[dict]) -> List[dict]:
+    """Tổng hợp số phiếu thu được theo từng tài khoản Staff (không phân biệt trùng/hợp lệ)."""
+    stats_map: Dict[str, Dict[str, Any]] = {}
+    for school in schools_list or []:
+        school_name = school.get("name") or "Điểm trường"
+        for t in school.get("tickets") or []:
+            if t.get("is_deleted"):
+                continue
+            raw_count = t.get("tickets_collected")
+            count = int(raw_count) if raw_count is not None else 1
+            if count <= 0:
+                count = 1
+
+            staff_id = str(t.get("collected_by_staff_id") or "").strip() or "__unassigned__"
+            staff_name = str(t.get("collected_by_staff_name") or "").strip()
+            username = str(t.get("collected_by_username") or "").strip()
+            if staff_id == "__unassigned__":
+                staff_name = "Học sinh quét"
+            elif not staff_name:
+                staff_name = username or staff_id
+
+            if staff_id not in stats_map:
+                stats_map[staff_id] = {
+                    "staff_id": staff_id,
+                    "staff_name": staff_name,
+                    "username": username,
+                    "total_tickets": 0,
+                    "schools_map": {},
+                }
+            entry = stats_map[staff_id]
+            entry["total_tickets"] += count
+            entry["schools_map"][school_name] = entry["schools_map"].get(school_name, 0) + count
+
+    result = []
+    for entry in stats_map.values():
+        schools_breakdown = [
+            {"school_name": k, "tickets": v}
+            for k, v in sorted(entry["schools_map"].items(), key=lambda item: (-item[1], item[0]))
+        ]
+        result.append({
+            "staff_id": entry["staff_id"],
+            "staff_name": entry["staff_name"],
+            "username": entry["username"],
+            "total_tickets": entry["total_tickets"],
+            "schools": schools_breakdown,
+        })
+
+    result.sort(key=lambda item: (item["staff_id"] == "__unassigned__", -item["total_tickets"], item["staff_name"]))
+    return result
+
+
 async def build_report_prompt(trip: dict, created_at: Optional[datetime] = None) -> str:
     schools, rest_stops = extract_trip_points(trip)
     schools_visited = [w for w in schools if is_point_visited(w)]
@@ -745,6 +796,7 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
     report_content = await call_report_api(prompt, trip_enriched, created_at)
 
     trip_field_notes = await _fetch_trip_field_notes(db, trip_id)
+    staff_ticket_stats = aggregate_staff_ticket_stats(clean_schools)
 
     report_id = str(uuid.uuid4())
     report_doc = {
@@ -759,6 +811,7 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
         "schools_data": clean_schools,
         "rest_stops_data": clean_stops,
         "field_notes": trip_field_notes,
+        "staff_ticket_stats": staff_ticket_stats,
         "created_at": now
     }
 
@@ -912,6 +965,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
 
     rounds_data = []
     schools_map = {}
+    all_schools_for_staff_stats = []
 
     for idx, trip in enumerate(trips, 1):
         r_name = f"Đợt {idx}"
@@ -963,6 +1017,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         })
 
         for s in schools:
+            all_schools_for_staff_stats.append(s)
             s_key = s.get("school_id") or s.get("id") or s.get("name")
             s_name = s.get("name") or "Trường học"
             if s_key not in schools_map:
@@ -1046,6 +1101,8 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
     if not all_staff_names and leader_n:
         all_staff_names.append(leader_n)
 
+    staff_ticket_stats = aggregate_staff_ticket_stats(all_schools_for_staff_stats)
+
     summary_doc = {
         "campaign_id": campaign_id,
         "campaign_name": c_name,
@@ -1062,6 +1119,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         "total_tickets": total_tickets_all,
         "rounds_data": rounds_data,
         "schools_data": schools_list,
+        "staff_ticket_stats": staff_ticket_stats,
         "trips": [{"id": t["id"], "trip_code": t.get("trip_code", t["id"]), "name": t.get("name"), "report_id": trip_report_map.get(t["id"])} for t in trips],
         "created_at": datetime.now(timezone.utc).isoformat()
     }
@@ -1111,6 +1169,8 @@ async def get_report_by_id(report_id: str) -> Optional[dict]:
                 sch["visited_at"] = v_at.isoformat()
         if not report.get("field_notes") and report.get("trip_id"):
             report["field_notes"] = await _fetch_trip_field_notes(db, report["trip_id"])
+        if not report.get("staff_ticket_stats") and report.get("schools_data"):
+            report["staff_ticket_stats"] = aggregate_staff_ticket_stats(report["schools_data"])
     return report
 
 

@@ -434,7 +434,7 @@ export function AdminMembersPage() {
                     autoComplete="off"
                     value={formData.full_name}
                     onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                    placeholder="Ví dụ: Trần Văn Nam"
+                    placeholder="Nhập họ và tên..."
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
                   />
                 </div>

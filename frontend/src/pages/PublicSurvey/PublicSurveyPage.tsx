@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
   School,
@@ -16,6 +16,20 @@ import { SurveyQuestion } from '../../types';
 
 export const PublicSurveyPage: React.FC = () => {
   const { tripId, waypointId } = useParams<{ tripId: string; waypointId: string }>();
+  const [searchParams] = useSearchParams();
+
+  const effectiveStaffId = useMemo(() => {
+    const fromQuery = searchParams.get('staff_id')?.trim();
+    if (fromQuery) return fromQuery;
+    try {
+      const raw = localStorage.getItem('user');
+      if (!raw) return undefined;
+      const parsed = JSON.parse(raw);
+      return parsed?.id ? String(parsed.id) : undefined;
+    } catch {
+      return undefined;
+    }
+  }, [searchParams]);
 
   // Dynamic answers state: key is question id, value is string | string[]
   const [formValues, setFormValues] = useState<Record<string, any>>({});
@@ -72,8 +86,8 @@ export const PublicSurveyPage: React.FC = () => {
       {
         id: 'phone',
         type: 'text',
-        title: 'Số điện thoại (Zalo liên hệ)',
-        placeholder: 'Ví dụ: 0912345678',
+        title: 'Số điện thoại liên hệ',
+        placeholder: 'Nhập số điện thoại',
         required: true,
         is_core: true,
       },
@@ -229,6 +243,7 @@ export const PublicSurveyPage: React.FC = () => {
         interested_majors: majors,
         notes,
         answers: answersMap,
+        staff_id: effectiveStaffId,
       });
     },
     onSuccess: () => {
@@ -387,10 +402,11 @@ export const PublicSurveyPage: React.FC = () => {
               setIsSubmitted(false);
               setFormValues({});
               setFieldErrors({});
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-[5px] transition cursor-pointer"
+            className="w-full py-3 px-4 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs sm:text-sm font-bold rounded-[5px] shadow-sm transition cursor-pointer"
           >
-            Điền thêm cho bạn bè
+            Nhập phiếu tiếp theo
           </button>
         </div>
       </div>

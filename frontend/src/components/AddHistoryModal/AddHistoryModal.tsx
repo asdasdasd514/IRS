@@ -96,7 +96,7 @@ export const AddHistoryModal: React.FC<AddHistoryModalProps> = ({
                     value={formData.principal_name}
                     onChange={(e) => handleChange('principal_name', e.target.value)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                    placeholder="VD: Thầy Nguyễn Văn A"
+                    placeholder="Nhập tên người tiếp..."
                   />
                 </div>
                 <div>
@@ -127,7 +127,7 @@ export const AddHistoryModal: React.FC<AddHistoryModalProps> = ({
                     value={formData.contact_person}
                     onChange={(e) => handleChange('contact_person', e.target.value)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                    placeholder="VD: Cô Trần Thị B"
+                    placeholder="Nhập tên người liên hệ..."
                   />
                 </div>
                 <div>
@@ -173,7 +173,7 @@ export const AddHistoryModal: React.FC<AddHistoryModalProps> = ({
                       handleChange('success_attempt', e.target.value ? parseInt(e.target.value) : 0)
                     }
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                    placeholder="VD: 3"
+                    placeholder="Nhập số lượng..."
                   />
                 </div>
               </div>

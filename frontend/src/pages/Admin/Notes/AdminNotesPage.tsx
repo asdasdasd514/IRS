@@ -577,7 +577,7 @@ export const AdminNotesPage: React.FC = () => {
                   type="text"
                   value={formSchoolName}
                   onChange={(e) => setFormSchoolName(e.target.value)}
-                  placeholder="Ví dụ: Trường Đại học Công Nghệ Đồng Nai..."
+                  placeholder="Nhập tên trường / địa điểm..."
                   className="w-full px-3 py-2 text-xs border border-slate-200 rounded-[6px] focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15 transition"
                 />
               </div>

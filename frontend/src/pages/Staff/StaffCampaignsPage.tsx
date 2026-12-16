@@ -23,12 +23,67 @@ import {
   X,
   FileSpreadsheet,
   Eye,
+  Clock,
 } from 'lucide-react';
 
 import { useAppStore } from '../../store/useAppStore';
 import { campaignApi, authApi, tripApi } from '../../services/api';
 import { buildGoogleMapsDirectionsUrl } from '../../utils';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
+
+const computeStaffFallbackSchedule = (destinations: any[], startPoint?: any) => {
+  const parseHHMM = (val?: string): number | null => {
+    const s = String(val || '').trim();
+    if (!s || !s.includes(':')) return null;
+    const [h, m] = s.split(':').map(Number);
+    if (isNaN(h) || isNaN(m) || h < 0 || h >= 24 || m < 0 || m >= 60) return null;
+    return h * 60 + m;
+  };
+  const fmtHHMM = (mins: number) => {
+    const h = Math.floor(mins / 60) % 24;
+    const m = mins % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+  const parseDurMins = (dest: any): number => {
+    if (typeof dest?.duration_seconds === 'number' && dest.duration_seconds > 0) {
+      return Math.max(1, Math.round(dest.duration_seconds / 60));
+    }
+    const txt = String(dest?.duration_text || '');
+    const hMatch = txt.match(/(\d+)\s*giờ/);
+    const mMatch = txt.match(/(\d+)\s*phút/);
+    const total = (hMatch ? Number(hMatch[1]) * 60 : 0) + (mMatch ? Number(mMatch[1]) : 0);
+    return total > 0 ? total : 20;
+  };
+  let cursor =
+    parseHHMM(startPoint?.departure_time || startPoint?.start_departure_time || destinations?.[0]?.start_departure_time) ??
+    7 * 60 + 30;
+  const lunchEnabled = startPoint?.lunch_break_enabled ?? true;
+  const lunchStart = lunchEnabled ? (parseHHMM(startPoint?.lunch_break_start) ?? 11 * 60 + 30) : null;
+  const lunchEnd = lunchEnabled ? (parseHHMM(startPoint?.lunch_break_end) ?? 13 * 60 + 30) : null;
+  return (destinations || []).map((dest) => {
+    const stayMins = Number(dest?.visit_duration_minutes || 60);
+    const existingArr = dest?.preferred_visit_time || dest?.preferred_time || dest?.estimated_arrival_time;
+    if (existingArr) {
+      const parsedArr = parseHHMM(existingArr);
+      let depStr = dest?.departure_time || '';
+      if (!depStr && parsedArr !== null) depStr = fmtHHMM(parsedArr + stayMins);
+      const parsedDep = parseHHMM(depStr);
+      if (parsedDep !== null) cursor = parsedDep;
+      else if (parsedArr !== null) cursor = parsedArr + stayMins;
+      return { arrTime: existingArr, depTime: depStr };
+    }
+    const travelMins = parseDurMins(dest);
+    let arrMins = Math.ceil((cursor + travelMins) / 5) * 5;
+    if (lunchStart !== null && lunchEnd !== null && lunchStart < lunchEnd) {
+      if ((arrMins >= lunchStart && arrMins < lunchEnd) || (arrMins < lunchEnd && arrMins + stayMins > lunchStart + 15)) {
+        arrMins = lunchEnd;
+      }
+    }
+    const depMins = arrMins + stayMins;
+    cursor = depMins;
+    return { arrTime: fmtHHMM(arrMins), depTime: fmtHHMM(depMins) };
+  });
+};
 
 const formatDateDisplay = (dateStr?: string) => {
   if (!dateStr) return null;
@@ -980,7 +1035,10 @@ export function StaffCampaignsPage() {
                           )}
 
                           {/* Các điểm trường mục tiêu */}
-                          {destinations.map((dest: any, idx: number) => {
+                          {(() => {
+                            const staffSchedule = computeStaffFallbackSchedule(destinations, camp.start_point);
+                            return destinations.map((dest: any, idx: number) => {
+                            const sched = staffSchedule[idx] || {};
                             const isMyDest = isStaffAssigned(dest.assigned_staff, activeStaff);
                             const isActiveDest =
                               activeStop &&
@@ -1031,19 +1089,28 @@ export function StaffCampaignsPage() {
                                     {dest.address || 'Chưa cập nhật địa chỉ'}
                                   </p>
 
-                                  {/* Thông tin chặng đường */}
-                                  {(dest.distance_text || dest.duration_text) && (
-                                    <div className="flex items-center gap-1.5 mt-1">
-                                      <span
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold"
-                                        style={{
-                                          backgroundColor: `${LEG_COLORS[idx % LEG_COLORS.length]}18`,
-                                          color: LEG_COLORS[idx % LEG_COLORS.length],
-                                        }}
-                                      >
-                                        <Navigation className="w-2.5 h-2.5" />
-                                        Chặng {idx + 1}: {dest.distance_text} {dest.duration_text ? `• ~${dest.duration_text}` : ''}
-                                      </span>
+                                  {/* Thông tin chặng đường & giờ dự kiến */}
+                                  {(dest.distance_text || dest.duration_text || dest.preferred_visit_time || dest.estimated_arrival_time) && (
+                                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                      {(dest.distance_text || dest.duration_text) && (
+                                        <span
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold"
+                                          style={{
+                                            backgroundColor: `${LEG_COLORS[idx % LEG_COLORS.length]}18`,
+                                            color: LEG_COLORS[idx % LEG_COLORS.length],
+                                          }}
+                                        >
+                                          <Navigation className="w-2.5 h-2.5" />
+                                          Chặng {idx + 1}: {dest.distance_text} {dest.duration_text ? `• ~${dest.duration_text}` : ''}
+                                        </span>
+                                      )}
+                                      {(dest.preferred_visit_time || dest.estimated_arrival_time || sched.arrTime) && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                          <Clock className="w-2.5 h-2.5" />
+                                          Đến {dest.preferred_visit_time || dest.estimated_arrival_time || sched.arrTime}
+                                          {(dest.departure_time || sched.depTime) ? ` · Rời ${dest.departure_time || sched.depTime}` : ''}
+                                        </span>
+                                      )}
                                     </div>
                                   )}
 
@@ -1068,7 +1135,8 @@ export function StaffCampaignsPage() {
                                 </div>
                               </div>
                             );
-                          })}
+                          });
+                        })()}
                           </div>
                         </div>
                       )}
@@ -1092,8 +1160,9 @@ export function StaffCampaignsPage() {
                             : 'text-[#0f3b7d] hover:text-[#0c2f64] hover:bg-blue-50'
                         }`}
                       >
-                        <Compass className="w-3.5 h-3.5" />
-                        <span>{isSelected ? 'Đang xem bản đồ' : 'Xem lộ trình trên bản đồ'}</span>
+                        <Compass className="w-3.5 h-3.5 shrink-0" />
+                        <span className="sm:hidden">{isSelected ? 'Đang xem' : 'Bản đồ'}</span>
+                        <span className="hidden sm:inline">{isSelected ? 'Đang xem bản đồ' : 'Xem lộ trình trên bản đồ'}</span>
                       </button>
 
                       {/* Nút hành động */}
@@ -1118,17 +1187,46 @@ export function StaffCampaignsPage() {
                             <Eye className="w-3 h-3" />
                             <span>Xem lại</span>
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenTrip(camp)}
-                            className="px-2.5 py-1 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                            title="Mở ứng dụng điều hướng thực địa"
-                          >
-                            <Play className="w-3 h-3 fill-current" />
-                            <span>Vào công tác</span>
-                          </button>
-                        )}
+                        ) : (() => {
+                          const rawStart = camp.start_date ? String(camp.start_date).trim() : '';
+                          let startDayStr = '';
+                          if (/^\d{4}-\d{2}-\d{2}/.test(rawStart)) {
+                            startDayStr = rawStart.slice(0, 10);
+                          } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(rawStart)) {
+                            const [dd, mm, yyyy] = rawStart.split('/');
+                            startDayStr = `${yyyy}-${mm}-${dd}`;
+                          } else if (rawStart) {
+                            const parsed = new Date(rawStart);
+                            if (!isNaN(parsed.getTime())) {
+                              startDayStr = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+                            }
+                          }
+                          const now = new Date();
+                          const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                          const isBeforeStart = Boolean(startDayStr && todayStr < startDayStr);
+                          return (
+                            <button
+                              type="button"
+                              disabled={isBeforeStart}
+                              onClick={() => {
+                                if (!isBeforeStart) handleOpenTrip(camp);
+                              }}
+                              className={`px-2.5 py-1 rounded-[5px] text-xs font-bold flex items-center gap-1 transition ${
+                                isBeforeStart
+                                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                                  : 'bg-[#0f3b7d] hover:bg-[#0c2f64] text-white shadow-2xs cursor-pointer'
+                              }`}
+                              title={
+                                isBeforeStart
+                                  ? `Chưa đến ngày bắt đầu (${formatDateDisplay(camp.start_date) || startDayStr})`
+                                  : 'Mở ứng dụng điều hướng thực địa'
+                              }
+                            >
+                              <Play className="w-3 h-3 fill-current" />
+                              <span>{isBeforeStart ? 'Chưa tới ngày' : 'Vào công tác'}</span>
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>

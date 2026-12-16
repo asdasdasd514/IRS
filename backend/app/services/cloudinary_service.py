@@ -81,3 +81,15 @@ class CloudinaryService:
             "created_at": datetime.utcnow().isoformat()
         }
 
+    @staticmethod
+    async def delete_image(public_id: str) -> bool:
+        """Xóa ảnh khỏi Cloudinary theo public_id."""
+        if not public_id or not CloudinaryService.is_available():
+            return False
+        try:
+            res = cloudinary.uploader.destroy(public_id, resource_type="image")
+            return res.get("result") in ("ok", "not found")
+        except Exception as e:
+            logger.error(f"Cloudinary delete error for {public_id}: {e}")
+            return False
+

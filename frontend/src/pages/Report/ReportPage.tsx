@@ -62,6 +62,71 @@ export const ReportPage: React.FC = () => {
     }
   }, [currentReport, campaignId, viewMode]);
 
+  const renderStaffTicketStatsSection = (stats: any[] | undefined, heading: string) => {
+    if (!Array.isArray(stats) || stats.length === 0) return null;
+    const totalStaffTickets = stats.reduce((acc, item) => acc + (Number(item?.total_tickets) || 0), 0);
+
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-sm font-extrabold text-slate-800 uppercase tracking-wide">
+            {heading}
+          </h2>
+          <span className="text-[11px] font-semibold text-slate-500">
+            Tổng {stats.length} mục • {totalStaffTickets} phiếu
+          </span>
+        </div>
+        <div className="overflow-x-auto border border-slate-200 rounded-[5px]">
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-left">
+                <th className="py-2.5 px-3 text-center w-12">STT</th>
+                <th className="py-2.5 px-3 w-56">Cán Bộ Thu Phiếu</th>
+                <th className="py-2.5 px-3 text-center w-36">Số Phiếu Thu Được</th>
+                <th className="py-2.5 px-3">Chi Tiết Theo Trường</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {stats.map((st: any, idx: number) => (
+                <tr key={st.staff_id || idx} className="hover:bg-slate-50/70 transition-colors">
+                  <td className="py-2.5 px-3 text-center text-slate-500">{idx + 1}</td>
+                  <td className="py-2.5 px-3">
+                    <div className="font-bold text-slate-900">{st.staff_name || 'Cán bộ'}</div>
+                    {st.username && (
+                      <div className="text-[11px] text-slate-400 font-mono">@{st.username}</div>
+                    )}
+                  </td>
+                  <td className="py-2.5 px-3 text-center">
+                    <span className="inline-block px-2.5 py-0.5 rounded-[4px] bg-blue-50 text-[#0f3b7d] font-extrabold border border-blue-200">
+                      {st.total_tickets || 0} phiếu
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-slate-600">
+                    {Array.isArray(st.schools) && st.schools.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {st.schools.map((sc: any, sIdx: number) => (
+                          <span
+                            key={sIdx}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-slate-100 text-slate-700 text-[11px] border border-slate-200"
+                          >
+                            <span>{sc.school_name}:</span>
+                            <strong className="text-slate-900">{sc.tickets}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
   // Định dạng điểm xuất phát (100% dữ liệu động từ API/Database)
   const formatStartPoint = (point?: any) => {
     if (!point) return 'Chưa cập nhật';
@@ -114,14 +179,18 @@ export const ReportPage: React.FC = () => {
   const handleExportExcel = async () => {
     try {
       setDownloading(true);
+      let roundReports: any[] = [];
+      if (viewMode === 'summary' && campaignSummary) {
+        const rounds = campaignSummary.rounds_data || [];
+        roundReports = await Promise.all(
+          rounds.map((r: any) =>
+            r?.report_id ? reportApi.getReport(r.report_id).catch(() => null) : Promise.resolve(null)
+          )
+        );
+      }
+
       if (googleConnected) {
         if (viewMode === 'summary' && campaignSummary) {
-          const rounds = campaignSummary.rounds_data || [];
-          const roundReports = await Promise.all(
-            rounds.map((r: any) =>
-              r?.report_id ? reportApi.getReport(r.report_id).catch(() => null) : Promise.resolve(null)
-            )
-          );
           await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(campaignSummary, roundReports));
         } else if (currentReport) {
           await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(currentReport));
@@ -129,9 +198,10 @@ export const ReportPage: React.FC = () => {
         setDownloading(false);
         return;
       }
+
       if (viewMode === 'summary') {
         if (campaignSummary) {
-          exportCampaignSummaryToExcel(campaignSummary);
+          exportCampaignSummaryToExcel(campaignSummary, roundReports);
         }
       } else {
         if (currentReport) {
@@ -494,6 +564,12 @@ export const ReportPage: React.FC = () => {
               </table>
             </div>
           </div>
+
+          {/* BẢNG 3: TỔNG THU TỪNG NGƯỜI */}
+          {renderStaffTicketStatsSection(
+            campaignSummary.staff_ticket_stats,
+            '3. Tổng Thu Từng Người'
+          )}
         </div>
       )}
 
@@ -672,11 +748,19 @@ export const ReportPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* 4. GHI CHÚ THỰC ĐỊA TRONG CHUYẾN ĐI (Chỉ hiển thị nếu có ghi chú tạo trong chuyến đi) */}
+              {/* 4. TỔNG THU TỪNG NGƯỜI */}
+              {renderStaffTicketStatsSection(
+                currentReport.staff_ticket_stats,
+                '4. Tổng Thu Từng Người'
+              )}
+
+              {/* 5. GHI CHÚ THỰC ĐỊA TRONG CHUYẾN ĐI (Chỉ hiển thị nếu có ghi chú tạo trong chuyến đi) */}
               {Array.isArray(currentReport.field_notes) && currentReport.field_notes.length > 0 && (
                 <div className="space-y-3">
                   <h2 className="text-sm font-extrabold text-slate-800 uppercase tracking-wide">
-                    4. Ghi Chú Thực Địa Trong Chuyến Đi
+                    {Array.isArray(currentReport.staff_ticket_stats) && currentReport.staff_ticket_stats.length > 0
+                      ? '5. Ghi Chú Thực Địa Trong Chuyến Đi'
+                      : '4. Ghi Chú Thực Địa Trong Chuyến Đi'}
                   </h2>
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-[5px] bg-slate-50/40">
                     {currentReport.field_notes.map((fn: any, idx: number) => (

@@ -330,16 +330,16 @@ export const ReportsListPage: React.FC = () => {
       setDownloadingCampId(campId);
       const summary = await campaignApi.getSummaryReport(campId);
       if (summary) {
+        const rounds = summary.rounds_data || [];
+        const roundReports = await Promise.all(
+          rounds.map((r: any) =>
+            r?.report_id ? reportApi.getReport(r.report_id).catch(() => null) : Promise.resolve(null)
+          )
+        );
         if (googleConnected) {
-          const rounds = summary.rounds_data || [];
-          const roundReports = await Promise.all(
-            rounds.map((r: any) =>
-              r?.report_id ? reportApi.getReport(r.report_id).catch(() => null) : Promise.resolve(null)
-            )
-          );
           await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(summary, roundReports));
         } else {
-          exportCampaignSummaryToExcel(summary);
+          exportCampaignSummaryToExcel(summary, roundReports);
         }
       }
     } catch (err) {

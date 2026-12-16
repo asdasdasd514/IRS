@@ -272,7 +272,7 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
                   rows={4}
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
-                  placeholder="Ví dụ: Ban Giám hiệu tiếp đón chu đáo, học sinh đặt nhiều câu hỏi về ngành CNTT & Học bổng; đã hẹn trao đổi thêm..."
+                  placeholder="Nhập nội dung ghi chú..."
                   className="w-full p-3 text-xs border border-slate-200 rounded-[6px] focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15 resize-none leading-relaxed transition"
                   autoFocus
                 />

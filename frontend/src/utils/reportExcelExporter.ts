@@ -1,13 +1,239 @@
-import * as XLSX from 'xlsx';
+import * as XLSX from 'xlsx-js-style';
 import type { GoogleSheetTabSpec } from './googleSheetsExport';
 import { formatDate, formatDateTime } from './formatters';
 
-/**
- * Xuất file Excel báo cáo chuyến đi lẻ (tinh gọn 7 cột, không quán ăn, không tỷ lệ %)
- */
-export const exportReportToExcel = (report: Report | any) => {
-  const wb = XLSX.utils.book_new();
+const _sanitizeFileTitle = (title: string, fallback: string) =>
+  title
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_\- ]/g, '')
+    .trim()
+    .replace(/\s+/g, '_') || fallback;
 
+const _safeExcelSheetName = (raw: string, wb: XLSX.WorkBook): string => {
+  const cleaned = (raw || 'Sheet')
+    .replace(/[\\/?*[\]:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 31) || 'Sheet';
+
+  let candidate = cleaned;
+  let suffix = 2;
+  while (wb.SheetNames.includes(candidate)) {
+    const tag = ` (${suffix++})`;
+    candidate = `${cleaned.slice(0, 31 - tag.length)}${tag}`;
+  }
+  return candidate;
+};
+
+const _appendTabToWorkbook = (wb: XLSX.WorkBook, tab: GoogleSheetTabSpec) => {
+  const rows = tab.rows || [];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const maxCols = rows.reduce((max, r) => Math.max(max, r.length), 1);
+
+  const sectionSet = new Set(tab.section_row_indices || []);
+  const headerSet = new Set(tab.header_row_indices || []);
+  const totalSet = new Set(tab.total_row_indices || []);
+
+  const thinBorder = {
+    top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  };
+
+  // Xác định các vùng bảng (từ dòng header đến trước dòng trống tiếp theo) để kẻ viền gọn
+  const tableRowSet = new Set<number>();
+  (tab.header_row_indices || []).forEach((hIdx) => {
+    for (let r = hIdx; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const hasContent = row.some((c) => c !== '' && c !== null && c !== undefined);
+      if (!hasContent) break;
+      tableRowSet.add(r);
+    }
+  });
+
+  // Merge banner row 0 across maxCols
+  if (rows.length > 0 && maxCols > 1) {
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: maxCols - 1 } }];
+  }
+
+  const rowHeights: Array<{ hpt: number }> = [];
+  for (let r = 0; r < rows.length; r++) {
+    const isBanner = r === 0;
+    const isSection = sectionSet.has(r);
+    const isHeader = headerSet.has(r);
+    const isTotal = totalSet.has(r);
+    const isInTable = tableRowSet.has(r);
+
+    if (isBanner) rowHeights.push({ hpt: 30 });
+    else if (isSection) rowHeights.push({ hpt: 24 });
+    else if (isHeader) rowHeights.push({ hpt: 24 });
+    else if (isTotal) rowHeights.push({ hpt: 22 });
+    else rowHeights.push({ hpt: 20 });
+
+    const rowData = rows[r] || [];
+    const colLimit = isBanner || isSection ? maxCols : Math.max(rowData.length, 1);
+
+    for (let c = 0; c < colLimit; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      if (!ws[addr]) {
+        if (!isBanner && !isSection && !isInTable) continue;
+        ws[addr] = { t: 's', v: '' };
+      }
+      const cell = ws[addr];
+      const val = cell.v;
+
+      if (isBanner) {
+        cell.s = {
+          font: { name: 'Calibri', sz: 14, bold: true, color: { rgb: 'FFFFFF' } },
+          fill: { fgColor: { rgb: '0F3B7D' } },
+          alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        };
+      } else if (isSection) {
+        cell.s = {
+          font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '0F3B7D' } },
+          fill: { fgColor: { rgb: 'EFF6FF' } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+          border: {
+            bottom: { style: 'medium', color: { rgb: '93C5FD' } },
+          },
+        };
+      } else if (isHeader) {
+        cell.s = {
+          font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+          fill: { fgColor: { rgb: '1E40AF' } },
+          alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+          border: thinBorder,
+        };
+      } else if (isTotal) {
+        cell.s = {
+          font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '0F172A' } },
+          fill: { fgColor: { rgb: 'F1F5F9' } },
+          alignment: {
+            horizontal: typeof val === 'number' ? 'center' : 'left',
+            vertical: 'center',
+            wrapText: true,
+          },
+          border: thinBorder,
+        };
+      } else if (isInTable) {
+        const isNumeric = typeof val === 'number';
+        cell.s = {
+          font: { name: 'Calibri', sz: 10.5, color: { rgb: '1E293B' } },
+          fill: r % 2 === 1 ? { fgColor: { rgb: 'F8FAFC' } } : undefined,
+          alignment: {
+            horizontal: isNumeric ? 'center' : 'left',
+            vertical: 'center',
+            wrapText: true,
+          },
+          border: thinBorder,
+        };
+      } else if (c === 0 && String(val ?? '').endsWith(':')) {
+        cell.s = {
+          font: { name: 'Calibri', sz: 10.5, bold: true, color: { rgb: '334155' } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+        };
+      } else {
+        cell.s = {
+          font: { name: 'Calibri', sz: 10.5, color: { rgb: '1E293B' } },
+          alignment: { horizontal: 'left', vertical: 'center', wrapText: true },
+        };
+      }
+    }
+  }
+
+  ws['!rows'] = rowHeights;
+
+  const colWidths: number[] = [];
+  rows.forEach((row, rIdx) => {
+    if (rIdx === 0 || sectionSet.has(rIdx)) return;
+    row.forEach((cell, idx) => {
+      const len = String(cell ?? '').length;
+      if (len > (colWidths[idx] || 0)) {
+        colWidths[idx] = len;
+      }
+    });
+  });
+  ws['!cols'] = Array.from({ length: maxCols }, (_, idx) => ({
+    wch: Math.min(Math.max((colWidths[idx] || 10) + 4, 12), 48),
+  }));
+
+  XLSX.utils.book_append_sheet(wb, ws, _safeExcelSheetName(tab.title, wb));
+};
+
+const _formatStaffListText = (staff?: any, fallbackLeader?: string) => {
+  if (Array.isArray(staff) && staff.length > 0) {
+    const names = staff
+      .map((s: any) => (typeof s === 'string' ? s : s?.name))
+      .filter(Boolean);
+    if (names.length > 0) {
+      return Array.from(new Set(names)).join(', ');
+    }
+  }
+  return fallbackLeader || 'Chưa phân công';
+};
+
+const _formatStartPointText = (point?: any) => {
+  if (!point) return '';
+  if (typeof point === 'string') return point;
+  const name = point.name?.trim();
+  const address = point.address?.trim();
+  if (name && address) {
+    if (address.toLowerCase().includes(name.toLowerCase())) return address;
+    return `${name} (${address})`;
+  }
+  return name || address || '';
+};
+
+const _buildStaffStatsTab = (stats?: any[]): GoogleSheetTabSpec | null => {
+  if (!Array.isArray(stats) || stats.length === 0) return null;
+  const banner = 'TỔNG THU TỪNG NGƯỜI';
+  const rows: any[][] = [
+    [banner],
+    [],
+    ['STT', 'Tên Cán Bộ / Nguồn Thu', 'Tài Khoản', 'Số Phiếu Thu Được', 'Chi Tiết Theo Trường'],
+  ];
+  const headerRows = [2];
+  let totalTickets = 0;
+
+  stats.forEach((st: any, idx: number) => {
+    const count = Number(st.total_tickets) || 0;
+    totalTickets += count;
+    const schoolDetail = Array.isArray(st.schools)
+      ? st.schools.map((sc: any) => `${sc.school_name}: ${sc.tickets}`).join(' | ')
+      : '';
+    rows.push([
+      idx + 1,
+      st.staff_name || 'Cán bộ',
+      st.username ? `@${st.username}` : '',
+      count,
+      schoolDetail,
+    ]);
+  });
+
+  const totalRowIdx = rows.length;
+  rows.push(['TỔNG CỘNG', `${stats.length} mục`, '', totalTickets, '']);
+
+  return {
+    title: 'Tổng thu từng người',
+    banner_title: banner,
+    rows,
+    section_row_indices: [],
+    header_row_indices: headerRows,
+    total_row_indices: [totalRowIdx],
+    freeze_rows: 3,
+    chart: null,
+  };
+};
+
+const _buildSingleReportTab = (
+  report: any,
+  tabTitle: string = 'Báo cáo chuyến đi'
+): {
+  tab: GoogleSheetTabSpec;
+  studentRows: any[][];
+} => {
   const tripName = report.trip_name || 'Lộ trình tuyển sinh';
   const tripCode = report.trip_code || report.trip_id || '';
   const createdDate = report.created_at
@@ -17,194 +243,292 @@ export const exportReportToExcel = (report: Report | any) => {
   const totalSchools = report.total_schools || 0;
   const schoolsVisited = report.schools_visited || 0;
   const totalTickets = report.total_tickets || 0;
-
-  // Sheet 1: Báo cáo kết quả công tác
-  const sheetRows: any[][] = [
-    ['BÁO CÁO CÔNG TÁC TUYỂN SINH THỰC ĐỊA'],
-    [],
-    ['1. THÔNG TIN CHUNG'],
-    ['Tên chuyến đi:', tripName],
-    ['Mã chuyến đi:', tripCode],
-    ['Mã chiến dịch liên kết:', report.campaign_id || 'N/A'],
-    ['Thời điểm lập báo cáo:', createdDate],
-    ['Trạng thái chuyến đi:', 'Hoàn thành'],
-    [],
-    ['2. KẾT QUẢ NHANH'],
-    ['Chỉ số đánh giá', 'Kết quả thực đạt', 'Đơn vị tính', 'Ghi chú'],
-    ['Số trường mục tiêu', totalSchools, 'Trường', 'Toàn bộ điểm trường được quy hoạch'],
-    ['Số trường đã tiếp cận thành công', schoolsVisited, 'Trường', 'Đã làm việc và tư vấn trực tiếp'],
-    ['Tổng số phiếu tuyển sinh thu được', totalTickets, 'Phiếu', 'Tổng hợp từ các buổi làm việc thực địa'],
-    [],
-    ['3. BẢNG KẾT QUẢ THỰC ĐỊA CÁC ĐIỂM TRƯỜNG'],
-    [
-      'STT',
-      'Tên trường học',
-      'Địa chỉ',
-      'Thời gian ghé',
-      'Ban Giám Hiệu / Người tiếp đón',
-      'Số phiếu thu',
-      'Ghi chú / Đánh giá thực địa',
-    ],
-  ];
-
   const schools = report.schools_data || [];
+
+  const rows: any[][] = [];
+  const sectionRows: number[] = [];
+  const headerRows: number[] = [];
+  const totalRows: number[] = [];
+
+  const banner = `BÁO CÁO CÔNG TÁC TUYỂN SINH THỰC ĐỊA - ${tripName.toUpperCase()}`;
+  rows.push([banner]);
+  rows.push([]);
+
+  sectionRows.push(rows.length);
+  rows.push(['1. THÔNG TIN CHUNG']);
+  rows.push(['Tên chuyến đi:', tripName]);
+  rows.push(['Mã chuyến đi:', tripCode]);
+  rows.push(['Mã chiến dịch liên kết:', report.campaign_id || 'N/A']);
+  rows.push(['Cán bộ tuyển sinh:', _formatStaffListText(report.assigned_staff, report.leader_name)]);
+  const startPointText = _formatStartPointText(report.start_point);
+  if (startPointText) {
+    rows.push(['Điểm xuất phát:', startPointText]);
+  }
+  rows.push(['Thời điểm lập báo cáo:', createdDate]);
+  rows.push(['Trạng thái chuyến đi:', 'Hoàn thành']);
+  rows.push([]);
+
+  sectionRows.push(rows.length);
+  rows.push(['2. KẾT QUẢ NHANH']);
+  headerRows.push(rows.length);
+  rows.push(['Chỉ số đánh giá', 'Kết quả thực đạt', 'Đơn vị tính', 'Ghi chú']);
+  rows.push(['Số trường mục tiêu', totalSchools, 'Trường', 'Toàn bộ điểm trường được quy hoạch']);
+  rows.push(['Số trường đã tiếp cận thành công', schoolsVisited, 'Trường', 'Đã làm việc và tư vấn trực tiếp']);
+  rows.push(['Tổng số phiếu tuyển sinh thu được', totalTickets, 'Phiếu', 'Tổng hợp từ các buổi làm việc thực địa']);
+  rows.push([]);
+
+  sectionRows.push(rows.length);
+  rows.push(['3. BẢNG KẾT QUẢ THỰC ĐỊA CÁC ĐIỂM TRƯỜNG']);
+  const table3HeaderIdx = rows.length;
+  headerRows.push(table3HeaderIdx);
+  rows.push([
+    'STT',
+    'Tên trường học',
+    'Địa chỉ',
+    'Thời gian ghé',
+    'Ban Giám Hiệu / Người tiếp đón',
+    'Số phiếu thu',
+    'Ghi chú / Đánh giá thực địa',
+  ]);
+
+  const studentRows: any[][] = [];
+
   if (schools.length > 0) {
     schools.forEach((s: any, idx: number) => {
       const ticketsCount =
         s.tickets_collected != null && s.tickets_collected > 0
           ? s.tickets_collected
           : Array.isArray(s.tickets) && s.tickets.length > 0
-            ? ((s.tickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0)) || s.tickets.length)
-            : (report.schools_data && report.schools_data.length === 1 && (report.total_tickets || 0) > 0)
-              ? report.total_tickets
-              : (s.tickets_collected || 0);
+            ? (s.tickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || s.tickets.length)
+            : schools.length === 1 && totalTickets > 0
+              ? totalTickets
+              : s.tickets_collected || 0;
       const visitedTime = s.visited_at
         ? formatDateTime(s.visited_at)
-        : (s.is_visited ? 'Đã hoàn tất' : 'Chưa tiếp cận');
+        : s.is_visited
+          ? 'Đã hoàn tất'
+          : 'Chưa tiếp cận';
 
       const contacts: string[] = [];
       if (s.principal_name) contacts.push(`HT: ${s.principal_name}${s.principal_phone ? ` (${s.principal_phone})` : ''}`);
       if (s.vice_principal_name) contacts.push(`Phó HT: ${s.vice_principal_name}${s.vice_principal_phone ? ` (${s.vice_principal_phone})` : ''}`);
       if (s.representative_name) contacts.push(`Đại diện: ${s.representative_name}`);
       const contactStr = contacts.length > 0 ? contacts.join('; ') : (s.contact_name || s.phone || 'Chưa cập nhật');
-
       const notes = s.notes || s.contact_process || (s.is_visited ? 'Đã hoàn tất tiếp cận và thu phiếu' : 'Chưa tiếp cận');
 
-      sheetRows.push([
-        idx + 1,
-        s.name || '',
-        s.address || 'Chưa có địa chỉ',
-        visitedTime,
-        contactStr,
-        ticketsCount,
-        notes,
-      ]);
+      rows.push([idx + 1, s.name || '', s.address || 'Chưa có địa chỉ', visitedTime, contactStr, ticketsCount, notes]);
+
+      (s.tickets || []).forEach((t: any) => {
+        if (t.student_name || t.source === 'QR_ONLINE') {
+          studentRows.push([
+            studentRows.length + 1,
+            t.student_name || 'Khuyết danh',
+            t.phone || '',
+            t.grade || '12',
+            Array.isArray(t.interested_majors) ? t.interested_majors.join(', ') : (t.interested_majors || ''),
+            s.name || '',
+            tabTitle,
+            t.created_at ? formatDateTime(t.created_at) : '',
+          ]);
+        }
+      });
     });
 
-    sheetRows.push([
-      'TỔNG',
-      `${schools.length} trường`,
-      '',
-      '',
-      '',
-      totalTickets,
-      '',
-    ]);
-  } else {
-    sheetRows.push([1, 'Chưa có thông tin điểm trường', '', '', '', 0, '']);
+    const table3DataEndIdx = rows.length;
+    totalRows.push(rows.length);
+    rows.push(['TỔNG', `${schools.length} trường`, '', '', '', totalTickets, '']);
+
+    const fieldNotes = Array.isArray(report.field_notes) ? report.field_notes : [];
+    if (fieldNotes.length > 0) {
+      rows.push([]);
+      sectionRows.push(rows.length);
+      rows.push(['4. GHI CHÚ THỰC ĐỊA TRONG CHUYẾN ĐI']);
+      headerRows.push(rows.length);
+      rows.push(['STT', 'Điểm trường', 'Phân loại', 'Nội dung ghi chú', 'Người ghi / Thời gian']);
+      fieldNotes.forEach((fn: any, idx: number) => {
+        const metaParts = [fn.author_name, fn.created_at ? formatDateTime(fn.created_at) : ''].filter(Boolean);
+        rows.push([
+          idx + 1,
+          fn.school_name || '',
+          fn.category || 'Ghi chú thực địa',
+          fn.content || '',
+          metaParts.join(' • '),
+        ]);
+      });
+    }
+
+    return {
+      tab: {
+        title: tabTitle,
+        banner_title: banner,
+        rows,
+        section_row_indices: sectionRows,
+        header_row_indices: headerRows,
+        total_row_indices: totalRows,
+        freeze_rows: 1,
+        chart: schools.length > 0
+          ? {
+              title: `Số phiếu thu theo từng điểm trường (${tabTitle})`,
+              chart_type: 'COLUMN',
+              domain_col: 1,
+              series_col: 5,
+              start_row: table3HeaderIdx,
+              end_row: table3DataEndIdx,
+              x_title: 'Điểm trường',
+              y_title: 'Số phiếu thu',
+            }
+          : null,
+      },
+      studentRows,
+    };
   }
 
-  sheetRows.push([]);
-  sheetRows.push(['4. NHẬN XÉT & ĐỀ XUẤT CỦA ĐOÀN CÔNG TÁC']);
-  sheetRows.push(['- Thuận lợi: Ban Giám hiệu các trường nhiệt tình đón tiếp; học sinh chủ động tìm hiểu các chuyên ngành.']);
-  sheetRows.push([`- Tổng số phiếu thu thập được: ${totalTickets} phiếu.`]);
-  sheetRows.push(['- Đề xuất: Bàn giao phiếu thu thập cho bộ phận tuyển sinh tiến hành tư vấn chuyên sâu 1-1.']);
+  rows.push([1, 'Chưa có thông tin điểm trường', '', '', '', 0, '']);
+  return {
+    tab: {
+      title: tabTitle,
+      banner_title: banner,
+      rows,
+      section_row_indices: sectionRows,
+      header_row_indices: headerRows,
+      total_row_indices: totalRows,
+      freeze_rows: 1,
+      chart: null,
+    },
+    studentRows,
+  };
+};
 
-  const ws = XLSX.utils.aoa_to_sheet(sheetRows);
-  ws['!cols'] = [
-    { wch: 6 },
-    { wch: 32 },
-    { wch: 42 },
-    { wch: 22 },
-    { wch: 35 },
-    { wch: 14 },
-    { wch: 45 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws, 'Báo cáo chuyến đi');
-
-  // Kiểm tra nếu có dữ liệu học sinh nộp qua QR, xuất thêm Sheet 2: Danh bạ học sinh
-  const studentRows: any[][] = [
-    ['DANH SÁCH HỌC SINH THU THẬP TỪ MÃ QR ONLINE'],
-    [`Chuyến đi: ${tripName}`],
+const _buildStudentSurveyTab = (studentRows: any[][]): GoogleSheetTabSpec => {
+  const banner = 'DANH SÁCH KHẢO SÁT HỌC SINH';
+  const stuHeader = ['STT', 'Họ và tên', 'Số điện thoại', 'Khối lớp', 'Ngành quan tâm', 'Điểm trường', 'Đợt', 'Thời gian nộp'];
+  const rows: any[][] = [
+    [banner],
     [],
-    ['STT', 'Họ và tên', 'Số điện thoại', 'Khối lớp', 'Ngành quan tâm', 'Điểm trường', 'Thời gian nộp'],
+    stuHeader,
+    ...studentRows,
   ];
-  let studentCount = 0;
-  schools.forEach((s: any) => {
-    const tickets = s.tickets || [];
-    tickets.forEach((t: any) => {
-      if (t.student_name || t.source === 'QR_ONLINE') {
-        studentCount++;
-        studentRows.push([
-          studentCount,
-          t.student_name || 'Khuyết danh',
-          t.phone || '',
-          t.grade || '12',
-          Array.isArray(t.interested_majors) ? t.interested_majors.join(', ') : (t.interested_majors || ''),
-          s.name || '',
-          t.created_at ? formatDateTime(t.created_at) : '',
-        ]);
+  const headerIndices = [2];
+  const sectionIndices: number[] = [];
+
+  const majorCounts: Record<string, number> = {};
+  studentRows.forEach((r) => {
+    const rawMajors = String(r[4] || '').trim();
+    if (!rawMajors) return;
+    rawMajors.split(',').forEach((m) => {
+      const clean = m.trim();
+      if (clean) {
+        majorCounts[clean] = (majorCounts[clean] || 0) + 1;
       }
     });
   });
 
-  if (studentCount > 0) {
-    const wsStudents = XLSX.utils.aoa_to_sheet(studentRows);
-    wsStudents['!cols'] = [
-      { wch: 6 },
-      { wch: 25 },
-      { wch: 15 },
-      { wch: 10 },
-      { wch: 35 },
-      { wch: 30 },
-      { wch: 20 },
-    ];
-    XLSX.utils.book_append_sheet(wb, wsStudents, 'Danh bạ học sinh (QR)');
+  const sortedMajors = Object.entries(majorCounts).sort((a, b) => b[1] - a[1]);
+  let chartSpec: GoogleSheetTabSpec['chart'] = null;
+  if (sortedMajors.length > 0) {
+    rows.push([]);
+    sectionIndices.push(rows.length);
+    rows.push(['', 'THỐNG KÊ NGÀNH HỌC ĐƯỢC QUAN TÂM NHẤT']);
+    const chartHeaderIdx = rows.length;
+    headerIndices.push(chartHeaderIdx);
+    rows.push(['', 'Ngành học', 'Số lượt quan tâm']);
+    sortedMajors.forEach(([major, count]) => {
+      rows.push(['', major, count]);
+    });
+    const chartEndIdx = rows.length;
+    chartSpec = {
+      title: 'Biểu đồ ngành học được quan tâm nhất',
+      chart_type: 'BAR',
+      domain_col: 1,
+      series_col: 2,
+      start_row: chartHeaderIdx,
+      end_row: chartEndIdx,
+      x_title: 'Số lượt quan tâm',
+      y_title: 'Ngành học',
+    };
   }
 
-  const safeTitle = tripName
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9_\- ]/g, '')
-    .trim()
-    .replace(/\s+/g, '_');
-  const nowStr = new Date().toISOString().slice(0, 10);
-  const filename = `Bao_cao_${safeTitle || 'trip'}_${nowStr}.xlsx`;
-
-  XLSX.writeFile(wb, filename);
+  return {
+    title: 'Danh sách khảo sát học sinh',
+    banner_title: banner,
+    rows,
+    header_row_indices: headerIndices,
+    section_row_indices: sectionIndices,
+    total_row_indices: [],
+    freeze_rows: 3,
+    chart: chartSpec,
+  };
 };
 
-/**
- * Xuất file Excel Báo Cáo Tổng Hợp Toàn Chiến Dịch (2 Bảng: Theo đợt + Tích lũy theo trường)
- */
-export const exportCampaignSummaryToExcel = (summary: any) => {
-  const wb = XLSX.utils.book_new();
+const _buildReportTabs = (report: any): GoogleSheetTabSpec[] => {
+  const { tab, studentRows } = _buildSingleReportTab(report, 'Báo cáo chuyến đi');
+  const tabs: GoogleSheetTabSpec[] = [tab];
 
+  const staffTab = _buildStaffStatsTab(report.staff_ticket_stats);
+  if (staffTab) tabs.push(staffTab);
+
+  if (studentRows.length > 0) {
+    tabs.push(_buildStudentSurveyTab(studentRows));
+  }
+  return tabs;
+};
+
+const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): GoogleSheetTabSpec[] => {
   const cName = summary.campaign_name || 'Chiến dịch tuyển sinh';
   const cCode = summary.campaign_code || summary.campaign_id || '';
   const totalRounds = summary.total_rounds || 0;
   const totalSchools = summary.total_schools || 0;
   const totalTickets = summary.total_tickets || 0;
 
-  const rows: any[][] = [
-    ['BÁO CÁO TỔNG HỢP TOÀN CHIẾN DỊCH TUYỂN SINH'],
-    [],
-    ['1. THÔNG TIN CHIẾN DỊCH'],
-    ['Tên chiến dịch:', cName],
-    ['Mã chiến dịch:', cCode],
-    ['Thời gian thực hiện:', summary.start_date ? `${formatDate(summary.start_date)} - ${summary.end_date ? formatDate(summary.end_date) : ''}` : '2026'],
-    ['Quy mô thực hiện:', `${totalRounds} đợt công tác`],
-    ['Số trường mục tiêu:', `${totalSchools} trường`],
-    ['Tổng số phiếu tích lũy:', `${totalTickets} phiếu`],
-    [],
-    ['2. BẢNG 1: TỔNG HỢP TIẾN ĐỘ & PHIẾU THU THEO TỪNG ĐỢT'],
-    [
-      'Đợt',
-      'Mã chuyến đi',
-      'Tên chuyến đi',
-      'Ngày thực hiện',
-      'Trưởng đoàn',
-      'Số trường ghé',
-      'Số phiếu thu',
-      'Trạng thái',
-    ],
-  ];
+  const rows: any[][] = [];
+  const sectionRows: number[] = [];
+  const headerRows: number[] = [];
+  const totalRows: number[] = [];
+
+  const banner = `BÁO CÁO TỔNG HỢP TOÀN CHIẾN DỊCH - ${cName.toUpperCase()}`;
+  rows.push([banner]);
+  rows.push([]);
+
+  sectionRows.push(rows.length);
+  rows.push(['1. THÔNG TIN CHIẾN DỊCH']);
+  rows.push(['Tên chiến dịch:', cName]);
+  rows.push(['Mã chiến dịch:', cCode]);
+  rows.push(['Cán bộ tham gia:', _formatStaffListText(summary.assigned_staff, summary.leader_name)]);
+  const startPointText = _formatStartPointText(summary.start_point);
+  if (startPointText) {
+    rows.push(['Điểm xuất phát:', startPointText]);
+  }
+  rows.push([
+    'Thời gian thực hiện:',
+    summary.start_date
+      ? `${formatDate(summary.start_date)} - ${summary.end_date ? formatDate(summary.end_date) : ''}`
+      : '2026',
+  ]);
+  rows.push(['Quy mô thực hiện:', `${totalRounds} đợt công tác`]);
+  rows.push(['Số trường mục tiêu:', `${totalSchools} trường`]);
+  rows.push(['Tổng số phiếu tích lũy:', `${totalTickets} phiếu`]);
+  rows.push([]);
+
+  sectionRows.push(rows.length);
+  rows.push(['2. BẢNG 1: TỔNG HỢP TIẾN ĐỘ & PHIẾU THU THEO TỪNG ĐỢT']);
+  const table1HeaderIdx = rows.length;
+  headerRows.push(table1HeaderIdx);
+  rows.push([
+    'Đợt',
+    'Mã chuyến đi',
+    'Tên chuyến đi',
+    'Ngày thực hiện',
+    'Trưởng đoàn',
+    'Số trường ghé',
+    'Số phiếu thu',
+    'Trạng thái',
+  ]);
 
   const rounds = summary.rounds_data || [];
   if (rounds.length > 0) {
-    rounds.forEach((r: any) => {
+    rounds.forEach((r: any, idx: number) => {
       rows.push([
-        r.round_name || `Đợt ${r.round_number}`,
+        r.round_name || `Đợt ${r.round_number || idx + 1}`,
         r.trip_code || r.trip_id || '',
         r.trip_name || '',
         r.date ? formatDate(r.date) : '',
@@ -214,87 +538,124 @@ export const exportCampaignSummaryToExcel = (summary: any) => {
         r.status || 'Hoàn thành',
       ]);
     });
-    rows.push([
-      'TỔNG CỘNG',
-      '',
-      `${totalRounds} đợt công tác`,
-      '',
-      '',
-      `${totalSchools} trường`,
-      totalTickets,
-      '',
-    ]);
   } else {
     rows.push(['Không có đợt công tác nào', '', '', '', '', 0, 0, '']);
   }
+  const table1DataEndIdx = rows.length;
+  if (rounds.length > 0) {
+    totalRows.push(rows.length);
+    rows.push(['TỔNG CỘNG', '', `${totalRounds} đợt công tác`, '', '', `${totalSchools} trường`, totalTickets, '']);
+  }
 
+  const schoolsSummary = summary.schools_data || summary.schools_summary || [];
   rows.push([]);
+  sectionRows.push(rows.length);
   rows.push(['3. BẢNG 2: TỔNG HỢP KẾT QUẢ TÍCH LŨY THEO TỪNG ĐIỂM TRƯỜNG']);
-  rows.push([
-    'STT',
-    'Tên trường học',
-    'Địa chỉ',
-    'Các đợt đã ghé',
-    'Tổng phiếu thu tích lũy',
-    'Ban Giám Hiệu / Người liên hệ',
-    'Ghi chú đánh giá chung',
-  ]);
-
-  const schools = summary.schools_data || [];
-  if (schools.length > 0) {
-    schools.forEach((s: any, idx: number) => {
+  headerRows.push(rows.length);
+  rows.push(['STT', 'Tên trường học', 'Địa chỉ', 'Các đợt đã ghé', 'Tổng phiếu thu tích lũy', 'Người liên hệ', 'Ghi chú']);
+  if (schoolsSummary.length > 0) {
+    schoolsSummary.forEach((s: any, idx: number) => {
+      const roundsVisitedText =
+        s.rounds_display ||
+        (Array.isArray(s.visited_rounds) && s.visited_rounds.length > 0 ? s.visited_rounds.join(', ') : '') ||
+        (Array.isArray(s.rounds_visited) && s.rounds_visited.length > 0 ? s.rounds_visited.join(', ') : 'Chưa ghé');
       rows.push([
         idx + 1,
         s.name || '',
-        s.address || 'Chưa có địa chỉ',
-        s.rounds_display || `${s.total_visits || 0} lần`,
+        s.address || '',
+        roundsVisitedText,
         s.total_tickets || 0,
-        s.contact_person || 'Chưa cập nhật',
+        s.contact_person || '',
         s.notes || '',
       ]);
     });
-    rows.push([
-      'TỔNG',
-      `${schools.length} trường đối tác`,
-      '',
-      '',
-      totalTickets,
-      '',
-      '',
-    ]);
+    totalRows.push(rows.length);
+    rows.push(['TỔNG', `${schoolsSummary.length} trường`, '', '', totalTickets, '', '']);
   } else {
     rows.push([1, 'Chưa có dữ liệu trường học', '', '', 0, '', '']);
   }
 
   rows.push([]);
+  sectionRows.push(rows.length);
   rows.push(['4. ĐÁNH GIÁ CHUNG TOÀN CHIẾN DỊCH']);
   rows.push([`- Toàn chiến dịch đã hoàn thành ${totalRounds} đợt công tác tại ${totalSchools} điểm trường đối tác.`]);
   rows.push([`- Tổng số phiếu tuyển sinh thu được: ${totalTickets} phiếu.`]);
   rows.push(['- Chiến dịch đạt hiệu quả cao, các điểm trường đều duy trì mối quan hệ hợp tác tốt đẹp với nhà trường.']);
 
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [
-    { wch: 14 },
-    { wch: 30 },
-    { wch: 38 },
-    { wch: 24 },
-    { wch: 22 },
-    { wch: 32 },
-    { wch: 16 },
-    { wch: 18 },
+  const sheets: GoogleSheetTabSpec[] = [
+    {
+      title: 'Tổng hợp',
+      banner_title: banner,
+      rows,
+      section_row_indices: sectionRows,
+      header_row_indices: headerRows,
+      total_row_indices: totalRows,
+      freeze_rows: 1,
+      chart: rounds.length > 0
+        ? {
+            title: 'Biểu đồ số phiếu thu theo từng đợt',
+            chart_type: 'COLUMN',
+            domain_col: 0,
+            series_col: 6,
+            start_row: table1HeaderIdx,
+            end_row: table1DataEndIdx,
+            x_title: 'Đợt công tác',
+            y_title: 'Số phiếu thu',
+          }
+        : null,
+    },
   ];
-  XLSX.utils.book_append_sheet(wb, ws, 'Tổng hợp toàn chiến dịch');
 
-  const safeTitle = cName
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9_\- ]/g, '')
-    .trim()
-    .replace(/\s+/g, '_');
+  const staffTab = _buildStaffStatsTab(summary.staff_ticket_stats);
+  if (staffTab) {
+    sheets.push(staffTab);
+  }
+
+  const allStudentRows: any[][] = [];
+  roundReports.forEach((rep, idx) => {
+    if (!rep) return;
+    const roundMeta = rounds[idx];
+    const tabName = roundMeta?.round_name || `Đợt ${roundMeta?.round_number || idx + 1}`;
+    const { tab, studentRows } = _buildSingleReportTab(rep, tabName);
+    sheets.push(tab);
+    studentRows.forEach((sr) => {
+      allStudentRows.push([allStudentRows.length + 1, ...sr.slice(1)]);
+    });
+  });
+
+  if (allStudentRows.length > 0) {
+    sheets.push(_buildStudentSurveyTab(allStudentRows));
+  }
+
+  return sheets;
+};
+
+/**
+ * Xuất file Excel báo cáo chuyến đi lẻ (đồng bộ hoàn toàn với Google Sheets & trang Báo cáo)
+ */
+export const exportReportToExcel = (report: any) => {
+  const wb = XLSX.utils.book_new();
+  const tabs = _buildReportTabs(report);
+  tabs.forEach((tab) => _appendTabToWorkbook(wb, tab));
+
+  const tripName = report.trip_name || 'Lộ trình tuyển sinh';
+  const safeTitle = _sanitizeFileTitle(tripName, 'trip');
   const nowStr = new Date().toISOString().slice(0, 10);
-  const filename = `Bao_cao_tong_hop_${safeTitle || 'campaign'}_${nowStr}.xlsx`;
+  XLSX.writeFile(wb, `Bao_cao_${safeTitle}_${nowStr}.xlsx`);
+};
 
-  XLSX.writeFile(wb, filename);
+/**
+ * Xuất file Excel Báo Cáo Tổng Hợp Toàn Chiến Dịch (đồng bộ hoàn toàn với Google Sheets & trang Báo cáo)
+ */
+export const exportCampaignSummaryToExcel = (summary: any, roundReports: any[] = []) => {
+  const wb = XLSX.utils.book_new();
+  const tabs = _buildCampaignSummaryTabs(summary, roundReports);
+  tabs.forEach((tab) => _appendTabToWorkbook(wb, tab));
+
+  const cName = summary.campaign_name || 'Chiến dịch tuyển sinh';
+  const safeTitle = _sanitizeFileTitle(cName, 'campaign');
+  const nowStr = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(wb, `Bao_cao_tong_hop_${safeTitle}_${nowStr}.xlsx`);
 };
 
 /**
@@ -361,369 +722,26 @@ export const exportSurveyResponsesToExcel = (responses: any[], title = 'Danh_sac
   XLSX.writeFile(wb, safeFilename);
 };
 
-const _buildSingleReportTab = (report: Report | any, tabTitle: string = 'Báo cáo chuyến đi'): {
-  tab: GoogleSheetTabSpec;
-  studentRows: any[][];
-} => {
-  const tripName = report.trip_name || 'Lộ trình tuyển sinh';
-  const tripCode = report.trip_code || report.trip_id || '';
-  const createdDate = report.created_at
-    ? formatDateTime(report.created_at)
-    : formatDateTime(new Date());
-
-  const totalSchools = report.total_schools || 0;
-  const schoolsVisited = report.schools_visited || 0;
-  const totalTickets = report.total_tickets || 0;
-  const schools = report.schools_data || [];
-
-  const rows: any[][] = [];
-  const sectionRows: number[] = [];
-  const headerRows: number[] = [];
-  const totalRows: number[] = [];
-
-  const banner = `BÁO CÁO CÔNG TÁC TUYỂN SINH THỰC ĐỊA - ${tripName.toUpperCase()}`;
-  rows.push([banner]);
-  rows.push([]);
-
-  sectionRows.push(rows.length);
-  rows.push(['1. THÔNG TIN CHUNG']);
-  rows.push(['Tên chuyến đi:', tripName]);
-  rows.push(['Mã chuyến đi:', tripCode]);
-  rows.push(['Mã chiến dịch liên kết:', report.campaign_id || 'N/A']);
-  rows.push(['Thời điểm lập báo cáo:', createdDate]);
-  rows.push(['Trạng thái chuyến đi:', 'Hoàn thành']);
-  rows.push([]);
-
-  sectionRows.push(rows.length);
-  rows.push(['2. KẾT QUẢ NHANH']);
-  headerRows.push(rows.length);
-  rows.push(['Chỉ số đánh giá', 'Kết quả thực đạt', 'Đơn vị tính', 'Ghi chú']);
-  rows.push(['Số trường mục tiêu', totalSchools, 'Trường', 'Toàn bộ điểm trường được quy hoạch']);
-  rows.push(['Số trường đã tiếp cận thành công', schoolsVisited, 'Trường', 'Đã làm việc và tư vấn trực tiếp']);
-  rows.push(['Tổng số phiếu tuyển sinh thu được', totalTickets, 'Phiếu', 'Tổng hợp từ các buổi làm việc thực địa']);
-  rows.push([]);
-
-  sectionRows.push(rows.length);
-  rows.push(['3. BẢNG KẾT QUẢ THỰC ĐỊA CÁC ĐIỂM TRƯỜNG']);
-  const table3HeaderIdx = rows.length;
-  headerRows.push(table3HeaderIdx);
-  rows.push([
-    'STT',
-    'Tên trường học',
-    'Địa chỉ',
-    'Thời gian ghé',
-    'Số phiếu thu',
-  ]);
-
-  const studentRows: any[][] = [];
-
-  if (schools.length > 0) {
-    schools.forEach((s: any, idx: number) => {
-      const ticketsCount =
-        s.tickets_collected != null && s.tickets_collected > 0
-          ? s.tickets_collected
-          : Array.isArray(s.tickets) && s.tickets.length > 0
-            ? ((s.tickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0)) || s.tickets.length)
-            : (schools.length === 1 && totalTickets > 0)
-              ? totalTickets
-              : (s.tickets_collected || 0);
-      const visitedTime = s.visited_at
-        ? formatDateTime(s.visited_at)
-        : (s.is_visited ? 'Đã hoàn tất' : 'Chưa tiếp cận');
-
-      rows.push([idx + 1, s.name || '', s.address || 'Chưa có địa chỉ', visitedTime, ticketsCount]);
-
-      (s.tickets || []).forEach((t: any) => {
-        if (t.student_name || t.source === 'QR_ONLINE') {
-          studentRows.push([
-            studentRows.length + 1,
-            t.student_name || 'Khuyết danh',
-            t.phone || '',
-            t.grade || '12',
-            Array.isArray(t.interested_majors) ? t.interested_majors.join(', ') : (t.interested_majors || ''),
-            s.name || '',
-            tabTitle,
-            t.created_at ? formatDateTime(t.created_at) : '',
-          ]);
-        }
-      });
-    });
-
-    const table3DataEndIdx = rows.length;
-    totalRows.push(rows.length);
-    rows.push(['TỔNG', `${schools.length} trường`, '', '', totalTickets]);
-
-    const fieldNotes = Array.isArray(report.field_notes) ? report.field_notes : [];
-    if (fieldNotes.length > 0) {
-      rows.push([]);
-      sectionRows.push(rows.length);
-      rows.push(['4. GHI CHÚ THỰC ĐỊA TRONG CHUYẾN ĐI']);
-      headerRows.push(rows.length);
-      rows.push(['STT', 'Điểm trường', 'Phân loại', 'Nội dung ghi chú', 'Người ghi / Thời gian']);
-      fieldNotes.forEach((fn: any, idx: number) => {
-        const metaParts = [fn.author_name, fn.created_at ? formatDateTime(fn.created_at) : ''].filter(Boolean);
-        rows.push([
-          idx + 1,
-          fn.school_name || '',
-          fn.category || 'Ghi chú thực địa',
-          fn.content || '',
-          metaParts.join(' • '),
-        ]);
-      });
-    }
-
-    return {
-      tab: {
-        title: tabTitle,
-        banner_title: banner,
-        rows,
-        section_row_indices: sectionRows,
-        header_row_indices: headerRows,
-        total_row_indices: totalRows,
-        freeze_rows: 1,
-        chart: schools.length > 0 ? {
-          title: `Số phiếu thu theo từng điểm trường (${tabTitle})`,
-          chart_type: 'COLUMN',
-          domain_col: 1,
-          series_col: 4,
-          start_row: table3HeaderIdx,
-          end_row: table3DataEndIdx,
-          x_title: 'Điểm trường',
-          y_title: 'Số phiếu thu',
-        } : null,
-      },
-      studentRows,
-    };
-  }
-
-  rows.push([1, 'Chưa có thông tin điểm trường', '', '', 0]);
-  return {
-    tab: {
-      title: tabTitle,
-      banner_title: banner,
-      rows,
-      section_row_indices: sectionRows,
-      header_row_indices: headerRows,
-      total_row_indices: totalRows,
-      freeze_rows: 1,
-      chart: null,
-    },
-    studentRows,
-  };
-};
-
-const _buildStudentSurveyTab = (studentRows: any[][]): GoogleSheetTabSpec => {
-  const banner = 'DANH SÁCH KHẢO SÁT HỌC SINH';
-  const stuHeader = ['STT', 'Họ và tên', 'Số điện thoại', 'Khối lớp', 'Ngành quan tâm', 'Điểm trường', 'Đợt', 'Thời gian nộp'];
-  const rows: any[][] = [
-    [banner],
-    [],
-    stuHeader,
-    ...studentRows,
-  ];
-  const headerIndices = [2];
-  const sectionIndices: number[] = [];
-
-  // Thống kê ngành học được quan tâm nhất
-  const majorCounts: Record<string, number> = {};
-  studentRows.forEach((r) => {
-    const rawMajors = String(r[4] || '').trim();
-    if (!rawMajors) return;
-    rawMajors.split(',').forEach((m) => {
-      const clean = m.trim();
-      if (clean) {
-        majorCounts[clean] = (majorCounts[clean] || 0) + 1;
-      }
-    });
-  });
-
-  const sortedMajors = Object.entries(majorCounts).sort((a, b) => b[1] - a[1]);
-  let chartSpec: GoogleSheetTabSpec['chart'] = null;
-  if (sortedMajors.length > 0) {
-    rows.push([]);
-    sectionIndices.push(rows.length);
-    rows.push(['', 'THỐNG KÊ NGÀNH HỌC ĐƯỢC QUAN TÂM NHẤT']);
-    const chartHeaderIdx = rows.length;
-    headerIndices.push(chartHeaderIdx);
-    rows.push(['', 'Ngành học', 'Số lượt quan tâm']);
-    sortedMajors.forEach(([major, count]) => {
-      rows.push(['', major, count]);
-    });
-    const chartEndIdx = rows.length;
-    chartSpec = {
-      title: 'Biểu đồ ngành học được quan tâm nhất',
-      chart_type: 'BAR',
-      domain_col: 1,
-      series_col: 2,
-      start_row: chartHeaderIdx,
-      end_row: chartEndIdx,
-      x_title: 'Số lượt quan tâm',
-      y_title: 'Ngành học',
-    };
-  }
-
-  return {
-    title: 'Danh sách khảo sát học sinh',
-    banner_title: banner,
-    rows,
-    header_row_indices: headerIndices,
-    section_row_indices: sectionIndices,
-    total_row_indices: [],
-    freeze_rows: 3,
-    chart: chartSpec,
-  };
-};
-
-export const buildReportGoogleSheetPayload = (report: Report | any) => {
+export const buildReportGoogleSheetPayload = (report: any) => {
   const tripName = report.trip_name || 'Lộ trình tuyển sinh';
   const dateLabel = report.created_at ? formatDate(report.created_at) : formatDate(new Date());
-  const { tab, studentRows } = _buildSingleReportTab(report, 'Báo cáo chuyến đi');
-  const sheets: GoogleSheetTabSpec[] = [tab];
-
-  if (studentRows.length > 0) {
-    sheets.push(_buildStudentSurveyTab(studentRows));
-  }
 
   return {
     file_name: `Bao_cao_${tripName}_${dateLabel}`,
     campaign_name: report.campaign_name || tripName,
     date_label: dateLabel,
-    sheets,
+    sheets: _buildReportTabs(report),
   };
 };
 
 export const buildCampaignSummaryGoogleSheetPayload = (summary: any, roundReports: any[] = []) => {
   const cName = summary.campaign_name || 'Chiến dịch tuyển sinh';
-  const cCode = summary.campaign_code || summary.campaign_id || '';
-  const totalRounds = summary.total_rounds || 0;
-  const totalSchools = summary.total_schools || 0;
-  const totalTickets = summary.total_tickets || 0;
   const dateLabel = summary.start_date ? formatDate(summary.start_date) : formatDate(new Date());
-
-  const rows: any[][] = [];
-  const sectionRows: number[] = [];
-  const headerRows: number[] = [];
-  const totalRows: number[] = [];
-
-  const banner = `BÁO CÁO TỔNG HỢP TOÀN CHIẾN DỊCH - ${cName.toUpperCase()}`;
-  rows.push([banner]);
-  rows.push([]);
-
-  sectionRows.push(rows.length);
-  rows.push(['1. THÔNG TIN CHIẾN DỊCH']);
-  rows.push(['Tên chiến dịch:', cName]);
-  rows.push(['Mã chiến dịch:', cCode]);
-  rows.push([
-    'Thời gian thực hiện:',
-    summary.start_date
-      ? `${formatDate(summary.start_date)} - ${summary.end_date ? formatDate(summary.end_date) : ''}`
-      : '2026',
-  ]);
-  rows.push(['Quy mô thực hiện:', `${totalRounds} đợt công tác`]);
-  rows.push(['Số trường mục tiêu:', `${totalSchools} trường`]);
-  rows.push(['Tổng số phiếu tích lũy:', `${totalTickets} phiếu`]);
-  rows.push([]);
-
-  sectionRows.push(rows.length);
-  rows.push(['2. BẢNG 1: TỔNG HỢP TIẾN ĐỘ & PHIẾU THU THEO TỪNG ĐỢT']);
-  const table1HeaderIdx = rows.length;
-  headerRows.push(table1HeaderIdx);
-  rows.push([
-    'Đợt',
-    'Mã chuyến đi',
-    'Tên chuyến đi',
-    'Ngày thực hiện',
-    'Trưởng đoàn',
-    'Số trường ghé',
-    'Số phiếu thu',
-    'Trạng thái',
-  ]);
-
-  const rounds = summary.rounds_data || [];
-  if (rounds.length > 0) {
-    rounds.forEach((r: any, idx: number) => {
-      rows.push([
-        r.round_name || `Đợt ${r.round_number || idx + 1}`,
-        r.trip_code || r.trip_id || '',
-        r.trip_name || '',
-        r.date ? formatDate(r.date) : '',
-        r.leader_name || 'Chưa phân công',
-        r.schools_count || 0,
-        r.tickets_collected || 0,
-        r.status || 'Hoàn thành',
-      ]);
-    });
-  } else {
-    rows.push(['Không có đợt công tác nào', '', '', '', '', 0, 0, '']);
-  }
-  const table1DataEndIdx = rows.length;
-  if (rounds.length > 0) {
-    totalRows.push(rows.length);
-    rows.push(['TỔNG CỘNG', '', `${totalRounds} đợt công tác`, '', '', `${totalSchools} trường`, totalTickets, '']);
-  }
-
-  const schoolsSummary = summary.schools_summary || [];
-  if (schoolsSummary.length > 0) {
-    rows.push([]);
-    sectionRows.push(rows.length);
-    rows.push(['3. BẢNG 2: TỔNG HỢP KẾT QUẢ TÍCH LŨY THEO TỪNG ĐIỂM TRƯỜNG']);
-    headerRows.push(rows.length);
-    rows.push(['STT', 'Tên trường học', 'Địa chỉ', 'Các đợt đã ghé', 'Tổng phiếu thu tích lũy']);
-    schoolsSummary.forEach((s: any, idx: number) => {
-      rows.push([
-        idx + 1,
-        s.name || '',
-        s.address || '',
-        (s.rounds_visited || []).join(', '),
-        s.total_tickets || 0,
-      ]);
-    });
-  }
-
-  const sheets: GoogleSheetTabSpec[] = [
-    {
-      title: 'Tổng hợp',
-      banner_title: banner,
-      rows,
-      section_row_indices: sectionRows,
-      header_row_indices: headerRows,
-      total_row_indices: totalRows,
-      freeze_rows: 1,
-      chart: rounds.length > 0 ? {
-        title: 'Biểu đồ số phiếu thu theo từng đợt',
-        chart_type: 'COLUMN',
-        domain_col: 0,
-        series_col: 6,
-        start_row: table1HeaderIdx,
-        end_row: table1DataEndIdx,
-        x_title: 'Đợt công tác',
-        y_title: 'Số phiếu thu',
-      } : null,
-    },
-  ];
-
-  // Thêm các sheet con: Đợt 1 | Đợt 2 | ...
-  const allStudentRows: any[][] = [];
-  roundReports.forEach((rep, idx) => {
-    if (!rep) return;
-    const roundMeta = rounds[idx];
-    const tabName = roundMeta?.round_name || `Đợt ${roundMeta?.round_number || idx + 1}`;
-    const { tab, studentRows } = _buildSingleReportTab(rep, tabName);
-    sheets.push(tab);
-    studentRows.forEach((sr) => {
-      allStudentRows.push([allStudentRows.length + 1, ...sr.slice(1)]);
-    });
-  });
-
-  if (allStudentRows.length > 0) {
-    sheets.push(_buildStudentSurveyTab(allStudentRows));
-  }
 
   return {
     file_name: `Bao_cao_tong_hop_${cName}_${dateLabel}`,
     campaign_name: cName,
     date_label: dateLabel,
-    sheets,
+    sheets: _buildCampaignSummaryTabs(summary, roundReports),
   };
 };
-

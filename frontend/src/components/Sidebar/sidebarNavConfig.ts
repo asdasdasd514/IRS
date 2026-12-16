@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   StickyNote,
   History,
+  MessageCircle,
   LucideIcon
 } from 'lucide-react';
 import { UserRole } from '../../types';
@@ -128,6 +129,13 @@ export const NAV_GROUPS: NavGroupConfig[] = [
         label: 'Nhật ký hệ thống',
         path: '/admin/logs',
         icon: ClipboardList,
+        roles: ['admin'],
+      },
+      {
+        id: 'zalo-bot',
+        label: 'Zalo Bot',
+        path: '/admin/zalo',
+        icon: MessageCircle,
         roles: ['admin'],
       },
     ],

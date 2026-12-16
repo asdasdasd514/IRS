@@ -224,6 +224,8 @@ class TripService:
                     "is_visited": bool(dest.get("is_visited", False)),
                     "visited_at": dest.get("visited_at"),
                     "preferred_visit_time": dest.get("preferred_visit_time"),
+                    "estimated_arrival_time": dest.get("estimated_arrival_time"),
+                    "departure_time": dest.get("departure_time"),
                     "visit_duration_minutes": dest.get("visit_duration_minutes") or 60,
                     "notes": dest.get("notes") or "",
                     "visit_logs": [],
@@ -247,6 +249,11 @@ class TripService:
                     )
                 cursor = db.campaign_waypoints.find({"trip_id": trip_id, "is_deleted": {"$ne": True}}).sort("visit_order", 1)
                 waypoints = await cursor.to_list(length=1000)
+
+        if waypoints and any(not w.get("is_visited") and not w.get("estimated_arrival_time") for w in waypoints):
+            await self.recalculate_trip_schedule(db, trip_id)
+            cursor = db.campaign_waypoints.find({"trip_id": trip_id, "is_deleted": {"$ne": True}}).sort("visit_order", 1)
+            waypoints = await cursor.to_list(length=1000)
 
         # 1. Batch load toàn bộ thông tin trường học từ schools nếu có school_id (Tránh N+1 query)
         school_ids = [w["school_id"] for w in waypoints if w.get("school_id")]
@@ -477,6 +484,8 @@ class TripService:
                     "is_visited": bool(dest.get("is_visited", False)),
                     "visited_at": dest.get("visited_at"),
                     "preferred_visit_time": dest.get("preferred_visit_time"),
+                    "estimated_arrival_time": dest.get("estimated_arrival_time"),
+                    "departure_time": dest.get("departure_time"),
                     "visit_duration_minutes": dest.get("visit_duration_minutes") or 60,
                     "notes": dest.get("notes") or "",
                     "visit_logs": [],
@@ -549,6 +558,7 @@ class TripService:
 
         # Xóa cache next-hop của trip để tính toán đề xuất điểm dừng chân màu ĐỎ ngay lập tức
         api_response_cache.clear_prefix(f"nexthop:{trip_id}")
+        await self.recalculate_trip_schedule(db, trip_id)
 
         # Ghi nhật ký hệ thống: Thêm điểm dừng (gom vào session nếu đang trong đợt chỉnh sửa)
         try:
@@ -600,6 +610,14 @@ class TripService:
         if updated_wp and updated_wp.get("school_id"):
             await sync_waypoint_to_school(db, updated_wp["school_id"], update_dict)
 
+        if updated_wp and updated_wp.get("trip_id") and any(
+            k in update_dict for k in ("visit_order", "preferred_visit_time", "visit_duration_minutes", "lat", "lng")
+        ):
+            await self.recalculate_trip_schedule(db, updated_wp["trip_id"])
+            reloaded = await db.campaign_waypoints.find_one({"id": waypoint_id})
+            if reloaded:
+                updated_wp = reloaded
+
         # Ghi nhật ký hệ thống: Cập nhật điểm dừng
         try:
             if updated_wp:
@@ -640,6 +658,8 @@ class TripService:
                 {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
             )
         api_response_cache.clear()
+        if wp_to_delete and wp_to_delete.get("trip_id"):
+            await self.recalculate_trip_schedule(db, wp_to_delete["trip_id"])
 
         # Ghi nhật ký hệ thống: Xóa điểm dừng
         try:
@@ -660,6 +680,105 @@ class TripService:
             logger.warning(f"Error logging delete_waypoint: {log_err}")
 
         return res.modified_count > 0
+
+    async def recalculate_trip_schedule(self, db, trip_id: str) -> None:
+        """Tính lại estimated_arrival_time và departure_time theo đúng thứ tự visit_order hiện tại."""
+        trip = await db.admission_trips.find_one({"id": trip_id, "is_deleted": {"$ne": True}})
+        if not trip:
+            return
+        waypoints = await db.campaign_waypoints.find(
+            {"trip_id": trip_id, "is_deleted": {"$ne": True}}
+        ).sort("visit_order", 1).to_list(length=1000)
+        if not waypoints:
+            return
+
+        start_pt = trip.get("start_point") or {}
+        if (start_pt.get("lat") is None or start_pt.get("lng") is None) and trip.get("campaign_id"):
+            camp = await db.campaigns.find_one({"id": trip["campaign_id"]}, {"start_point": 1})
+            if camp and camp.get("start_point"):
+                start_pt = camp["start_point"]
+
+        def parse_hhmm(val: Any) -> Optional[int]:
+            s = str(val or "").strip()
+            if not s or ":" not in s:
+                return None
+            try:
+                ch, cm = s.split(":", 1)
+                ch_i, cm_i = int(ch), int(cm)
+                if 0 <= ch_i < 24 and 0 <= cm_i < 60:
+                    return ch_i * 60 + cm_i
+            except (ValueError, TypeError):
+                return None
+            return None
+
+        def fmt_hhmm(mins: int) -> str:
+            h = (mins // 60) % 24
+            m = mins % 60
+            return f"{h:02d}:{m:02d}"
+
+        curr_lat = float(start_pt.get("lat") if start_pt.get("lat") is not None else waypoints[0].get("lat", 0.0))
+        curr_lng = float(start_pt.get("lng") if start_pt.get("lng") is not None else waypoints[0].get("lng", 0.0))
+
+        start_mins = parse_hhmm(start_pt.get("departure_time") or start_pt.get("start_departure_time"))
+        if start_mins is None:
+            start_mins = 7 * 60 + 30
+
+        lunch_enabled = start_pt.get("lunch_break_enabled")
+        if lunch_enabled is None:
+            lunch_enabled = True
+        lunch_start = parse_hhmm(start_pt.get("lunch_break_start") or "11:30") if lunch_enabled else None
+        lunch_end = parse_hhmm(start_pt.get("lunch_break_end") or "13:30") if lunch_enabled else None
+        if lunch_start is not None and lunch_end is not None and lunch_start >= lunch_end:
+            lunch_start = None
+            lunch_end = None
+
+        cursor_mins = start_mins
+        now = datetime.now(timezone.utc)
+        for wp in waypoints:
+            w_lat = float(wp.get("lat", 0.0))
+            w_lng = float(wp.get("lng", 0.0))
+            leg_res = routing_service.get_osrm_single_leg_optimized((curr_lat, curr_lng), (w_lat, w_lng))
+            if leg_res and leg_res.get("duration_seconds") is not None:
+                dist_m = float(leg_res.get("distance_meters") or 0.0)
+                dur_s = float(leg_res.get("duration_seconds") or 0.0)
+            else:
+                dist_m = routing_service._haversine(curr_lat, curr_lng, w_lat, w_lng) * 1.25
+                dur_s = routing_service.calculate_vietnam_travel_duration_seconds(dist_m)
+            travel_mins = max(1, round(dur_s / 60)) if dist_m > 50 else 0
+            stay_mins = int(wp.get("visit_duration_minutes") or (20 if str(wp.get("type", "")).upper() == "REST_STOP" else 60))
+
+            if wp.get("is_visited") and wp.get("visited_at"):
+                try:
+                    vt = wp["visited_at"]
+                    if isinstance(vt, str):
+                        vt = datetime.fromisoformat(vt.replace("Z", "+00:00"))
+                    vn_vt = vt.astimezone(timezone(timedelta(hours=7)))
+                    arr_mins = vn_vt.hour * 60 + vn_vt.minute
+                except Exception:
+                    arr_mins = cursor_mins + travel_mins
+                dep_mins = arr_mins + stay_mins
+            else:
+                earliest = cursor_mins + travel_mins
+                pref_mins = parse_hhmm(wp.get("preferred_visit_time"))
+                if pref_mins is not None:
+                    arr_mins = pref_mins if earliest <= pref_mins else earliest
+                else:
+                    arr_mins = ((earliest + 4) // 5) * 5
+                    if lunch_start is not None and lunch_end is not None:
+                        if lunch_start <= arr_mins < lunch_end or (
+                            arr_mins < lunch_end and (arr_mins + stay_mins) > (lunch_start + 15)
+                        ):
+                            arr_mins = lunch_end
+                dep_mins = arr_mins + stay_mins
+
+            arr_str = fmt_hhmm(arr_mins)
+            dep_str = fmt_hhmm(dep_mins)
+            await db.campaign_waypoints.update_one(
+                {"_id": wp["_id"]},
+                {"$set": {"estimated_arrival_time": arr_str, "departure_time": dep_str, "updated_at": now}},
+            )
+            cursor_mins = dep_mins
+            curr_lat, curr_lng = w_lat, w_lng
 
     async def check_in(self, trip_id: str, checkin_data: CheckInRequest, max_distance: float = 200.0, actor_user: Optional[dict] = None) -> CheckInResponse:
         db = get_database()

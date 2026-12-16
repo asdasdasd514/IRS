@@ -1,31 +1,33 @@
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
-import { HomePage } from './pages/Home/HomePage';
-import { TripMapPage } from './pages/TripMap/TripMapPage';
-import { CreateTripPage } from './pages/CreateTrip/CreateTripPage';
-import { EditTripPage } from './pages/EditTrip/EditTripPage';
-import { LoginPage } from './pages/Auth/Login/LoginPage';
-import { RegisterPage } from './pages/Auth/Register/RegisterPage';
-import { AdminDashboardPage } from './pages/Admin/Dashboard/AdminDashboardPage';
-import { AdminMapPage } from './pages/Admin/Map/AdminMapPage';
-import { AdminCampaignsPage } from './pages/Admin/Campaigns/AdminCampaignsPage';
-import { AdminLocationsPage } from './pages/Admin/Locations/AdminLocationsPage';
-import { AdminSchoolDetailPage } from './pages/Admin/Locations/AdminSchoolDetailPage';
-import { AdminMembersPage } from './pages/Admin/Members/AdminMembersPage';
-import { AdminLogsPage } from './pages/Admin/Logs/AdminLogsPage';
-import { ReportPage } from './pages/Report/ReportPage';
-import { ReportsListPage } from './pages/ReportsList/ReportsListPage';
-import { StaffCampaignsPage } from './pages/Staff/StaffCampaignsPage';
-import { PublicSurveyPage } from './pages/PublicSurvey/PublicSurveyPage';
-import { AdminSurveysPage } from './pages/Admin/Surveys/AdminSurveysPage';
-import { AdminNotesPage } from './pages/Admin/Notes/AdminNotesPage';
-import { AdminVisitsPage } from './pages/Admin/Visits/AdminVisitsPage';
-import { AdminSettingsPage } from './pages/Admin/Settings/AdminSettingsPage';
-import { TripQrPage } from './pages/TripQr/TripQrPage';
+import { Suspense, lazy, useEffect } from 'react';
 import { MainLayout } from './layouts/MainLayout';
 import { useAppStore } from './store/useAppStore';
 import { authApi } from './services/api';
 import { SplitShutterTransition } from './components/common/SplitShutterTransition';
+
+const HomePage = lazy(() => import('./pages/Home/HomePage').then((m) => ({ default: m.HomePage })));
+const TripMapPage = lazy(() => import('./pages/TripMap/TripMapPage').then((m) => ({ default: m.TripMapPage })));
+const CreateTripPage = lazy(() => import('./pages/CreateTrip/CreateTripPage').then((m) => ({ default: m.CreateTripPage })));
+const EditTripPage = lazy(() => import('./pages/EditTrip/EditTripPage').then((m) => ({ default: m.EditTripPage })));
+const LoginPage = lazy(() => import('./pages/Auth/Login/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/Auth/Register/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const AdminDashboardPage = lazy(() => import('./pages/Admin/Dashboard/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
+const AdminMapPage = lazy(() => import('./pages/Admin/Map/AdminMapPage').then((m) => ({ default: m.AdminMapPage })));
+const AdminCampaignsPage = lazy(() => import('./pages/Admin/Campaigns/AdminCampaignsPage').then((m) => ({ default: m.AdminCampaignsPage })));
+const AdminLocationsPage = lazy(() => import('./pages/Admin/Locations/AdminLocationsPage').then((m) => ({ default: m.AdminLocationsPage })));
+const AdminSchoolDetailPage = lazy(() => import('./pages/Admin/Locations/AdminSchoolDetailPage').then((m) => ({ default: m.AdminSchoolDetailPage })));
+const AdminMembersPage = lazy(() => import('./pages/Admin/Members/AdminMembersPage').then((m) => ({ default: m.AdminMembersPage })));
+const AdminLogsPage = lazy(() => import('./pages/Admin/Logs/AdminLogsPage').then((m) => ({ default: m.AdminLogsPage })));
+const ReportPage = lazy(() => import('./pages/Report/ReportPage').then((m) => ({ default: m.ReportPage })));
+const ReportsListPage = lazy(() => import('./pages/ReportsList/ReportsListPage').then((m) => ({ default: m.ReportsListPage })));
+const StaffCampaignsPage = lazy(() => import('./pages/Staff/StaffCampaignsPage').then((m) => ({ default: m.StaffCampaignsPage })));
+const PublicSurveyPage = lazy(() => import('./pages/PublicSurvey/PublicSurveyPage').then((m) => ({ default: m.PublicSurveyPage })));
+const AdminSurveysPage = lazy(() => import('./pages/Admin/Surveys/AdminSurveysPage').then((m) => ({ default: m.AdminSurveysPage })));
+const AdminNotesPage = lazy(() => import('./pages/Admin/Notes/AdminNotesPage').then((m) => ({ default: m.AdminNotesPage })));
+const AdminVisitsPage = lazy(() => import('./pages/Admin/Visits/AdminVisitsPage').then((m) => ({ default: m.AdminVisitsPage })));
+const AdminSettingsPage = lazy(() => import('./pages/Admin/Settings/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })));
+const AdminZaloBotPage = lazy(() => import('./pages/Admin/Zalo/AdminZaloBotPage').then((m) => ({ default: m.AdminZaloBotPage })));
+const TripQrPage = lazy(() => import('./pages/TripQr/TripQrPage').then((m) => ({ default: m.TripQrPage })));
 
 // Loading Screen khi xác thực token
 function AuthLoadingScreen() {
@@ -189,6 +191,7 @@ function App() {
           onComplete={handleTransitionComplete}
         />
       )}
+      <Suspense fallback={<AuthLoadingScreen />}>
       <Routes>
       {/* Auth Routes */}
       <Route
@@ -254,6 +257,14 @@ function App() {
           element={
             <AdminOnlyRoute>
               <AdminLogsPage />
+            </AdminOnlyRoute>
+          }
+        />
+        <Route
+          path="zalo"
+          element={
+            <AdminOnlyRoute>
+              <AdminZaloBotPage />
             </AdminOnlyRoute>
           }
         />
@@ -358,6 +369,7 @@ function App() {
       {/* Catch-all redirect */}
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
+    </Suspense>
     </>
   );
 }

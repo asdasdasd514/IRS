@@ -67,7 +67,13 @@ export default defineConfig({
       output: {
         entryFileNames: 'assets/[name]-[hash].js',
         chunkFileNames: 'assets/[name]-[hash].js',
-        assetFileNames: 'assets/[name]-[hash].[ext]'
+        assetFileNames: 'assets/[name]-[hash].[ext]',
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'map-vendor': ['leaflet', 'react-leaflet'],
+          'xlsx-vendor': ['xlsx'],
+          'ui-vendor': ['lucide-react', 'zustand', 'axios'],
+        },
       }
     },
     // Generate manifest for cache invalidation

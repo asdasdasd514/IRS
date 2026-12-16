@@ -661,6 +661,7 @@ class PublicSurveySubmitRequest(BaseModel):
     interested_majors: Optional[List[str]] = Field(default_factory=list)
     answers: Optional[Dict[str, Any]] = Field(default_factory=dict)
     notes: Optional[str] = None
+    staff_id: Optional[str] = None
 
 
 class GoogleFormWebhookRequest(BaseModel):

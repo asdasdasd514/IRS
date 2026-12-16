@@ -220,7 +220,10 @@ async def _persist_survey_ticket(
     interested_majors: Optional[List[str]] = None,
     answers: Optional[Dict[str, Any]] = None,
     notes: Optional[str] = "",
-    source: str = "QR_ONLINE"
+    source: str = "QR_ONLINE",
+    collected_by_staff_id: Optional[str] = None,
+    collected_by_staff_name: Optional[str] = None,
+    collected_by_username: Optional[str] = None,
 ) -> str:
     """Lưu phiếu khảo sát vào collection tương ứng và đồng bộ bộ đếm trường học."""
     now = datetime.now(timezone.utc)
@@ -239,6 +242,9 @@ async def _persist_survey_ticket(
         "answers": answers or {},
         "notes": (notes or "").strip(),
         "source": source,
+        "collected_by_staff_id": collected_by_staff_id,
+        "collected_by_staff_name": collected_by_staff_name,
+        "collected_by_username": collected_by_username,
         "tickets_collected": 1,
         "collection_date": now,
         "created_at": now,
@@ -269,6 +275,18 @@ async def _persist_survey_ticket(
         except Exception as e:
             logger.warning(f"Could not increment school tickets for {school_id}: {e}")
 
+    try:
+        from app.services.zalo_service import enqueue_survey_zalo_message
+        await enqueue_survey_zalo_message(
+            db=db,
+            student_name=student_name,
+            phone=phone,
+            campaign_id=str(wp.get("campaign_id") or trip_id or ""),
+            source=source or "qr_survey",
+        )
+    except Exception as ze:
+        logger.warning(f"Zalo enqueue skipped: {ze}")
+
     return ticket_id
 
 
@@ -294,8 +312,8 @@ def build_default_questions(majors=None, fields_enabled=None):
         {
             "id": "phone",
             "type": "text",
-            "title": "Số điện thoại liên hệ (10 số)",
-            "placeholder": "Ví dụ: 0912345678",
+            "title": "Số điện thoại liên hệ",
+            "placeholder": "Nhập số điện thoại",
             "required": True,
             "is_core": True,
             "options": []
@@ -528,6 +546,23 @@ async def submit_public_survey(data: PublicSurveySubmitRequest):
             detail="Không tìm thấy điểm trường của chuyến đi."
         )
 
+    collected_by_staff_id = (data.staff_id or "").strip() or None
+    collected_by_staff_name = None
+    collected_by_username = None
+    if collected_by_staff_id:
+        staff_doc = await db.users.find_one(
+            {
+                "$or": [{"id": collected_by_staff_id}, {"username": collected_by_staff_id}],
+                "is_deleted": {"$ne": True},
+            }
+        )
+        if staff_doc:
+            collected_by_staff_id = str(staff_doc.get("id") or collected_by_staff_id)
+            collected_by_staff_name = (
+                staff_doc.get("full_name") or staff_doc.get("name") or staff_doc.get("username")
+            )
+            collected_by_username = staff_doc.get("username")
+
     ticket_id = await _persist_survey_ticket(
         db=db,
         wp=wp,
@@ -540,7 +575,10 @@ async def submit_public_survey(data: PublicSurveySubmitRequest):
         interested_majors=data.interested_majors,
         answers=data.answers,
         notes=data.notes,
-        source="QR_ONLINE"
+        source="QR_ONLINE",
+        collected_by_staff_id=collected_by_staff_id,
+        collected_by_staff_name=collected_by_staff_name,
+        collected_by_username=collected_by_username,
     )
 
     return {

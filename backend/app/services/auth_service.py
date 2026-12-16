@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Dict, Optional, Tuple
+import time
 import jwt
 import bcrypt
 from fastapi import Depends, HTTPException, status
@@ -13,6 +14,15 @@ from app.schemas.auth_schemas import TokenData, UserResponse
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 ALGORITHM = settings.ALGORITHM or "HS256"
+_USER_CACHE: Dict[str, Tuple[float, dict]] = {}
+_USER_CACHE_TTL_SEC = 45.0
+
+
+def invalidate_user_cache(username: Optional[str] = None) -> None:
+    if username:
+        _USER_CACHE.pop(username, None)
+    else:
+        _USER_CACHE.clear()
 ACCESS_TOKEN_EXPIRE_MINUTES = settings.ACCESS_TOKEN_EXPIRE_MINUTES or (60 * 24 * 7)
 
 
@@ -73,11 +83,17 @@ async def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
     except Exception:
         raise credentials_exception
     
-    db = get_database()
-    if db is None:
-        raise credentials_exception
-        
-    user = await db.users.find_one({"username": token_data.username})
+    now = time.monotonic()
+    cached = _USER_CACHE.get(token_data.username)
+    if cached and (now - cached[0]) < _USER_CACHE_TTL_SEC:
+        user = cached[1]
+    else:
+        db = get_database()
+        if db is None:
+            raise credentials_exception
+        user = await db.users.find_one({"username": token_data.username})
+        if user is not None:
+            _USER_CACHE[token_data.username] = (now, user)
     if user is None:
         raise credentials_exception
     if user.get("is_deleted", False):

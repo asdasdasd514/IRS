@@ -224,8 +224,8 @@ export function CampaignSurveyModal({
             {
               id: 'phone',
               type: 'text',
-              title: 'Số điện thoại liên hệ (Zalo 10 số)',
-              placeholder: 'Ví dụ: 0912345678',
+              title: 'Số điện thoại liên hệ',
+              placeholder: 'Nhập số điện thoại',
               required: true,
               options: [],
             },
@@ -270,10 +270,10 @@ export function CampaignSurveyModal({
   }, [isOpen, campaignId, selectedScope, activeTab]);
 
   // Load responses when modal opens or switching to Responses tab (scoped to this trip if available)
-  const loadResponses = async () => {
+  const loadResponses = async (silent = false) => {
     if (!campaignId) return;
     try {
-      setResponsesLoading(true);
+      if (!silent) setResponsesLoading(true);
       const res = await surveyApi.getCampaignSurveyResponses(campaignId, scopedTripId);
       if (res && res.responses) {
         setResponses(res.responses);
@@ -281,13 +281,17 @@ export function CampaignSurveyModal({
     } catch (err) {
       console.error('Failed to load survey responses:', err);
     } finally {
-      setResponsesLoading(false);
+      if (!silent) setResponsesLoading(false);
     }
   };
 
   useEffect(() => {
     if (isOpen && campaignId) {
-      loadResponses();
+      loadResponses(false);
+      const timer = setInterval(() => {
+        loadResponses(true);
+      }, 8000);
+      return () => clearInterval(timer);
     }
   }, [isOpen, campaignId, scopedTripId]);
 
@@ -1432,7 +1436,7 @@ export function CampaignSurveyModal({
                   </div>
                   <button
                     type="button"
-                    onClick={loadResponses}
+                    onClick={() => loadResponses(false)}
                     className="p-1 rounded-[5px] text-slate-400 hover:text-slate-700 transition cursor-pointer"
                     title="Tải lại danh sách"
                   >

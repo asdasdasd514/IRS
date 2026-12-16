@@ -908,9 +908,9 @@ export const TripMapPage: React.FC = () => {
         )}
 
         {/* Nút tròn 1, 2, 3 chọn tuyến đường thay thế đặt ngay phía trên khung lộ trình (BottomSheet) */}
-        {!isTripCompleted && activeNextHop && !showFoodSearch && routeOptions.length > 1 && (
-          <div className="absolute bottom-[164px] left-3 right-3 sm:left-4 sm:right-auto z-[999] pointer-events-auto flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-white/95 backdrop-blur-md p-1 rounded-full shadow-md border border-slate-200/90">
+        {!isTripCompleted && !bottomSheetExpanded && activeNextHop && !showFoodSearch && routeOptions.length > 1 && (
+          <div className="absolute bottom-[214px] sm:bottom-[224px] left-3 right-3 sm:left-4 sm:right-auto z-[1001] pointer-events-auto flex items-center gap-2">
+            <div className="flex items-center gap-1 bg-white/95 backdrop-blur-md p-1 rounded-full shadow-md border border-slate-200/90 shrink-0">
               {routeOptions.map((opt, idx) => {
                 const isActive = opt.index === selectedRouteIndex;
                 return (
@@ -919,7 +919,7 @@ export const TripMapPage: React.FC = () => {
                     type="button"
                     onClick={() => handleSelectRoute(opt.index)}
                     title={`${opt.label} · ${opt.distance_text} (${opt.duration_text})${opt.summary ? ` - Qua ${opt.summary}` : ''}`}
-                    className={`w-8 h-8 rounded-full font-extrabold text-xs flex items-center justify-center transition-all cursor-pointer ${
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full font-extrabold text-xs flex items-center justify-center transition-all cursor-pointer ${
                       isActive
                         ? 'bg-[#0f3b7d] text-white shadow-xs scale-105'
                         : 'bg-slate-100 hover:bg-blue-50 text-[#0f3b7d]'
@@ -934,13 +934,13 @@ export const TripMapPage: React.FC = () => {
               const activeOpt = routeOptions.find((o) => o.index === selectedRouteIndex) || routeOptions[0];
               if (!activeOpt) return null;
               return (
-                <div className="bg-white/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200/90 px-2.5 py-1.5 text-[11px] leading-tight text-slate-700 max-w-[230px] sm:max-w-[280px]">
+                <div className="bg-white/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200/90 px-2.5 py-1.5 text-[11px] leading-tight text-slate-700 min-w-0 max-w-[210px] sm:max-w-[280px]">
                   <div className="truncate">
                     <span className="font-bold text-[#0f3b7d]">{activeOpt.label}</span>
-                    <span className="text-slate-500"> · {activeOpt.distance_text} ({activeOpt.duration_text})</span>
+                    <span className="text-slate-500"> · {activeOpt.distance_text}</span>
                   </div>
                   {activeOpt.summary && (
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="text-[10px] text-slate-500 truncate hidden sm:block">
                       Qua {activeOpt.summary}
                     </div>
                   )}
@@ -953,7 +953,7 @@ export const TripMapPage: React.FC = () => {
 
         {/* Floating Food Search Card */}
         {showFoodSearch && (
-          <div className="absolute top-4 left-4 right-16 md:left-auto md:right-20 md:w-96 z-[1000] bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-orange-200 p-3.5 pointer-events-auto transition-all">
+          <div className="absolute top-3 left-14 right-16 md:left-auto md:right-20 md:w-96 z-[1000] bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-orange-200 p-3 sm:p-3.5 pointer-events-auto transition-all">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <div className="p-1.5 bg-orange-100 text-orange-600 rounded-lg">

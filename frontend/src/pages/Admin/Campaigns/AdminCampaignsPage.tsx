@@ -100,6 +100,61 @@ const calculateDepartureTime = (visitTime?: string, durationMinutes: number = 60
   return `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`;
 };
 
+const computeFallbackSchedule = (destinations: any[], startPoint?: any) => {
+  const parseHHMM = (val?: string): number | null => {
+    const s = String(val || '').trim();
+    if (!s || !s.includes(':')) return null;
+    const [h, m] = s.split(':').map(Number);
+    if (isNaN(h) || isNaN(m) || h < 0 || h >= 24 || m < 0 || m >= 60) return null;
+    return h * 60 + m;
+  };
+  const fmtHHMM = (mins: number) => {
+    const h = Math.floor(mins / 60) % 24;
+    const m = mins % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+  const parseDurMins = (dest: any): number => {
+    if (typeof dest?.duration_seconds === 'number' && dest.duration_seconds > 0) {
+      return Math.max(1, Math.round(dest.duration_seconds / 60));
+    }
+    const txt = String(dest?.duration_text || '');
+    const hMatch = txt.match(/(\d+)\s*giờ/);
+    const mMatch = txt.match(/(\d+)\s*phút/);
+    const total = (hMatch ? Number(hMatch[1]) * 60 : 0) + (mMatch ? Number(mMatch[1]) : 0);
+    return total > 0 ? total : 20;
+  };
+
+  let cursor =
+    parseHHMM(startPoint?.departure_time || startPoint?.start_departure_time || destinations?.[0]?.start_departure_time) ??
+    7 * 60 + 30;
+  const lunchEnabled = startPoint?.lunch_break_enabled ?? true;
+  const lunchStart = lunchEnabled ? (parseHHMM(startPoint?.lunch_break_start) ?? 11 * 60 + 30) : null;
+  const lunchEnd = lunchEnabled ? (parseHHMM(startPoint?.lunch_break_end) ?? 13 * 60 + 30) : null;
+
+  return (destinations || []).map((dest) => {
+    const stayMins = Number(dest?.visit_duration_minutes || 60);
+    const existingArr = dest?.preferred_visit_time || dest?.preferred_time || dest?.estimated_arrival_time;
+    if (existingArr) {
+      const parsedArr = parseHHMM(existingArr);
+      const depStr = dest?.departure_time || calculateDepartureTime(existingArr, stayMins);
+      const parsedDep = parseHHMM(depStr);
+      if (parsedDep !== null) cursor = parsedDep;
+      else if (parsedArr !== null) cursor = parsedArr + stayMins;
+      return { arrTime: existingArr, depTime: depStr };
+    }
+    const travelMins = parseDurMins(dest);
+    let arrMins = Math.ceil((cursor + travelMins) / 5) * 5;
+    if (lunchStart !== null && lunchEnd !== null && lunchStart < lunchEnd) {
+      if ((arrMins >= lunchStart && arrMins < lunchEnd) || (arrMins < lunchEnd && arrMins + stayMins > lunchStart + 15)) {
+        arrMins = lunchEnd;
+      }
+    }
+    const depMins = arrMins + stayMins;
+    cursor = depMins;
+    return { arrTime: fmtHHMM(arrMins), depTime: fmtHHMM(depMins) };
+  });
+};
+
 function CampaignRouteMap({
   startPoint,
   destinations,
@@ -454,6 +509,10 @@ export function AdminCampaignsPage() {
   const [schoolSearch, setSchoolSearch] = useState('');
   const [selectedDestinations, setSelectedDestinations] = useState<any[]>([]);
   const [startPoint, setStartPoint] = useState<any | null>(null);
+  const [startDepartureTime, setStartDepartureTime] = useState<string>('07:30');
+  const [lunchBreakEnabled, setLunchBreakEnabled] = useState<boolean>(true);
+  const [lunchBreakStart, setLunchBreakStart] = useState<string>('11:30');
+  const [lunchBreakEnd, setLunchBreakEnd] = useState<string>('13:30');
   const [routePreview, setRoutePreview] = useState<any | null>(null);
 
   // 3 Chế độ chọn Điểm xuất phát: 'gps' | 'custom' | 'schools'
@@ -630,6 +689,10 @@ export function AdminCampaignsPage() {
     setSchoolSearch('');
     setSelectedDestinations([]);
     setStartPoint(null);
+    setStartDepartureTime('07:30');
+    setLunchBreakEnabled(true);
+    setLunchBreakStart('11:30');
+    setLunchBreakEnd('13:30');
     setRoutePreview(null);
     setWizardLoading(false);
     setStartPointMode('gps');
@@ -802,12 +865,21 @@ export function AdminCampaignsPage() {
   };
 
   // Tính toán lộ trình tạm thời để xem trước (KHÔNG lưu database)
-  const handlePreviewRoute = async () => {
+  const handlePreviewRoute = async (overrides?: {
+    departure_time?: string;
+    lunch_break_enabled?: boolean;
+    lunch_break_start?: string;
+    lunch_break_end?: string;
+  }) => {
     if (!campaignName.trim() || selectedDestinations.length === 0 || !startPoint) {
       alert('Vui lòng hoàn tất thông tin chiến dịch trước khi xem lộ trình.');
       return;
     }
 
+    const depTime = overrides?.departure_time ?? startDepartureTime;
+    const lEnabled = overrides?.lunch_break_enabled ?? lunchBreakEnabled;
+    const lStart = overrides?.lunch_break_start ?? lunchBreakStart;
+    const lEnd = overrides?.lunch_break_end ?? lunchBreakEnd;
     setWizardLoading(true);
     try {
       const preview = await campaignApi.previewRoute({
@@ -816,6 +888,10 @@ export function AdminCampaignsPage() {
           lat: Number(startPoint.lat),
           lng: Number(startPoint.lng),
           name: startPoint.name,
+          departure_time: depTime || '07:30',
+          lunch_break_enabled: lEnabled,
+          lunch_break_start: lStart || '11:30',
+          lunch_break_end: lEnd || '13:30',
         },
       });
       setRoutePreview(preview);
@@ -850,6 +926,10 @@ export function AdminCampaignsPage() {
           lng: Number(startPoint.lng),
           name: startPoint.name,
           address: startPoint.address,
+          departure_time: startDepartureTime || '07:30',
+          lunch_break_enabled: lunchBreakEnabled,
+          lunch_break_start: lunchBreakStart || '11:30',
+          lunch_break_end: lunchBreakEnd || '13:30',
         } : undefined,
       };
 
@@ -989,8 +1069,18 @@ export function AdminCampaignsPage() {
         lat: Number(camp.start_point.lat),
         lng: Number(camp.start_point.lng),
       });
+      setStartDepartureTime(
+        camp.start_point.departure_time || camp.start_point.start_departure_time || '07:30'
+      );
+      setLunchBreakEnabled(camp.start_point.lunch_break_enabled ?? true);
+      setLunchBreakStart(camp.start_point.lunch_break_start || '11:30');
+      setLunchBreakEnd(camp.start_point.lunch_break_end || '13:30');
     } else {
       setStartPoint(null);
+      setStartDepartureTime('07:30');
+      setLunchBreakEnabled(true);
+      setLunchBreakStart('11:30');
+      setLunchBreakEnd('13:30');
     }
 
     // Nạp trước dữ liệu định tuyến nếu chiến dịch đã có
@@ -2606,9 +2696,15 @@ export function AdminCampaignsPage() {
                         </p>
                       </div>
                     </div>
-                    <span className="text-[10px] font-semibold text-blue-700 bg-white px-2 py-0.5 rounded-full shrink-0 border border-blue-200">
-                      Xem vị trí
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10px] font-bold bg-blue-100 text-[#0f3b7d] px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        Xuất phát: {selectedCampaignForView.start_point?.departure_time || selectedCampaignForView.start_point?.start_departure_time || selectedCampaignForView.destinations?.[0]?.start_departure_time || '07:30'}
+                      </span>
+                      <span className="text-[10px] font-semibold text-blue-700 bg-white px-2 py-0.5 rounded-full border border-blue-200">
+                        Xem vị trí
+                      </span>
+                    </div>
                   </div>
                 )}
 
@@ -2629,13 +2725,18 @@ export function AdminCampaignsPage() {
                       <div className="p-6 text-center border border-dashed border-slate-200 rounded-[5px] text-xs text-slate-400">
                         Chiến dịch này chưa có trường mục tiêu nào.
                       </div>
-                    ) : (
-                      selectedCampaignForView.destinations.map((dest: any, idx: number) => {
+                    ) : (() => {
+                      const viewSchedule = computeFallbackSchedule(
+                        selectedCampaignForView.destinations,
+                        selectedCampaignForView.start_point
+                      );
+                      return selectedCampaignForView.destinations.map((dest: any, idx: number) => {
                         const isFocused = activeSchoolInView && (
                           (dest.school_id && activeSchoolInView.school_id === dest.school_id) ||
                           (dest.id && activeSchoolInView.id === dest.id) ||
                           (activeSchoolInView.lat === dest.lat && activeSchoolInView.lng === dest.lng)
                         );
+                        const sched = viewSchedule[idx] || {};
 
                         return (
                           <div
@@ -2654,16 +2755,30 @@ export function AdminCampaignsPage() {
                                 {idx + 1}
                               </span>
                               <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                   <p className="font-bold text-slate-900 text-xs truncate">
                                     {dest.name}
                                   </p>
-                                  {(dest.preferred_visit_time || dest.preferred_time) ? (
-                                    <span className="text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 px-1.5 py-0.5 rounded-[5px] shrink-0 flex items-center gap-1">
-                                      <Clock className="w-3 h-3 text-indigo-600" />
-                                      {dest.preferred_visit_time || dest.preferred_time} ({dest.visit_duration_minutes || 60}p)
-                                    </span>
-                                  ) : dest.priority ? (
+                                  {(() => {
+                                    const arrTime = dest.preferred_visit_time || dest.preferred_time || dest.estimated_arrival_time || sched.arrTime;
+                                    const stayMins = dest.visit_duration_minutes || 60;
+                                    const depTime = dest.departure_time || sched.depTime || (arrTime ? calculateDepartureTime(arrTime, stayMins) : '');
+                                    const isFixed = Boolean(dest.preferred_visit_time || dest.preferred_time);
+                                    if (arrTime) {
+                                      return (
+                                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[5px] shrink-0 flex items-center gap-1 border ${
+                                          isFixed
+                                            ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                            : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                        }`}>
+                                          <Clock className={`w-3 h-3 ${isFixed ? 'text-indigo-600' : 'text-emerald-600'}`} />
+                                          Đến {arrTime}{depTime ? ` · Rời ${depTime}` : ''} ({stayMins}p)
+                                        </span>
+                                      );
+                                    }
+                                    return null;
+                                  })()}
+                                  {dest.priority ? (
                                     <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-[5px] shrink-0">
                                       Ưu tiên {dest.priority}
                                     </span>
@@ -2704,8 +2819,8 @@ export function AdminCampaignsPage() {
                             </div>
                           </div>
                         );
-                      })
-                    )}
+                      });
+                    })()}
                   </div>
                 </div>
               </div>
@@ -2859,7 +2974,7 @@ export function AdminCampaignsPage() {
                       type="text"
                       value={campaignName}
                       onChange={(e) => setCampaignName(e.target.value)}
-                      placeholder="Ví dụ: Tuyển sinh Đồng Nai 2026 Đợt 1"
+                      placeholder="Nhập tên chiến dịch..."
                       className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none"
                     />
                   </div>
@@ -2889,124 +3004,140 @@ export function AdminCampaignsPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedDestinations([])}
-                        className="text-xs text-red-600 hover:underline"
+                        className="text-xs text-red-600 hover:underline cursor-pointer font-semibold"
                       >
                         Bỏ chọn tất cả
                       </button>
                     )}
                   </div>
 
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
-                    <input
-                      type="text"
-                      value={schoolSearch}
-                      onChange={(e) => setSchoolSearch(e.target.value)}
-                      placeholder="Tìm trường theo tên, mã hoặc địa chỉ..."
-                      className="w-full pl-10 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none"
-                    />
-                  </div>
-
-                  {/* Hiển thị dạng LIST với chiều cao cố định để không co giãn khi tìm kiếm */}
-                  <div className="h-[380px] overflow-y-auto space-y-2 pr-1 border border-slate-100 rounded-[5px] p-1 bg-slate-50/30">
-                    {filteredSchools.length === 0 ? (
-                      <div className="h-full flex flex-col items-center justify-center rounded-[5px] border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
-                        <Building2 className="w-8 h-8 text-slate-300 mb-2" />
-                        <p className="font-semibold text-slate-700">Không tìm thấy trường nào phù hợp</p>
-                        <p className="text-xs text-slate-400 mt-1">Thử tìm kiếm với từ khóa khác</p>
+                  <div className={selectedDestinations.length > 0 ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : 'space-y-3'}>
+                    {/* Cột trái (hoặc toàn màn hình khi chưa chọn): Danh sách trường */}
+                    <div className={selectedDestinations.length > 0 ? 'lg:col-span-5 space-y-2.5' : 'space-y-3'}>
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                        <input
+                          type="text"
+                          value={schoolSearch}
+                          onChange={(e) => setSchoolSearch(e.target.value)}
+                          placeholder="Tìm trường theo tên, mã hoặc địa chỉ..."
+                          className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none"
+                        />
                       </div>
-                    ) : (
-                      filteredSchools.map((school) => {
-                        const isSelected = selectedDestinations.some((item) => item.school_id === school.id);
-                        return (
-                          <div
-                            key={school.id}
-                            onClick={() => toggleDestination(school)}
-                            className={`cursor-pointer rounded-[5px] border p-3 transition ${
-                              isSelected
-                                ? 'border-[#0f3b7d] bg-blue-50/70 shadow-2xs'
-                                : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div
-                                  className={`w-5 h-5 rounded-[5px] border flex items-center justify-center shrink-0 transition ${
-                                    isSelected
-                                      ? 'bg-[#0f3b7d] border-[#0f3b7d] text-white'
-                                      : 'border-slate-300 bg-white'
-                                  }`}
-                                >
-                                  {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
-                                    <p className="font-semibold text-slate-900 text-sm truncate">{school.name}</p>
-                                    {school.code && (
-                                      <span className="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-[5px] shrink-0">
-                                        {school.code}
-                                      </span>
-                                    )}
+
+                      <div className="h-[380px] overflow-y-auto space-y-2 pr-1 border border-slate-100 rounded-[5px] p-1.5 bg-slate-50/30">
+                        {filteredSchools.length === 0 ? (
+                          <div className="h-full flex flex-col items-center justify-center rounded-[5px] border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
+                            <Building2 className="w-8 h-8 text-slate-300 mb-2" />
+                            <p className="font-semibold text-slate-700">Không tìm thấy trường nào phù hợp</p>
+                            <p className="text-xs text-slate-400 mt-1">Thử tìm kiếm với từ khóa khác</p>
+                          </div>
+                        ) : (
+                          filteredSchools.map((school) => {
+                            const isSelected = selectedDestinations.some((item) => item.school_id === school.id);
+                            return (
+                              <div
+                                key={school.id}
+                                onClick={() => toggleDestination(school)}
+                                className={`cursor-pointer rounded-[5px] border p-2.5 transition ${
+                                  isSelected
+                                    ? 'border-[#0f3b7d] bg-blue-50/70 shadow-2xs'
+                                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div
+                                    className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition ${
+                                      isSelected
+                                        ? 'bg-[#0f3b7d] border-[#0f3b7d] text-white'
+                                        : 'border-slate-300 bg-white'
+                                    }`}
+                                  >
+                                    {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                                   </div>
-                                  <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5 truncate">
-                                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                    <span className="truncate">{school.address || 'Chưa có địa chỉ'}</span>
-                                  </p>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <p className="font-semibold text-slate-900 text-xs sm:text-sm truncate">{school.name}</p>
+                                      {school.code && (
+                                        <span className="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-[4px] shrink-0">
+                                          {school.code}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1 truncate">
+                                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                      <span className="truncate">{school.address || 'Chưa có địa chỉ'}</span>
+                                    </p>
+                                  </div>
                                 </div>
                               </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
 
-                              {isSelected && (() => {
-                                const destItem = selectedDestinations.find((item) => item.school_id === school.id);
-                                const vTime = destItem?.preferred_visit_time;
-                                const vDur = destItem?.visit_duration_minutes || 60;
-                                return (
-                                  <div className="shrink-0">
-                                    {vTime ? (
-                                      <span className="text-xs font-bold bg-indigo-50 border border-indigo-200 text-indigo-700 px-2.5 py-1 rounded-[5px] flex items-center gap-1.5 shadow-2xs">
-                                        <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                                        <span>{vTime} - {calculateDepartureTime(vTime, vDur)}</span>
-                                      </span>
-                                    ) : (
-                                      <span className="text-xs font-medium bg-white border border-slate-200 text-slate-500 px-2.5 py-1 rounded-[5px] flex items-center gap-1.5">
-                                        <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                        <span>Giờ tự động</span>
-                                      </span>
-                                    )}
-                                  </div>
-                                );
-                              })()}
-                            </div>
+                    {/* Cột phải: Danh sách trường đã chọn để nhập giờ ghé thăm */}
+                    {selectedDestinations.length > 0 && (
+                      <div className="lg:col-span-7 space-y-2.5">
+                        <div className="flex items-center justify-between px-1 py-1.5 border-b border-slate-100">
+                          <span className="text-xs font-bold text-[#0f3b7d] flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>Trường đã chọn &amp; Thời gian ghé thăm ({selectedDestinations.length})</span>
+                          </span>
+                          <span className="text-[11px] text-slate-400">Để trống giờ nếu muốn tự động tối ưu</span>
+                        </div>
 
-                            {/* Khung nhập giờ ghé thăm khi trường được chọn */}
-                            {isSelected && (() => {
-                              const destItem = selectedDestinations.find((item) => item.school_id === school.id);
-                              const vTime = destItem?.preferred_visit_time || '';
-                              const vDur = destItem?.visit_duration_minutes || 60;
-                              return (
-                                <div
-                                  className="mt-2.5 pt-2.5 border-t border-blue-200/60 flex flex-wrap items-center justify-between gap-2.5"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                                    <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                                      <Clock className="w-3.5 h-3.5 text-[#0f3b7d]" />
-                                      Khung giờ ghé thăm:
+                        <div className="h-[380px] overflow-y-auto space-y-2.5 pr-1 border border-blue-100 rounded-[5px] p-2 bg-blue-50/20">
+                          {selectedDestinations.map((destItem, idx) => {
+                            const vTime = destItem.preferred_visit_time || '';
+                            const vDur = destItem.visit_duration_minutes || 60;
+                            return (
+                              <div
+                                key={destItem.school_id}
+                                className="rounded-[6px] border border-blue-200/80 bg-white p-3 shadow-2xs space-y-2.5"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex items-start gap-2 min-w-0">
+                                    <span className="w-5 h-5 rounded-full bg-[#0f3b7d] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                      {idx + 1}
                                     </span>
+                                    <div className="min-w-0">
+                                      <p className="font-bold text-slate-900 text-xs sm:text-sm truncate">{destItem.name}</p>
+                                      <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate mt-0.5">
+                                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                        <span className="truncate">{destItem.address || 'Chưa có địa chỉ'}</span>
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedDestinations((prev) =>
+                                        prev.filter((item) => item.school_id !== destItem.school_id)
+                                      )
+                                    }
+                                    className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer shrink-0"
+                                    title="Bỏ chọn trường này"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
 
-                                    {/* Giờ đến */}
+                                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <div className="flex flex-wrap items-center gap-2">
                                     <div className="flex items-center gap-1.5">
                                       <span className="text-[11px] text-slate-500 font-medium">Giờ đến:</span>
                                       <TimePicker
                                         value={vTime}
-                                        onChange={(val) => updateDestinationVisitTime(school.id, val, vDur)}
+                                        onChange={(val) => updateDestinationVisitTime(destItem.school_id, val, vDur)}
                                         placeholder="07:30"
-                                        className="w-[104px]"
+                                        className="w-[100px]"
                                         inputClassName="py-1 bg-white border-slate-300 shadow-2xs"
                                       />
                                     </div>
 
-                                    {/* Thời lượng ở lại (Nhập trực tiếp số giờ) */}
-                                    <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-[5px] px-2 py-1 shadow-2xs">
+                                    <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-[5px] px-2 py-1">
                                       <span className="text-[11px] text-slate-500 font-medium">Ở lại:</span>
                                       <input
                                         type="number"
@@ -3023,70 +3154,66 @@ export function AdminCampaignsPage() {
                                         onChange={(e) => {
                                           const valStr = e.target.value;
                                           if (valStr === '') {
-                                            updateDestinationVisitTime(school.id, vTime, 60, '');
+                                            updateDestinationVisitTime(destItem.school_id, vTime, 60, '');
                                             return;
                                           }
                                           const valNum = parseFloat(valStr);
                                           if (!isNaN(valNum) && valNum > 0) {
                                             const mins = Math.max(5, Math.round(valNum * 60));
-                                            updateDestinationVisitTime(school.id, vTime, mins, valStr);
+                                            updateDestinationVisitTime(destItem.school_id, vTime, mins, valStr);
                                           } else {
-                                            updateDestinationVisitTime(school.id, vTime, 60, valStr);
+                                            updateDestinationVisitTime(destItem.school_id, vTime, 60, valStr);
                                           }
                                         }}
                                         onBlur={(e) => {
                                           const valNum = parseFloat(String(e.target.value));
                                           if (isNaN(valNum) || valNum <= 0) {
-                                            updateDestinationVisitTime(school.id, vTime, 60, 1);
+                                            updateDestinationVisitTime(destItem.school_id, vTime, 60, 1);
                                           } else {
                                             const cleanVal = Number(valNum.toFixed(2));
                                             const mins = Math.max(5, Math.round(cleanVal * 60));
-                                            updateDestinationVisitTime(school.id, vTime, mins, cleanVal);
+                                            updateDestinationVisitTime(destItem.school_id, vTime, mins, cleanVal);
                                           }
                                         }}
-                                        className="w-14 text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200 focus:border-[#0f3b7d] rounded px-1.5 py-0.5 outline-none text-center transition"
+                                        className="w-12 text-xs font-bold text-slate-800 bg-white border border-slate-200 focus:border-[#0f3b7d] rounded px-1 py-0.5 outline-none text-center transition"
                                         title="Nhập số giờ làm việc / tư vấn tại trường (ví dụ: 1, 1.5, 2)"
                                         placeholder="1"
                                       />
                                       <span className="text-[11px] text-slate-700 font-bold">giờ</span>
                                       {vDur > 0 && (
                                         <span className="text-[10px] text-slate-400 font-medium whitespace-nowrap">
-                                          ({vDur} phút)
+                                          ({vDur}p)
                                         </span>
                                       )}
                                     </div>
 
-                                    {/* Dự kiến giờ rời */}
                                     {vTime ? (
-                                      <div className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-[5px] text-xs font-semibold">
-                                        <span>Rời lúc:</span>
-                                        <span className="font-bold text-emerald-900">~{calculateDepartureTime(vTime, vDur)}</span>
-                                      </div>
-                                    ) : (
-                                      <span className="text-[11px] text-slate-400 italic">
-                                        (Chưa đặt giờ: Tự động sắp xếp tối ưu theo đường đi)
+                                      <span className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-[5px] text-[11px] font-semibold">
+                                        <span>Rời:</span>
+                                        <span className="font-bold">~{calculateDepartureTime(vTime, vDur)}</span>
                                       </span>
+                                    ) : (
+                                      <span className="text-[11px] text-slate-400 italic">Giờ tự động</span>
                                     )}
                                   </div>
 
-                                  {/* Nút xóa giờ hẹn */}
                                   {vTime && (
                                     <button
                                       type="button"
-                                      onClick={() => updateDestinationVisitTime(school.id, '', vDur)}
-                                      className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded-[5px] transition flex items-center gap-1 font-semibold ml-auto"
+                                      onClick={() => updateDestinationVisitTime(destItem.school_id, '', vDur)}
+                                      className="text-[11px] text-red-600 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded-[5px] transition flex items-center gap-1 font-semibold cursor-pointer"
                                       title="Xóa giờ hẹn (trở về Tự động tối ưu)"
                                     >
-                                      <X className="w-3.5 h-3.5" />
+                                      <X className="w-3 h-3" />
                                       Xóa giờ
                                     </button>
                                   )}
                                 </div>
-                              );
-                            })()}
-                          </div>
-                        );
-                      })
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -3094,11 +3221,61 @@ export function AdminCampaignsPage() {
 
               {wizardStep === 3 && (
                 <div className="space-y-3.5">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">Chọn điểm xuất phát</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Chọn 1 trong 3 phương thức để thiết lập nơi đoàn xuất phát cho lộ trình tuyển sinh:
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">Chọn điểm xuất phát</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Chọn 1 trong 3 phương thức để thiết lập nơi đoàn xuất phát cho lộ trình tuyển sinh:
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Cài đặt Giờ xuất phát & Nghỉ trưa */}
+                  <div className="flex flex-wrap items-center gap-3 bg-blue-50/60 border border-blue-200/80 rounded-[6px] px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-3.5 h-3.5 text-[#0f3b7d]" />
+                      <span className="text-xs font-bold text-[#0f3b7d] whitespace-nowrap">Giờ xuất phát:</span>
+                      <TimePicker
+                        value={startDepartureTime}
+                        onChange={(val) => setStartDepartureTime(val || '07:30')}
+                        placeholder="07:30"
+                        className="w-[94px]"
+                        inputClassName="py-1 bg-white border-slate-300 shadow-2xs"
+                      />
+                    </div>
+                    <div className="h-4 w-px bg-blue-200 hidden sm:block" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={lunchBreakEnabled}
+                          onChange={(e) => setLunchBreakEnabled(e.target.checked)}
+                          className="rounded border-slate-300 text-[#0f3b7d] focus:ring-[#0f3b7d]"
+                        />
+                        <span>Nghỉ trưa:</span>
+                      </label>
+                      {lunchBreakEnabled ? (
+                        <div className="flex items-center gap-1.5">
+                          <TimePicker
+                            value={lunchBreakStart}
+                            onChange={(val) => setLunchBreakStart(val || '11:30')}
+                            placeholder="11:30"
+                            className="w-[88px]"
+                            inputClassName="py-1 bg-white border-slate-300 shadow-2xs"
+                          />
+                          <span className="text-xs text-slate-400">–</span>
+                          <TimePicker
+                            value={lunchBreakEnd}
+                            onChange={(val) => setLunchBreakEnd(val || '13:30')}
+                            placeholder="13:30"
+                            className="w-[88px]"
+                            inputClassName="py-1 bg-white border-slate-300 shadow-2xs"
+                          />
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">Không nghỉ trưa</span>
+                      )}
+                    </div>
                   </div>
 
                   {/* 3 Nút chọn chế độ (Segmented control) */}
@@ -3232,7 +3409,7 @@ export function AdminCampaignsPage() {
                             type="text"
                             value={customName}
                             onChange={(e) => setCustomName(e.target.value)}
-                            placeholder="VD: Quán Cà phê Điểm Hẹn, Trụ sở A..."
+                            placeholder="Nhập tên địa điểm..."
                             className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none"
                           />
                         </div>
@@ -3245,7 +3422,7 @@ export function AdminCampaignsPage() {
                             type="text"
                             value={customAddress}
                             onChange={(e) => setCustomAddress(e.target.value)}
-                            placeholder="VD: Số 123 Đường 30/4, P. Quyết Thắng..."
+                            placeholder="Nhập địa chỉ..."
                             className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none"
                           />
                         </div>
@@ -3261,7 +3438,7 @@ export function AdminCampaignsPage() {
                             type="text"
                             value={customMapLink}
                             onChange={(e) => setCustomMapLink(e.target.value)}
-                            placeholder="VD: https://maps.app.goo.gl/... hoặc 10.9574, 106.8427"
+                            placeholder="Nhập link Google Maps hoặc tọa độ..."
                             className="flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none font-mono"
                           />
                           <button
@@ -3303,7 +3480,7 @@ export function AdminCampaignsPage() {
                               step="any"
                               value={customLat}
                               onChange={(e) => setCustomLat(e.target.value)}
-                              placeholder="VD: 10.9574"
+                              placeholder="Nhập vĩ độ..."
                               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded focus:bg-white focus:border-[#0f3b7d] outline-none font-mono"
                             />
                           </div>
@@ -3314,7 +3491,7 @@ export function AdminCampaignsPage() {
                               step="any"
                               value={customLng}
                               onChange={(e) => setCustomLng(e.target.value)}
-                              placeholder="VD: 106.8427"
+                              placeholder="Nhập kinh độ..."
                               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded focus:bg-white focus:border-[#0f3b7d] outline-none font-mono"
                             />
                           </div>
@@ -3464,16 +3641,72 @@ export function AdminCampaignsPage() {
                         </div>
 
                         {/* Điểm xuất phát */}
-                        <div className="rounded-[5px] border border-slate-200 bg-slate-50 p-3 shadow-2xs">
-                          <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="rounded-[5px] border border-slate-200 bg-slate-50 p-3 shadow-2xs space-y-2">
+                          <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-bold uppercase text-slate-500">Điểm xuất phát</span>
-                            <span className="text-[10px] font-bold bg-blue-100 text-[#0f3b7d] px-2 py-0.5 rounded-full flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              Xuất phát: {routePreview.start_departure_time || routePreview.destinations?.[0]?.start_departure_time || '07:30'}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold text-[#0f3b7d]">Xuất phát:</span>
+                              <TimePicker
+                                value={startDepartureTime}
+                                onChange={(val) => {
+                                  const next = val || '07:30';
+                                  setStartDepartureTime(next);
+                                  handlePreviewRoute({ departure_time: next });
+                                }}
+                                placeholder="07:30"
+                                className="w-[90px]"
+                                inputClassName="py-0.5 text-xs bg-white border-blue-200 shadow-2xs"
+                              />
+                            </div>
                           </div>
-                          <p className="text-sm font-bold text-slate-900">{startPoint?.name}</p>
-                          <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{startPoint?.address}</p>
+                          <div>
+                            <p className="text-sm font-bold text-slate-900">{startPoint?.name}</p>
+                            <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{startPoint?.address}</p>
+                          </div>
+                          <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={lunchBreakEnabled}
+                                onChange={(e) => {
+                                  const next = e.target.checked;
+                                  setLunchBreakEnabled(next);
+                                  handlePreviewRoute({ lunch_break_enabled: next });
+                                }}
+                                className="rounded border-slate-300 text-[#0f3b7d] focus:ring-[#0f3b7d]"
+                              />
+                              <span>Nghỉ trưa</span>
+                            </label>
+                            {lunchBreakEnabled ? (
+                              <div className="flex items-center gap-1">
+                                <TimePicker
+                                  value={lunchBreakStart}
+                                  onChange={(val) => {
+                                    const next = val || '11:30';
+                                    setLunchBreakStart(next);
+                                    handlePreviewRoute({ lunch_break_start: next });
+                                  }}
+                                  placeholder="11:30"
+                                  className="w-[82px]"
+                                  inputClassName="py-0.5 text-[11px] bg-white border-slate-300"
+                                />
+                                <span className="text-[11px] text-slate-400">–</span>
+                                <TimePicker
+                                  value={lunchBreakEnd}
+                                  onChange={(val) => {
+                                    const next = val || '13:30';
+                                    setLunchBreakEnd(next);
+                                    handlePreviewRoute({ lunch_break_end: next });
+                                  }}
+                                  placeholder="13:30"
+                                  className="w-[82px]"
+                                  inputClassName="py-0.5 text-[11px] bg-white border-slate-300"
+                                />
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 italic">Tắt</span>
+                            )}
+                          </div>
                         </div>
 
                         {/* Thứ tự ghé thăm và thời gian đi */}
@@ -3529,8 +3762,7 @@ export function AdminCampaignsPage() {
                                                 }`}
                                               >
                                                 <Clock className="w-3 h-3" />
-                                                {isFixed ? '' : 'Dự kiến '}
-                                                {arrTime} - {depTime} ({stayMins}p)
+                                                Đến {arrTime}{depTime ? ` · Rời ${depTime}` : ''} ({stayMins}p)
                                               </span>
                                               {dest.is_schedule_conflict && (
                                                 <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-[5px] shrink-0">
@@ -3881,7 +4113,7 @@ export function AdminCampaignsPage() {
                       type="text"
                       value={allocationTripName}
                       onChange={(e) => setAllocationTripName(e.target.value)}
-                      placeholder="Ví dụ: Đợt 2 - Tư vấn tuyển sinh THPT Nguyễn Hữu Cảnh (Tháng 12)"
+                      placeholder="Nhập tên chuyến đi..."
                       className="w-full h-10 px-3.5 bg-white border border-slate-200 rounded-[5px] text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15 transition shadow-2xs"
                     />
                   </div>
@@ -4582,49 +4814,83 @@ export function AdminCampaignsPage() {
                   {/* Điểm xuất phát */}
                   {viewingAllocatedTrip.start_point && (() => {
                     const spInfo = getStartPointInfo(viewingAllocatedTrip.start_point);
+                    const startDep =
+                      viewingAllocatedTrip.start_point?.departure_time ||
+                      viewingAllocatedTrip.start_point?.start_departure_time ||
+                      viewingAllocatedTrip.destinations?.[0]?.start_departure_time ||
+                      '07:30';
                     return (
-                      <div className="p-3 rounded-[5px] bg-blue-50/70 border border-blue-100 flex items-center gap-3">
-                        <span className="w-7 h-7 rounded-[5px] bg-[#0f3b7d] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                          S
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-900 text-xs truncate">
-                            {spInfo?.name || 'Điểm xuất phát'}
-                          </p>
-                          {spInfo?.address && (
-                            <p className="text-[11px] text-slate-500 truncate mt-0.5">{spInfo.address}</p>
-                          )}
+                      <div className="p-3 rounded-[5px] bg-blue-50/70 border border-blue-100 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-7 h-7 rounded-[5px] bg-[#0f3b7d] text-white flex items-center justify-center text-xs font-bold shrink-0">
+                            S
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 text-xs truncate">
+                              {spInfo?.name || 'Điểm xuất phát'}
+                            </p>
+                            {spInfo?.address && (
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{spInfo.address}</p>
+                            )}
+                          </div>
                         </div>
+                        <span className="text-[10px] font-bold bg-blue-100 text-[#0f3b7d] px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0">
+                          <Clock className="w-3 h-3" />
+                          Xuất phát: {startDep}
+                        </span>
                       </div>
                     );
                   })()}
 
                   {/* Danh sách trường */}
                   <div className="flex-1 overflow-y-auto space-y-2 max-h-[380px] pr-1">
-                    {viewingAllocatedTrip.destinations && viewingAllocatedTrip.destinations.length > 0 ? (
-                      viewingAllocatedTrip.destinations.map((d: any, idx: number) => (
-                        <div
-                          key={idx}
-                          className="p-2.5 rounded-[5px] border border-slate-200/80 bg-white flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-6 h-6 rounded-[5px] bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-bold shrink-0">
-                              {idx + 1}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="font-bold text-slate-900 truncate">{d.name}</p>
-                              <p className="text-[11px] text-slate-400 truncate">{d.address || 'Chưa có địa chỉ'}</p>
+                    {viewingAllocatedTrip.destinations && viewingAllocatedTrip.destinations.length > 0 ? (() => {
+                      const allocSchedule = computeFallbackSchedule(
+                        viewingAllocatedTrip.destinations,
+                        viewingAllocatedTrip.start_point
+                      );
+                      return viewingAllocatedTrip.destinations.map((d: any, idx: number) => {
+                        const sched = allocSchedule[idx] || {};
+                        const arrTime = d.preferred_visit_time || d.preferred_time || d.estimated_arrival_time || sched.arrTime;
+                        const stayMins = d.visit_duration_minutes || 60;
+                        const depTime = d.departure_time || sched.depTime || (arrTime ? calculateDepartureTime(arrTime, stayMins) : '');
+                        const isFixed = Boolean(d.preferred_visit_time || d.preferred_time);
+                        return (
+                          <div
+                            key={idx}
+                            className="p-2.5 rounded-[5px] border border-slate-200/80 bg-white flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="w-6 h-6 rounded-[5px] bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-bold shrink-0">
+                                {idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="font-bold text-slate-900 truncate">{d.name}</p>
+                                  {arrTime && (
+                                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[5px] shrink-0 inline-flex items-center gap-1 border ${
+                                      isFixed
+                                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    }`}>
+                                      <Clock className={`w-2.5 h-2.5 ${isFixed ? 'text-indigo-600' : 'text-emerald-600'}`} />
+                                      Đến {arrTime}{depTime ? ` · Rời ${depTime}` : ''} ({stayMins}p)
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-slate-400 truncate mt-0.5">{d.address || 'Chưa có địa chỉ'}</p>
+                              </div>
                             </div>
+                            {(d.distance_text || d.duration_text) && (
+                              <div className="text-right shrink-0">
+                                <span className="text-[10px] font-bold text-blue-700 block">{d.distance_text}</span>
+                                <span className="text-[9px] text-slate-400 block">~ {d.duration_text}</span>
+                              </div>
+                            )}
                           </div>
-                          {(d.distance_text || d.duration_text) && (
-                            <div className="text-right shrink-0">
-                              <span className="text-[10px] font-bold text-blue-700 block">{d.distance_text}</span>
-                              <span className="text-[9px] text-slate-400 block">~ {d.duration_text}</span>
-                            </div>
-                          )}
-                        </div>
-                      ))
-                    ) : (
+                        );
+                      });
+                    })() : (
                       <div className="p-4 text-center text-xs text-slate-400">Không có trường học nào</div>
                     )}
                   </div>

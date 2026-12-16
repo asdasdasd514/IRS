@@ -14,7 +14,7 @@ export function LoginPage() {
   const setPreloadCompleted = useAppStore((state) => state.setPreloadCompleted);
   const splitUsername = useAppStore((state) => state.splitUsername);
 
-  const [usernameOrEmail, setUsernameOrEmail] = useState(() => splitUsername || 'admin');
+  const [usernameOrEmail, setUsernameOrEmail] = useState(() => splitUsername || '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');

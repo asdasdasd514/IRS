@@ -27,7 +27,10 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         import logging
         logging.warning(f"Could not sync school counters on startup: {e}")
+    from app.services.zalo_service import start_zalo_worker, stop_zalo_worker
+    start_zalo_worker()
     yield
+    stop_zalo_worker()
     await close_mongo_connection()
 
 
@@ -151,4 +154,4 @@ async def swagger_redirect():
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=settings.PORT, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=settings.PORT, reload=True, timeout_graceful_shutdown=2)

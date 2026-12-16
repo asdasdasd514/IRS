@@ -64,9 +64,9 @@ export function AdminSurveysPage() {
   // Selected item for detail view modal
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
 
-  const fetchSurveys = async () => {
+  const fetchSurveys = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await surveyApi.getAllSurveyResponses({
         campaign_id: selectedCampaign !== 'all' ? selectedCampaign : undefined,
         school_id: selectedSchool !== 'all' ? selectedSchool : undefined,
@@ -83,26 +83,34 @@ export function AdminSurveysPage() {
           filters_meta: res.filters_meta || { campaigns: [], schools: [], majors: [] },
           responses: res.responses || [],
         });
-        setCurrentPage(1);
+        if (!silent) setCurrentPage(1);
       }
     } catch (err) {
       console.error('Failed to fetch surveys:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchSurveys();
+      fetchSurveys(false);
     }, 250);
     return () => clearTimeout(timer);
+  }, [searchTerm, selectedCampaign, selectedSchool, selectedMajor]);
+
+  // Tự động đồng bộ ngầm mỗi 10 giây khi đang mở trang Phiếu khảo sát
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchSurveys(true);
+    }, 10000);
+    return () => clearInterval(interval);
   }, [searchTerm, selectedCampaign, selectedSchool, selectedMajor]);
 
   // On-enter search
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchSurveys();
+    fetchSurveys(false);
   };
 
   const handleResetFilters = () => {
@@ -173,7 +181,7 @@ export function AdminSurveysPage() {
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={fetchSurveys}
+            onClick={() => fetchSurveys(false)}
             disabled={loading}
             className="p-2.5 rounded-[5px] border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs cursor-pointer"
             title="Làm mới dữ liệu"
