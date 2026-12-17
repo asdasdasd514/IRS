@@ -24,6 +24,7 @@ import { schoolApi, mapsApi } from '../../../services/api';
 import { getGoogleMapsPlaceUrl } from '../../../utils/navigation';
 import { WaypointInfoModal } from '../../../components/WaypointInfoModal/WaypointInfoModal';
 import { Portal } from '../../../components/common/Portal';
+import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 
 export function AdminLocationsPage() {
   const navigate = useNavigate();
@@ -349,24 +350,30 @@ export function AdminLocationsPage() {
   );
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="space-y-3 sm:space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Quản Lý Địa Điểm & Trường Học
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Hồ sơ danh bạ trường mục tiêu, ban giám hiệu và tọa độ GPS lấy từ Google Maps.
-          </p>
+      <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
+            <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+              <span className="sm:hidden">Quản lý Địa điểm</span>
+              <span className="hidden sm:inline">Quản Lý Địa Điểm & Trường Học</span>
+            </h1>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Hồ sơ danh bạ trường mục tiêu, ban giám hiệu và tọa độ GPS lấy từ Google Maps.
+            </p>
+          </div>
         </div>
 
         <button
           onClick={handleOpenCreateModal}
-          className="bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold py-2.5 px-4 rounded-[5px] transition duration-200 flex items-center justify-center gap-2 text-sm shadow-sm"
+          className="bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold py-2 px-3 sm:px-4 rounded-lg transition duration-200 flex items-center justify-center gap-1.5 text-xs sm:text-sm shadow-xs shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>Thêm trường học</span>
+          <span>Thêm trường</span>
         </button>
       </div>
 
@@ -573,9 +580,87 @@ export function AdminLocationsPage() {
           ))}
         </div>
       ) : (
-        /* View Mode List: Bảng danh sách trường tinh gọn, đầy đủ thông tin */
+        /* View Mode List: Accordion 1 dòng trên mobile, Bảng đầy đủ trên PC */
         <div className="bg-white rounded-[5px] border border-slate-200/80 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
+          <MobileAccordionList
+            items={paginatedSchools}
+            getKey={(s: any) => s.id || s._id}
+            emptyText="Chưa có trường học nào"
+            className="border-0 rounded-none"
+            renderSummary={(s: any) => ({
+              title: s.name,
+              subtitle: s.address || 'Chưa cập nhật',
+              badge: s.code ? (
+                <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-semibold text-slate-600">
+                  {s.code}
+                </span>
+              ) : undefined,
+            })}
+            renderDetails={(s: any) => (
+              <div className="space-y-2">
+                {s.lat && s.lng && (
+                  <a
+                    href={getGoogleMapsPlaceUrl(s)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Mở Google Maps</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  {s.website && (
+                    <a
+                      href={s.website.startsWith('http') ? s.website : `https://${s.website}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-blue-600 hover:underline inline-flex items-center gap-1 font-medium"
+                    >
+                      <Globe className="w-3 h-3" />
+                      <span>Website</span>
+                    </a>
+                  )}
+                  {s.facebook && (
+                    <a
+                      href={s.facebook.startsWith('http') ? s.facebook : `https://${s.facebook}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-indigo-600 hover:underline inline-flex items-center gap-1 font-medium"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Facebook</span>
+                    </a>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/admin/locations/${s.id || s._id}`)}
+                    className="px-2.5 py-1 bg-[#0f3b7d] text-white rounded text-[11px] font-bold cursor-pointer"
+                  >
+                    Hồ sơ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSchoolForDetail(s)}
+                    className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[11px] font-bold cursor-pointer"
+                  >
+                    Xem nhanh
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditModal(s)}
+                    className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded text-[11px] font-bold cursor-pointer"
+                  >
+                    Sửa
+                  </button>
+                </div>
+              </div>
+            )}
+          />
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/90 border-b border-slate-200/80 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
@@ -756,16 +841,16 @@ export function AdminLocationsPage() {
       {isModalOpen && (
         <Portal>
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
-            <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[90vh] overflow-y-auto animate-slide-up">
+            <div className="bg-white rounded-lg max-w-xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[90vh] overflow-y-auto animate-slide-up">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">
                     {editingSchool ? 'Chỉnh Sửa Trường Học & Tọa Độ' : 'Thêm Trường Học & Địa Điểm Mới'}
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                     {editingSchool
-                      ? 'Cập nhật thông tin hồ sơ và định vị GPS trường học.'
-                      : 'Nhập thông tin hồ sơ trường và lấy tọa độ GPS tự động từ Google Maps.'}
+                      ? 'Cập nhật thông tin và tọa độ GPS trường học.'
+                      : 'Nhập thông tin trường và lấy tọa độ từ Google Maps.'}
                   </p>
                 </div>
                 <button
@@ -795,32 +880,33 @@ export function AdminLocationsPage() {
                   </a>
                 </div>
 
-                <p className="text-[11.5px] text-slate-600 leading-relaxed">
-                  Dán link Google Maps (Link chia sẻ <code className="text-blue-700 bg-white px-1 py-0.5 rounded border border-blue-100 font-mono">maps.app.goo.gl</code>, link trình duyệt, hoặc chuỗi tọa độ <code className="text-blue-700 bg-white px-1 py-0.5 rounded border border-blue-100 font-mono">10.9574, 106.8427</code>):
+                <p className="text-[11px] text-slate-600">
+                  Dán link Google Maps hoặc tọa độ (<code className="text-blue-700 bg-white px-1 rounded border border-blue-100 font-mono">10.9574, 106.8427</code>):
                 </p>
 
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={mapsLink}
                     onChange={(e) => setMapsLink(e.target.value)}
-                    className="flex-1 px-3.5 py-2 text-xs bg-white border border-slate-300 rounded-[5px] focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none font-mono"
+                    placeholder="Dán link Google Maps hoặc tọa độ..."
+                    className="w-full min-w-0 sm:flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-[5px] focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none font-mono"
                   />
                   <button
                     type="button"
                     onClick={handleExtractFromGoogleMaps}
                     disabled={isParsingLink || !mapsLink.trim()}
-                    className="px-4 py-2 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-semibold rounded-[5px] transition disabled:opacity-50 flex items-center gap-1.5 shrink-0 shadow-xs"
+                    className="w-full sm:w-auto px-4 py-2 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-semibold rounded-[5px] transition disabled:opacity-50 flex items-center justify-center gap-1.5 shrink-0 shadow-xs"
                   >
                     {isParsingLink ? (
                       <>
                         <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <span>Đang quét...</span>
+                        <span>Đang lấy...</span>
                       </>
                     ) : (
                       <>
                         <Navigation className="w-3.5 h-3.5" />
-                        <span>Trích xuất tọa độ</span>
+                        <span>Lấy tọa độ</span>
                       </>
                     )}
                   </button>

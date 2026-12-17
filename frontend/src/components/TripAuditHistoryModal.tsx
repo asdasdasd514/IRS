@@ -133,7 +133,7 @@ export const TripAuditHistoryModal: React.FC<TripAuditHistoryModalProps> = ({
         {/* Header */}
         <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-[#0f3b7d] flex items-center justify-center text-white shadow-inner">
+            <div className="w-9 h-9 rounded-lg bg-[#0f3b7d] flex items-center justify-center text-white shadow-inner shrink-0">
               <History className="w-5 h-5 text-amber-300" />
             </div>
             <div>

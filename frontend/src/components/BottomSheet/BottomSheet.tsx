@@ -247,7 +247,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       return h * 60 + m;
     };
 
-    const lunchEnabled = trip?.start_point?.lunch_break_enabled ?? true;
+    const lunchEnabled = trip?.start_point?.lunch_break_enabled ?? false;
     const lunchStartStr = trip?.start_point?.lunch_break_start || '11:30';
     const lunchEndStr = trip?.start_point?.lunch_break_end || '13:30';
     const lunchStartMins = lunchEnabled ? parseHHMM(lunchStartStr) : null;
@@ -440,21 +440,23 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             )}
           </div>
         ) : (
-          <div className="p-3.5 sm:p-4 bg-white flex items-center justify-between gap-3">
+          <div className="p-3.5 sm:p-4 bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-[5px] bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-5 h-5" />
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[5px] bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0">
-                <h4 className="text-sm font-bold text-slate-900 truncate">Đã hoàn thành chuyến đi!</h4>
-                <p className="text-xs text-slate-500 font-medium">Tất cả {visitedWaypoints.length} điểm đã check-in</p>
+                <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">Đã hoàn thành!</h4>
+                <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate">
+                  Đã check-in {visitedWaypoints.length} điểm
+                </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
               {onCompleteTripAndReport && (
                 <button
                   onClick={onCompleteTripAndReport}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[5px] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+                  className="flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
                   title={
                     trip?.status === 'completed'
                       ? 'Xem báo cáo tổng kết chuyến đi'
@@ -462,14 +464,14 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   }
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>{trip?.status === 'completed' ? 'Xem báo cáo' : 'Tạo báo cáo'}</span>
+                  <span>{trip?.status === 'completed' ? 'Báo cáo' : 'Tạo báo cáo'}</span>
                 </button>
               )}
               <button
                 onClick={onToggle}
-                className="px-3 py-1.5 bg-[#0F3A66] hover:bg-[#0c2e52] text-white rounded-[5px] text-xs font-bold transition flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
+                className="flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 bg-[#0F3A66] hover:bg-[#0c2e52] text-white rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer shrink-0 shadow-2xs"
               >
-                <span>Xem lộ trình</span>
+                <span>Lộ trình</span>
                 <ChevronUp className="w-4 h-4" />
               </button>
             </div>

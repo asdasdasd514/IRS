@@ -17,6 +17,7 @@ import {
 } from '../../utils/reportExcelExporter';
 import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../utils/googleSheetsExport';
 import { formatDate, formatDateTime } from '../../utils/formatters';
+import { MobileAccordionList } from '../../components/MobileAccordionList/MobileAccordionList';
 
 export const ReportPage: React.FC = () => {
   const { reportId, campaignId } = useParams<{ reportId?: string; campaignId?: string }>();
@@ -76,7 +77,40 @@ export const ReportPage: React.FC = () => {
             Tổng {stats.length} mục • {totalStaffTickets} phiếu
           </span>
         </div>
-        <div className="overflow-x-auto border border-slate-200 rounded-[5px]">
+        <MobileAccordionList
+          items={stats}
+          getKey={(st: any, idx: number) => st.staff_id || idx}
+          renderSummary={(st: any) => ({
+            title: st.staff_name || 'Cán bộ',
+            subtitle: st.username ? `@${st.username}` : undefined,
+            badge: (
+              <span className="inline-block px-2 py-0.5 rounded-[4px] bg-blue-50 text-[#0f3b7d] text-[11px] font-extrabold border border-blue-200">
+                {st.total_tickets || 0} phiếu
+              </span>
+            ),
+          })}
+          renderDetails={(st: any) => (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-slate-500">Chi tiết theo trường:</div>
+              {Array.isArray(st.schools) && st.schools.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {st.schools.map((sc: any, sIdx: number) => (
+                    <span
+                      key={sIdx}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-white text-slate-700 text-[11px] border border-slate-200"
+                    >
+                      <span>{sc.school_name}:</span>
+                      <strong className="text-slate-900">{sc.tickets}</strong>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-slate-400">Chưa có chi tiết trường</span>
+              )}
+            </div>
+          )}
+        />
+        <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-[5px]">
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-left">
@@ -232,26 +266,26 @@ export const ReportPage: React.FC = () => {
   const roundsList = campaignSummary?.rounds_data || [];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 animate-fade-in pb-16">
+    <div className="space-y-4 sm:space-y-6 animate-fade-in pb-12">
       {/* ================= 1. THANH ĐIỀU HƯỚNG & DROPDOWN MENU CHỌN BÁO CÁO ================= */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-[5px] border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0">
-          <button
-            onClick={() => navigate('/reports')}
-            className="flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-slate-900 px-3 py-2 rounded-[5px] bg-slate-100 hover:bg-slate-200 transition cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Danh sách</span>
-          </button>
+      <div className="bg-white p-3 sm:p-4 rounded-[5px] border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 print:hidden">
+        <button
+          onClick={() => navigate('/reports')}
+          className="order-1 flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-slate-900 px-3 py-2 rounded-[5px] bg-slate-100 hover:bg-slate-200 transition cursor-pointer shrink-0"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Danh sách</span>
+        </button>
 
-          {/* DROPDOWN MENU: CHUYỂN ĐỔI CHẾ ĐỘ XEM BÁO CÁO */}
+        {/* DROPDOWN MENU: CHUYỂN ĐỔI CHẾ ĐỘ XEM BÁO CÁO */}
+        <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-md min-w-0">
           {targetCampaignId ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-600 whitespace-nowrap flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0 w-full">
+              <span className="hidden sm:flex text-xs font-bold text-slate-600 whitespace-nowrap items-center gap-1.5 shrink-0">
                 <Layers className="w-3.5 h-3.5 text-[#0f3b7d]" />
                 <span>Báo cáo:</span>
               </span>
-              <div className="relative min-w-[260px] sm:min-w-[340px]">
+              <div className="relative w-full min-w-0">
                 <select
                   value={viewMode === 'summary' ? 'summary' : (currentReportId || '')}
                   onChange={(e) => {
@@ -295,11 +329,11 @@ export const ReportPage: React.FC = () => {
         </div>
 
         {/* NÚT EXPORT */}
-        <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+        <div className="order-2 md:order-3 flex items-center gap-2 shrink-0">
           <button
             onClick={handleExportExcel}
             disabled={downloading}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold shadow-2xs transition cursor-pointer disabled:opacity-60"
+            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold shadow-2xs transition cursor-pointer disabled:opacity-60"
             title={googleConnected ? 'Mở trực tiếp trên Google Sheets' : 'Xuất file Excel (.xlsx)'}
           >
             {downloading ? (
@@ -318,7 +352,7 @@ export const ReportPage: React.FC = () => {
 
       {/* ================= 2. GIAO DIỆN CHẾ ĐỘ 1: BÁO CÁO TỔNG HỢP TOÀN CHIẾN DỊCH ================= */}
       {viewMode === 'summary' && campaignSummary && (
-        <div className="bg-white rounded-[5px] border border-slate-200/90 shadow-xs p-6 sm:p-8 space-y-6 print:shadow-none print:border-none print:p-0">
+        <div className="bg-white rounded-[5px] border border-slate-200/90 shadow-xs p-3.5 sm:p-8 space-y-5 sm:space-y-6 print:shadow-none print:border-none print:p-0">
           {/* Header Báo Cáo Không Căn Giữa */}
           <div className="border-b border-slate-200 pb-4 flex items-center justify-between gap-3 flex-wrap">
             <h1 className="text-lg sm:text-2xl font-black text-[#0f3b7d] uppercase tracking-wide">
@@ -339,7 +373,7 @@ export const ReportPage: React.FC = () => {
                 <strong className="font-bold text-slate-900">Tên chiến dịch:</strong>{' '}
                 <span className="text-slate-800">{campaignSummary.campaign_name || 'Chiến dịch tuyển sinh'}</span>
               </li>
-              <li>
+              <li className="hidden sm:list-item">
                 <strong className="font-bold text-slate-900">Mã chiến dịch:</strong>{' '}
                 <span className="inline-block px-2 py-0.5 bg-slate-100 text-slate-700 font-mono text-xs rounded border border-slate-200/80 align-middle">
                   {campaignSummary.campaign_id}
@@ -363,12 +397,12 @@ export const ReportPage: React.FC = () => {
                 <strong className="font-bold text-slate-900">Thời điểm lập báo cáo:</strong>{' '}
                 <span className="text-slate-800">{formatDateTime(campaignSummary.created_at)}</span>
               </li>
-              <li>
+              <li className="hidden sm:list-item">
                 <strong className="font-bold text-slate-900">Trạng thái chiến dịch:</strong>{' '}
                 <span className="text-slate-800">{campaignSummary.status || 'completed'}</span>
               </li>
               {campaignSummary.campaign_created_at && (
-                <li>
+                <li className="hidden sm:list-item">
                   <strong className="font-bold text-slate-900">Thời gian khởi tạo:</strong>{' '}
                   <span className="text-slate-800">
                     {formatDateTime(campaignSummary.campaign_created_at)}
@@ -393,34 +427,34 @@ export const ReportPage: React.FC = () => {
             <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
               2. KẾT QUẢ THỰC HIỆN
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              <div className="bg-slate-50 border border-slate-200 rounded-[5px] p-3.5 sm:p-4 text-center">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Quy Mô Công Tác
+            <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 text-center">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5 sm:mb-1 truncate">
+                  Quy Mô
                 </span>
-                <p className="text-xl sm:text-2xl font-black text-[#0f3b7d]">
+                <p className="text-base sm:text-2xl font-black text-[#0f3b7d]">
                   {campaignSummary.total_rounds}{' '}
-                  <span className="text-xs font-medium text-slate-600">đợt công tác</span>
+                  <span className="block sm:inline text-[11px] sm:text-xs font-medium text-slate-600">đợt</span>
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-[5px] p-3.5 sm:p-4 text-center">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Điểm Trường Mục Tiêu
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 text-center">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5 sm:mb-1 truncate">
+                  Điểm Trường
                 </span>
-                <p className="text-xl sm:text-2xl font-black text-emerald-700">
+                <p className="text-base sm:text-2xl font-black text-emerald-700">
                   {campaignSummary.total_schools}{' '}
-                  <span className="text-xs font-medium text-slate-600">trường đối tác</span>
+                  <span className="block sm:inline text-[11px] sm:text-xs font-medium text-slate-600">trường</span>
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-[5px] p-3.5 sm:p-4 text-center">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Phiếu Tuyển Sinh Thu Được
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 text-center">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5 sm:mb-1 truncate">
+                  Phiếu Thu
                 </span>
-                <p className="text-xl sm:text-2xl font-black text-purple-700">
+                <p className="text-base sm:text-2xl font-black text-purple-700">
                   {campaignSummary.total_tickets}{' '}
-                  <span className="text-xs font-medium text-slate-600">phiếu tích lũy</span>
+                  <span className="block sm:inline text-[11px] sm:text-xs font-medium text-slate-600">phiếu</span>
                 </p>
               </div>
             </div>
@@ -428,14 +462,65 @@ export const ReportPage: React.FC = () => {
 
           {/* 3. BẢNG TIẾN ĐỘ & PHIẾU THU THEO TỪNG ĐỢT */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
-                3. BẢNG TIẾN ĐỘ VÀ PHIẾU THU THEO TỪNG ĐỢT CÔNG TÁC
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide min-w-0">
+                <span className="sm:hidden">3. Tiến độ theo đợt</span>
+                <span className="hidden sm:inline">3. BẢNG TIẾN ĐỘ VÀ PHIẾU THU THEO TỪNG ĐỢT CÔNG TÁC</span>
               </h3>
-              <span className="text-[11px] text-slate-500 font-medium">({campaignSummary.total_rounds} đợt)</span>
+              <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap shrink-0">({campaignSummary.total_rounds} đợt)</span>
             </div>
 
-            <div className="overflow-x-auto border border-slate-200 rounded-[5px]">
+            <MobileAccordionList
+              items={campaignSummary.rounds_data || []}
+              getKey={(rnd: any) => rnd.trip_id}
+              renderSummary={(rnd: any) => ({
+                title: `${rnd.round_name} • ${rnd.trip_code}`,
+                subtitle: `${rnd.date || 'Chưa đặt'} • ${rnd.schools_count} trường`,
+                badge: (
+                  <span className="inline-block px-2 py-0.5 rounded-[4px] bg-purple-50 text-purple-700 text-[11px] font-extrabold border border-purple-200">
+                    {rnd.tickets_collected} phiếu
+                  </span>
+                ),
+              })}
+              renderDetails={(rnd: any) => (
+                <div className="space-y-1.5">
+                  <div>
+                    <span className="text-slate-500">Trưởng đoàn:</span>{' '}
+                    <strong className="text-slate-800">{rnd.leader_name}</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold ${
+                        rnd.status === 'completed' || rnd.status === 'Hoàn thành'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-blue-100 text-blue-800'
+                      }`}
+                    >
+                      {rnd.status === 'completed' ? 'Hoàn thành' : rnd.status}
+                    </span>
+                    {rnd.report_id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentReportId(rnd.report_id);
+                          setViewMode('round');
+                        }}
+                        className="px-2.5 py-1 bg-[#0f3b7d] text-white rounded text-[11px] font-bold cursor-pointer"
+                      >
+                        Xem báo cáo đợt
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              footer={
+                <div className="flex items-center justify-between">
+                  <span>TỔNG ({campaignSummary.total_rounds} đợt • {campaignSummary.total_schools} trường)</span>
+                  <span className="text-purple-700">{campaignSummary.total_tickets} phiếu</span>
+                </div>
+              }
+            />
+            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-[5px]">
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-left">
@@ -510,14 +595,51 @@ export const ReportPage: React.FC = () => {
 
           {/* BẢNG 2: TỔNG HỢP KẾT QUẢ TÍCH LŨY THEO TỪNG ĐIỂM TRƯỜNG */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
-                4. BẢNG TỔNG HỢP HIỆU QUẢ TÍCH LŨY THEO TỪNG ĐIỂM TRƯỜNG
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide min-w-0">
+                <span className="sm:hidden">4. Kết quả theo trường</span>
+                <span className="hidden sm:inline">4. BẢNG TỔNG HỢP HIỆU QUẢ TÍCH LŨY THEO TỪNG ĐIỂM TRƯỜNG</span>
               </h3>
-              <span className="text-[11px] text-slate-500 font-medium">({campaignSummary.total_schools} trường)</span>
+              <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap shrink-0">({campaignSummary.total_schools} trường)</span>
             </div>
 
-            <div className="overflow-x-auto border border-slate-200 rounded-[5px]">
+            <MobileAccordionList
+              items={campaignSummary.schools_data || []}
+              getKey={(sch: any, idx: number) => sch.school_id || idx}
+              renderSummary={(sch: any) => ({
+                title: sch.name,
+                subtitle: sch.rounds_display,
+                badge: (
+                  <span className="inline-block px-2 py-0.5 rounded-[4px] bg-purple-50 text-purple-700 text-[11px] font-extrabold border border-purple-200">
+                    {sch.total_tickets} phiếu
+                  </span>
+                ),
+              })}
+              renderDetails={(sch: any) => (
+                <div className="space-y-1">
+                  <div>
+                    <span className="text-slate-500">Địa chỉ:</span> {sch.address || 'Chưa cập nhật'}
+                  </div>
+                  {sch.contact_person && (
+                    <div>
+                      <span className="text-slate-500">Liên hệ:</span> {sch.contact_person}
+                    </div>
+                  )}
+                  {sch.notes && (
+                    <div>
+                      <span className="text-slate-500">Ghi chú:</span> {sch.notes}
+                    </div>
+                  )}
+                </div>
+              )}
+              footer={
+                <div className="flex items-center justify-between">
+                  <span>TỔNG ({campaignSummary.total_schools} trường)</span>
+                  <span className="text-purple-700">{campaignSummary.total_tickets} phiếu</span>
+                </div>
+              }
+            />
+            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-[5px]">
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-left">
@@ -652,28 +774,28 @@ export const ReportPage: React.FC = () => {
                 <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
                   2. KẾT QUẢ THỰC HIỆN
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="bg-slate-50 border border-slate-200 rounded-[5px] p-3.5 sm:p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-[5px] bg-blue-100 text-[#0f3b7d] flex items-center justify-center shrink-0">
-                      <School className="w-5 h-5 text-[#0f3b7d]" />
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 flex items-center gap-2.5 sm:gap-3">
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-blue-100 text-[#0f3b7d] flex items-center justify-center shrink-0">
+                      <School className="w-4 h-4 sm:w-5 sm:h-5 text-[#0f3b7d]" />
                     </div>
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-500 uppercase block">Số trường đã tiếp cận</span>
-                      <p className="text-xl font-black text-slate-900">
+                    <div className="min-w-0">
+                      <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase block truncate">Trường tiếp cận</span>
+                      <p className="text-base sm:text-xl font-black text-slate-900">
                         {currentReport.schools_visited || currentReport.total_schools}{' '}
-                        <span className="text-xs font-medium text-slate-500">/ {currentReport.total_schools} trường mục tiêu</span>
+                        <span className="text-[11px] sm:text-xs font-medium text-slate-500">/ {currentReport.total_schools}</span>
                       </p>
                     </div>
                   </div>
 
-                  <div className="bg-slate-50 border border-slate-200 rounded-[5px] p-3.5 sm:p-4 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-[5px] bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-                      <span className="text-lg">🎫</span>
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 flex items-center gap-2.5 sm:gap-3">
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+                      <span className="text-base sm:text-lg">🎫</span>
                     </div>
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-500 uppercase block">Phiếu tuyển sinh thu được</span>
-                      <p className="text-xl font-black text-purple-700">
-                        {currentReport.total_tickets} <span className="text-xs font-medium text-slate-500">phiếu quan tâm</span>
+                    <div className="min-w-0">
+                      <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase block truncate">Phiếu thu được</span>
+                      <p className="text-base sm:text-xl font-black text-purple-700">
+                        {currentReport.total_tickets} <span className="text-[11px] sm:text-xs font-medium text-slate-500">phiếu</span>
                       </p>
                     </div>
                   </div>
@@ -682,16 +804,59 @@ export const ReportPage: React.FC = () => {
 
               {/* 3. Bảng Kết Quả Thực Địa Các Điểm Trường Căn Gióng Chuẩn Cột */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
-                    3. BẢNG KẾT QUẢ THỰC ĐỊA CÁC ĐIỂM TRƯỜNG
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide min-w-0">
+                    <span className="sm:hidden">3. Kết quả theo trường</span>
+                    <span className="hidden sm:inline">3. BẢNG KẾT QUẢ THỰC ĐỊA CÁC ĐIỂM TRƯỜNG</span>
                   </h3>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    ({(currentReport.schools_data || []).length} điểm trường)
+                  <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap shrink-0">
+                    ({(currentReport.schools_data || []).length} trường)
                   </span>
                 </div>
 
-                <div className="overflow-x-auto border border-slate-200 rounded-[5px]">
+                <MobileAccordionList
+                  items={currentReport.schools_data || []}
+                  getKey={(sch: any, idx: number) => sch.school_id || idx}
+                  emptyText="Chưa có thông tin điểm trường"
+                  renderSummary={(sch: any) => {
+                    const ticketsCount =
+                      sch.tickets_collected != null && sch.tickets_collected > 0
+                        ? sch.tickets_collected
+                        : Array.isArray(sch.tickets) && sch.tickets.length > 0
+                          ? (sch.tickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || sch.tickets.length)
+                          : currentReport.schools_data && currentReport.schools_data.length === 1 && (currentReport.total_tickets || 0) > 0
+                            ? currentReport.total_tickets
+                            : sch.tickets_collected || 0;
+                    const visitedTime = sch.visited_at
+                      ? formatDateTime(sch.visited_at)
+                      : sch.is_visited
+                        ? 'Đã hoàn tất'
+                        : 'Chưa tiếp cận';
+                    return {
+                      title: sch.name,
+                      subtitle: visitedTime,
+                      badge: (
+                        <span className="inline-block px-2 py-0.5 rounded-[4px] bg-purple-50 text-purple-700 text-[11px] font-extrabold border border-purple-200">
+                          {ticketsCount} phiếu
+                        </span>
+                      ),
+                    };
+                  }}
+                  renderDetails={(sch: any) => (
+                    <div>
+                      <span className="text-slate-500">Địa chỉ:</span> {sch.address || 'Chưa có'}
+                    </div>
+                  )}
+                  footer={
+                    currentReport.schools_data && currentReport.schools_data.length > 0 ? (
+                      <div className="flex items-center justify-between">
+                        <span>TỔNG CỘNG ({currentReport.schools_data.length} trường)</span>
+                        <span className="text-purple-700">{currentReport.total_tickets} phiếu</span>
+                      </div>
+                    ) : undefined
+                  }
+                />
+                <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-[5px]">
                   <table className="w-full text-xs border-collapse">
                     <thead>
                       <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-left">

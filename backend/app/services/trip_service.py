@@ -727,7 +727,7 @@ class TripService:
 
         lunch_enabled = start_pt.get("lunch_break_enabled")
         if lunch_enabled is None:
-            lunch_enabled = True
+            lunch_enabled = False
         lunch_start = parse_hhmm(start_pt.get("lunch_break_start") or "11:30") if lunch_enabled else None
         lunch_end = parse_hhmm(start_pt.get("lunch_break_end") or "13:30") if lunch_enabled else None
         if lunch_start is not None and lunch_end is not None and lunch_start >= lunch_end:

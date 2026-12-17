@@ -62,6 +62,7 @@ export const ReportsListPage: React.FC = () => {
   const navigate = useNavigate();
   const googleConnected = useGoogleConnected();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const campIdParam = searchParams.get('campaign_id');
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -364,10 +365,10 @@ export const ReportsListPage: React.FC = () => {
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 animate-fade-in pb-12">
+    <div className="space-y-5 sm:space-y-6 animate-fade-in pb-12">
       {/* Top Header Card */}
-      <div className="bg-white p-4 sm:p-5 rounded-[5px] border border-slate-200/80 shadow-xs space-y-4">
-        <div className="flex items-center gap-3">
+      <div className="bg-white p-3 sm:p-5 rounded-[5px] border border-slate-200/80 shadow-xs space-y-3 sm:space-y-4">
+        <div className="hidden sm:flex items-center gap-3">
           <div className="w-10 h-10 rounded-[5px] bg-[#0f3b7d]/10 text-[#0f3b7d] flex items-center justify-center shrink-0">
             <FileSpreadsheet className="w-5 h-5 text-[#0f3b7d]" />
           </div>
@@ -379,21 +380,35 @@ export const ReportsListPage: React.FC = () => {
         </div>
 
         {/* Thanh Tìm Kiếm & Bộ Lọc Đa Chiều */}
-        <div className="space-y-3 pt-3 border-t border-slate-100">
-          {/* Hàng 1: Tìm kiếm & Dropdown Chiến dịch */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-            <div className="sm:col-span-7 relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Tìm theo tên chiến dịch, mã đợt, trưởng đoàn, trường học..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] focus:outline-none transition"
-              />
+        <div className="space-y-3 sm:pt-3 sm:border-t sm:border-slate-100">
+          {/* Hàng 1: Tìm kiếm + nút Lọc (mobile) + Dropdown Chiến dịch (PC) */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-center">
+            <div className="sm:col-span-7 flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Tìm chiến dịch, mã đợt, trường..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] focus:outline-none transition"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMobileFilters((prev) => !prev)}
+                className={`sm:hidden px-3 py-2 rounded-[5px] border text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition ${
+                  showMobileFilters || selectedCampaignFilter !== 'all' || dateFrom || dateTo
+                    ? 'bg-blue-50 border-[#0f3b7d] text-[#0f3b7d]'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>Lọc</span>
+              </button>
             </div>
 
-            <div className="sm:col-span-5">
+            <div className={`sm:col-span-5 ${showMobileFilters ? 'block' : 'hidden sm:block'}`}>
               <SearchableSelect
                 value={selectedCampaignFilter}
                 onChange={(val) => {
@@ -423,14 +438,14 @@ export const ReportsListPage: React.FC = () => {
           </div>
 
           {/* Hàng 2: Lọc khoảng ngày (Từ ngày - Đến ngày) + Sắp xếp + Xóa lọc */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className={`${showMobileFilters ? 'grid' : 'hidden sm:flex'} grid-cols-2 sm:flex-wrap sm:items-center gap-2.5`}>
             <DatePicker
               label="Từ ngày"
               value={dateFrom}
               max={dateTo || undefined}
               onChange={setDateFrom}
               placeholder="dd/mm/yyyy"
-              className="min-w-[175px]"
+              className="w-full sm:w-auto sm:min-w-[175px]"
             />
 
             <DatePicker
@@ -439,15 +454,15 @@ export const ReportsListPage: React.FC = () => {
               min={dateFrom || undefined}
               onChange={setDateTo}
               placeholder="dd/mm/yyyy"
-              className="min-w-[180px]"
+              className="w-full sm:w-auto sm:min-w-[180px]"
             />
 
-            <div className="relative">
+            <div className="relative col-span-2 sm:col-span-1 w-full sm:w-auto">
               <ArrowUpDown className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'tickets_desc')}
-                className="pl-8 pr-7 py-1.5 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:bg-white focus:border-[#0f3b7d] focus:outline-none transition cursor-pointer appearance-none"
+                className="w-full sm:w-auto pl-8 pr-7 py-2 sm:py-1.5 text-xs rounded-[5px] bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:bg-white focus:border-[#0f3b7d] focus:outline-none transition cursor-pointer appearance-none"
                 title="Sắp xếp danh sách báo cáo"
               >
                 <option value="newest">Mới nhất trước</option>
@@ -511,24 +526,27 @@ export const ReportsListPage: React.FC = () => {
                   className="p-4 sm:p-5 bg-gradient-to-r from-slate-50/90 via-white to-blue-50/30 border-b border-slate-200/80 cursor-pointer hover:bg-slate-50/90 transition flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                 >
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                    <div className="w-11 h-11 rounded-[5px] bg-[#0f3b7d] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <div className="hidden sm:flex w-11 h-11 rounded-[5px] bg-[#0f3b7d] text-white items-center justify-center shrink-0 shadow-xs">
                       <Layers className="w-5 h-5 text-white" />
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                        <span className="px-2 py-0.5 rounded-[4px] bg-blue-100 text-[#0f3b7d] text-[10px] font-black uppercase tracking-wider border border-blue-200">
+                      <div className="flex items-start justify-between sm:justify-start gap-2 mb-1">
+                        <span className="hidden sm:inline-block px-2 py-0.5 rounded-[4px] bg-blue-100 text-[#0f3b7d] text-[10px] font-black uppercase tracking-wider border border-blue-200 shrink-0">
                           {group.campaignCode}
                         </span>
                         <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                           {group.campaignName}
                         </h2>
+                        <span className="sm:hidden shrink-0 inline-flex items-center gap-1 font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-[4px] border border-purple-200 text-[11px]">
+                          <strong>{group.totalTickets}</strong> phiếu
+                        </span>
                       </div>
 
-                      {/* Thông tin tóm tắt Cha: Tuyệt đối không có "9 lượt trường", không có % hoàn thành */}
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 mt-1">
+                      {/* Thông tin tóm tắt Cha */}
+                      <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-xs text-slate-600 mt-1">
                         {group.startDate && (
-                          <div className="flex items-center gap-1.5 text-slate-500">
+                          <div className="flex items-center gap-1 text-slate-500">
                             <Calendar className="w-3.5 h-3.5 text-slate-400" />
                             <span>
                               {formatDate(group.startDate)}
@@ -539,21 +557,21 @@ export const ReportsListPage: React.FC = () => {
 
                         <div className="flex items-center gap-1 font-semibold text-slate-700">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#0f3b7d]" />
-                          <span><strong>{group.roundsCount}</strong> đợt công tác</span>
+                          <span><strong>{group.roundsCount}</strong> <span className="hidden sm:inline">đợt công tác</span><span className="sm:hidden">đợt</span></span>
                         </div>
 
                         <div className="flex items-center gap-1 font-semibold text-slate-700">
                           <School className="w-3.5 h-3.5 text-blue-600" />
-                          <span><strong>{group.targetSchoolsCount}</strong> trường mục tiêu</span>
+                          <span><strong>{group.targetSchoolsCount}</strong> <span className="hidden sm:inline">trường mục tiêu</span><span className="sm:hidden">trường</span></span>
                         </div>
 
-                        <div className="flex items-center gap-1 font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-[4px] border border-purple-200">
+                        <div className="hidden sm:flex items-center gap-1 font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-[4px] border border-purple-200">
                           <span>🎫</span>
                           <span><strong>{group.totalTickets}</strong> phiếu thu</span>
                         </div>
 
                         {group.leaderName && (
-                          <div className="flex items-center gap-1 text-[11px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded-[4px] border border-amber-200 font-semibold">
+                          <div className="hidden sm:flex items-center gap-1 text-[11px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded-[4px] border border-amber-200 font-semibold">
                             <Award className="w-3 h-3 text-amber-600" />
                             <span>Trưởng đoàn: {group.leaderName}</span>
                           </div>
@@ -563,12 +581,12 @@ export const ReportsListPage: React.FC = () => {
                   </div>
 
                   {/* Nút hành động Cấp Cha */}
-                  <div className="flex items-center gap-2 shrink-0 self-end lg:self-center" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-2 shrink-0 w-full lg:w-auto pt-1 lg:pt-0" onClick={(e) => e.stopPropagation()}>
                     {/* NÚT 1: XEM BÁO CÁO TỔNG HỢP */}
                     <button
                       type="button"
                       onClick={() => navigate(`/reports/summary/${group.campaignId}`)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0f3b7d] hover:bg-[#0c2f64] active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-xs cursor-pointer"
+                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 lg:py-1.5 bg-[#0f3b7d] hover:bg-[#0c2f64] active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-xs cursor-pointer"
                       title="Xem báo cáo tổng hợp kết quả của toàn bộ các đợt"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -580,7 +598,7 @@ export const ReportsListPage: React.FC = () => {
                       type="button"
                       onClick={(e) => handleDownloadCampaignSummaryExcel(e, group.campaignId)}
                       disabled={downloadingCampId === group.campaignId}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-60"
+                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 lg:py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-60"
                       title={googleConnected ? 'Mở Google Sheets tổng hợp' : 'Tải nhanh file Excel tổng hợp 2 bảng (.xlsx)'}
                     >
                       {downloadingCampId === group.campaignId ? (

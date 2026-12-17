@@ -21,6 +21,8 @@ import { exportSurveysToExcel, buildSurveyExportPayload } from '../../../utils/s
 import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../../utils/googleSheetsExport';
 import { Portal } from '../../../components/common/Portal';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
+import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
+import { formatDateTime } from '../../../utils/formatters';
 
 export function AdminSurveysPage() {
   const googleConnected = useGoogleConnected();
@@ -160,17 +162,18 @@ export function AdminSurveysPage() {
   return (
     <div className="space-y-6 pb-8">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
+      <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-4">
+        <div className="min-w-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-[5px] bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs">
-              <ClipboardCheck className="w-5 h-5" />
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
+              <ClipboardCheck className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                Quản lý Phiếu Khảo Sát
+            <div className="min-w-0">
+              <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+                <span className="sm:hidden">Quản lý Khảo sát</span>
+                <span className="hidden sm:inline">Quản lý Phiếu Khảo Sát</span>
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                 Tổng hợp thông tin học sinh đăng ký nguyện vọng tuyển sinh qua mã QR tại các điểm trường
               </p>
             </div>
@@ -178,12 +181,12 @@ export function AdminSurveysPage() {
         </div>
 
         {/* Action buttons */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => fetchSurveys(false)}
             disabled={loading}
-            className="p-2.5 rounded-[5px] border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs cursor-pointer"
+            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs cursor-pointer"
             title="Làm mới dữ liệu"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#0f3b7d]' : ''}`} />
@@ -193,12 +196,12 @@ export function AdminSurveysPage() {
             type="button"
             onClick={handleExport}
             disabled={data.responses.length === 0 || exportingSheet}
-            className="px-4 py-2.5 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition shadow-xs cursor-pointer"
+            className="px-3 py-2 sm:px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition shadow-xs cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>
               {googleConnected
-                ? (exportingSheet ? 'Đang mở Sheets...' : `Mở Google Sheets (${data.responses.length})`)
+                ? (exportingSheet ? 'Đang mở...' : `Google Sheets (${data.responses.length})`)
                 : `Xuất Excel (${data.responses.length})`}
             </span>
           </button>
@@ -209,49 +212,49 @@ export function AdminSurveysPage() {
       {(() => {
         const displaySummary = globalSummary.total_tickets > 0 ? globalSummary : data.summary;
         return (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
             {/* Card 1: Tổng số phiếu */}
-            <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs card-interactive flex items-center gap-4 animate-fade-in-up delay-50">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-blue-50 to-indigo-50 border border-blue-200/50 text-[#0f3b7d] flex items-center justify-center shrink-0 shadow-xs">
-                <Users className="w-6 h-6 text-blue-600" />
+            <div className="bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs card-interactive flex items-center gap-2.5 sm:gap-4 animate-fade-in-up delay-50">
+              <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-gradient-to-tr from-blue-50 to-indigo-50 border border-blue-200/50 text-[#0f3b7d] flex items-center justify-center shrink-0 shadow-xs">
+                <Users className="w-4 h-4 sm:w-6 sm:h-6 text-blue-600" />
               </div>
               <div className="min-w-0">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Tổng số phiếu thu được
+                <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
+                  Tổng số phiếu
                 </span>
-                <div className="text-2xl font-black text-slate-900 mt-0.5">
+                <div className="text-lg sm:text-2xl font-black text-slate-900 mt-0.5">
                   <AnimatedCounter value={displaySummary.total_tickets} />
                 </div>
-                <span className="text-[11px] text-slate-500">100% học sinh quét QR online</span>
+                <span className="hidden sm:block text-[11px] text-slate-500">100% học sinh quét QR online</span>
               </div>
             </div>
 
             {/* Card 2: Số điểm trường */}
-            <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs card-interactive flex items-center gap-4 animate-fade-in-up delay-100">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-purple-50 to-pink-50 border border-purple-200/50 text-purple-700 flex items-center justify-center shrink-0 shadow-xs">
-                <Building2 className="w-6 h-6 text-purple-600" />
+            <div className="bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs card-interactive flex items-center gap-2.5 sm:gap-4 animate-fade-in-up delay-100">
+              <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-gradient-to-tr from-purple-50 to-pink-50 border border-purple-200/50 text-purple-700 flex items-center justify-center shrink-0 shadow-xs">
+                <Building2 className="w-4 h-4 sm:w-6 sm:h-6 text-purple-600" />
               </div>
               <div className="min-w-0">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Điểm trường đã tiếp cận
+                <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
+                  Điểm trường
                 </span>
-                <div className="text-2xl font-black text-slate-900 mt-0.5">
+                <div className="text-lg sm:text-2xl font-black text-slate-900 mt-0.5">
                   <AnimatedCounter value={displaySummary.total_schools} />
                 </div>
-                <span className="text-[11px] text-slate-500">Đã cập nhật tự động tổng số phiếu</span>
+                <span className="hidden sm:block text-[11px] text-slate-500">Đã cập nhật tự động tổng số phiếu</span>
               </div>
             </div>
 
             {/* Card 3: Top ngành hot */}
-            <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs card-interactive flex items-center gap-4 animate-fade-in-up delay-150">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-amber-50 to-orange-50 border border-amber-200/50 text-amber-600 flex items-center justify-center shrink-0 shadow-xs">
-                <Sparkles className="w-6 h-6 text-amber-600" />
+            <div className="col-span-2 sm:col-span-1 bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs card-interactive flex items-center gap-2.5 sm:gap-4 animate-fade-in-up delay-150">
+              <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-gradient-to-tr from-amber-50 to-orange-50 border border-amber-200/50 text-amber-600 flex items-center justify-center shrink-0 shadow-xs">
+                <Sparkles className="w-4 h-4 sm:w-6 sm:h-6 text-amber-600" />
               </div>
               <div className="min-w-0">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Ngành học quan tâm nhất
+                <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
+                  Ngành quan tâm nhất
                 </span>
-                <div className="text-base font-bold text-slate-900 truncate mt-0.5" title={displaySummary.top_majors[0]?.major || 'Chưa có'}>
+                <div className="text-sm sm:text-base font-bold text-slate-900 truncate mt-0.5" title={displaySummary.top_majors[0]?.major || 'Chưa có'}>
                   {displaySummary.top_majors[0]?.major || 'Chưa có dữ liệu'}
                 </div>
                 <span className="text-[11px] text-amber-700 font-semibold">
@@ -379,7 +382,62 @@ export function AdminSurveysPage() {
 
       {/* Main Data Table */}
       <div className="bg-white rounded-[5px] border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="md:hidden">
+          {loading ? (
+            <div className="py-10 text-center text-slate-400">
+              <div className="w-7 h-7 border-2 border-blue-600/30 border-t-[#0f3b7d] rounded-full animate-spin mx-auto mb-2" />
+              <span className="text-xs font-semibold">Đang tải danh sách phiếu khảo sát...</span>
+            </div>
+          ) : (
+            <MobileAccordionList
+              items={paginatedResponses}
+              getKey={(item: any, idx: number) => item.id || idx}
+              emptyText="Chưa có phiếu khảo sát nào phù hợp"
+              className="border-0 rounded-none"
+              renderSummary={(item: any) => ({
+                title: item.student_name || 'Học sinh',
+                subtitle: `${item.phone || '--'} • ${item.school_name || 'Điểm trường'}`,
+                badge: item.grade ? (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                    Lớp {item.grade}
+                  </span>
+                ) : undefined,
+              })}
+              renderDetails={(item: any) => (
+                <div className="space-y-1.5">
+                  <div>
+                    <span className="text-slate-500">SĐT:</span>{' '}
+                    <a href={`tel:${item.phone}`} className="font-mono font-bold text-blue-700">
+                      {item.phone || '--'}
+                    </a>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Chiến dịch:</span> {item.campaign_name || '—'}
+                  </div>
+                  {Array.isArray(item.interested_majors) && item.interested_majors.length > 0 && (
+                    <div>
+                      <span className="text-slate-500">Ngành quan tâm:</span>{' '}
+                      {item.interested_majors.join(', ')}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] text-slate-400">
+                      {item.created_at ? formatDateTime(item.created_at) : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTicket(item)}
+                      className="px-2.5 py-1 bg-[#0f3b7d] text-white rounded text-[11px] font-bold cursor-pointer"
+                    >
+                      Xem chi tiết
+                    </button>
+                  </div>
+                </div>
+              )}
+            />
+          )}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 border-b border-slate-200/80 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
               <tr>
@@ -556,7 +614,7 @@ export function AdminSurveysPage() {
       {selectedTicket && (
         <Portal>
           <div className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="bg-white rounded-lg shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
               {/* Modal Header */}
               <div className="px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">

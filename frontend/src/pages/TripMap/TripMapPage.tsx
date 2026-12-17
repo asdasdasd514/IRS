@@ -1399,11 +1399,11 @@ export const TripMapPage: React.FC = () => {
       {showCreateNextTripModal && (
         <Portal>
           <div className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-100 overflow-hidden animate-scale-up">
+            <div className="bg-white rounded-lg shadow-2xl max-w-md w-full border border-slate-100 overflow-hidden animate-scale-up">
             {/* Header */}
             <div className="bg-[#0f3b7d] px-6 py-4 text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center text-lg">
+                <div className="w-9 h-9 rounded-lg bg-white/15 flex items-center justify-center text-lg shrink-0">
                   🚗
                 </div>
                 <div>
@@ -1414,7 +1414,7 @@ export const TripMapPage: React.FC = () => {
               <button
                 onClick={() => !isCreatingNextTrip && setShowCreateNextTripModal(false)}
                 disabled={isCreatingNextTrip}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition disabled:opacity-50"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition disabled:opacity-50 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1477,7 +1477,7 @@ export const TripMapPage: React.FC = () => {
       {checkInModalData && (
         <Portal>
           <div className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-100 overflow-hidden animate-scale-up">
+            <div className="bg-white rounded-lg shadow-2xl max-w-md w-full border border-slate-100 overflow-hidden animate-scale-up">
             {/* Header */}
             <div className={`px-6 py-4 text-white flex items-center justify-between ${
               checkInModalData.isWithinRange
@@ -1485,7 +1485,7 @@ export const TripMapPage: React.FC = () => {
                 : 'bg-gradient-to-r from-amber-600 to-orange-600'
             }`}>
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-xl shadow-inner">
+                <div className="w-10 h-10 rounded-lg bg-white/20 flex items-center justify-center text-xl shadow-inner shrink-0">
                   {checkInModalData.isWithinRange ? '📍' : '⚠️'}
                 </div>
                 <div>
@@ -1499,7 +1499,7 @@ export const TripMapPage: React.FC = () => {
               </div>
               <button
                 onClick={() => setCheckInModalData(null)}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>

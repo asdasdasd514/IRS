@@ -57,7 +57,7 @@ const computeStaffFallbackSchedule = (destinations: any[], startPoint?: any) => 
   let cursor =
     parseHHMM(startPoint?.departure_time || startPoint?.start_departure_time || destinations?.[0]?.start_departure_time) ??
     7 * 60 + 30;
-  const lunchEnabled = startPoint?.lunch_break_enabled ?? true;
+  const lunchEnabled = startPoint?.lunch_break_enabled ?? false;
   const lunchStart = lunchEnabled ? (parseHHMM(startPoint?.lunch_break_start) ?? 11 * 60 + 30) : null;
   const lunchEnd = lunchEnabled ? (parseHHMM(startPoint?.lunch_break_end) ?? 13 * 60 + 30) : null;
   return (destinations || []).map((dest) => {

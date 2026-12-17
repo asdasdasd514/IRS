@@ -22,6 +22,7 @@ import { Portal } from '../../../components/common/Portal';
 import { DatePicker } from '../../../components/common/DatePicker';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { useAppStore } from '../../../store/useAppStore';
+import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 
 export const AdminVisitsPage: React.FC = () => {
   const user = useAppStore((state) => state.user);
@@ -120,17 +121,18 @@ export const AdminVisitsPage: React.FC = () => {
       )}
 
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
+      <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-4">
+        <div className="min-w-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-[5px] bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs">
-              <History className="w-5 h-5" />
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
+              <History className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                Quản lý Lịch Sử Tham Quan
+            <div className="min-w-0">
+              <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+                <span className="sm:hidden">Lịch sử Tham quan</span>
+                <span className="hidden sm:inline">Quản lý Lịch Sử Tham Quan</span>
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                 Theo dõi tất cả lượt check-in thực tế và nhật ký tiếp xúc tại các điểm trường
               </p>
             </div>
@@ -138,7 +140,7 @@ export const AdminVisitsPage: React.FC = () => {
         </div>
 
         {/* Action buttons */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -146,7 +148,7 @@ export const AdminVisitsPage: React.FC = () => {
               refetchGlobalStats();
             }}
             disabled={isLoading}
-            className="p-2.5 rounded-[5px] border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs cursor-pointer"
+            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs cursor-pointer"
             title="Làm mới dữ liệu"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-[#0f3b7d]' : ''}`} />
@@ -155,52 +157,52 @@ export const AdminVisitsPage: React.FC = () => {
       </div>
 
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
         {/* Card 1: Tổng lượt ghé */}
-        <div className="bg-white rounded-[5px] border border-slate-200/80 p-5 shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-[5px] bg-blue-50 text-[#0f3b7d] flex items-center justify-center shrink-0">
-            <History className="w-6 h-6" />
+        <div className="bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs flex items-center gap-2.5 sm:gap-4">
+          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-blue-50 text-[#0f3b7d] flex items-center justify-center shrink-0">
+            <History className="w-4 h-4 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Tổng lượt ghé thăm
+            <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
+              Tổng lượt ghé
             </span>
-            <div className="text-2xl font-black text-slate-900 mt-0.5">
+            <div className="text-lg sm:text-2xl font-black text-slate-900 mt-0.5">
               {stats.total_visits.toLocaleString('vi-VN')}
             </div>
-            <span className="text-[11px] text-slate-500">Check-in thực tế các chuyến đi</span>
+            <span className="hidden sm:block text-[11px] text-slate-500">Check-in thực tế các chuyến đi</span>
           </div>
         </div>
 
         {/* Card 2: Điểm trường đã tới */}
-        <div className="bg-white rounded-[5px] border border-slate-200/80 p-5 shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-[5px] bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
-            <Building2 className="w-6 h-6" />
+        <div className="bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs flex items-center gap-2.5 sm:gap-4">
+          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+            <Building2 className="w-4 h-4 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Điểm trường đã tới
+            <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
+              Điểm trường
             </span>
-            <div className="text-2xl font-black text-slate-900 mt-0.5">
+            <div className="text-lg sm:text-2xl font-black text-slate-900 mt-0.5">
               {stats.total_schools.toLocaleString('vi-VN')}
             </div>
-            <span className="text-[11px] text-slate-500">Đã cập nhật tự động lượt đến</span>
+            <span className="hidden sm:block text-[11px] text-slate-500">Đã cập nhật tự động lượt đến</span>
           </div>
         </div>
 
         {/* Card 3: Chuyến đi đã triển khai */}
-        <div className="bg-white rounded-[5px] border border-slate-200/80 p-5 shadow-xs flex items-center gap-4">
-          <div className="w-12 h-12 rounded-[5px] bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-            <Route className="w-6 h-6" />
+        <div className="col-span-2 sm:col-span-1 bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs flex items-center gap-2.5 sm:gap-4">
+          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <Route className="w-4 h-4 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
               Chuyến đi đã triển khai
             </span>
-            <div className="text-2xl font-black text-slate-900 mt-0.5">
+            <div className="text-lg sm:text-2xl font-black text-slate-900 mt-0.5">
               {stats.total_trips.toLocaleString('vi-VN')}
             </div>
-            <span className="text-[11px] text-slate-500">Đoàn tuyển sinh các khu vực</span>
+            <span className="hidden sm:block text-[11px] text-slate-500">Đoàn tuyển sinh các khu vực</span>
           </div>
         </div>
       </div>
@@ -284,7 +286,63 @@ export const AdminVisitsPage: React.FC = () => {
 
       {/* TABLE DATA LIST */}
       <div className="bg-white rounded-[5px] border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="md:hidden">
+          {isLoading ? (
+            <div className="py-10 text-center text-slate-400">
+              <div className="w-7 h-7 border-2 border-slate-300 border-t-[#0f3b7d] rounded-full animate-spin mx-auto mb-2" />
+              <span className="text-xs">Đang tải danh sách lịch sử tham quan...</span>
+            </div>
+          ) : (
+            <MobileAccordionList
+              items={visitsList}
+              getKey={(visit: any, idx: number) => visit.id || idx}
+              emptyText="Không tìm thấy lượt tham quan nào phù hợp"
+              className="border-0 rounded-none"
+              renderSummary={(visit: any) => ({
+                title: visit.school_name || 'Điểm trường',
+                subtitle: `${formatDateTime(visit.visit_date) || 'Chưa có'} • ${visit.trip_code || visit.trip_name || 'Chuyến đi'}`,
+              })}
+              renderDetails={(visit: any) => (
+                <div className="space-y-1.5">
+                  {visit.school_address && (
+                    <div>
+                      <span className="text-slate-500">Địa chỉ:</span> {visit.school_address}
+                    </div>
+                  )}
+                  {visit.leader_name && (
+                    <div>
+                      <span className="text-slate-500">Đoàn:</span> {visit.leader_name}
+                    </div>
+                  )}
+                  {visit.visit_content && (
+                    <div>
+                      <span className="text-slate-500">Nội dung:</span> {visit.visit_content}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedVisitDetail(visit)}
+                      className="px-2.5 py-1 bg-[#0f3b7d] text-white rounded text-[11px] font-bold cursor-pointer"
+                    >
+                      Xem chi tiết
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteVisit(visit.id, visit.is_checkin)}
+                        className="px-2.5 py-1 bg-red-50 text-red-600 border border-red-200 rounded text-[11px] font-bold cursor-pointer"
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            />
+          )}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-left">
@@ -424,7 +482,7 @@ export const AdminVisitsPage: React.FC = () => {
             onClick={() => setSelectedVisitDetail(null)}
           >
             <div
-              className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col border border-slate-200"
+              className="bg-white rounded-lg shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col border border-slate-200"
               onClick={(e) => e.stopPropagation()}
             >
             {/* Modal Header */}

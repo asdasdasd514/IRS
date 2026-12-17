@@ -75,7 +75,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
   return (
     <Portal>
       <div className="fixed inset-0 z-[9999] bg-black bg-opacity-50 flex items-end sm:items-center sm:justify-center">
-        <div className="bg-white w-full sm:max-w-3xl sm:rounded-2xl rounded-t-2xl max-h-[90dvh] flex flex-col animate-slide-up shadow-2xl overflow-hidden">
+        <div className="bg-white w-full sm:max-w-3xl sm:rounded-lg rounded-t-lg max-h-[90dvh] flex flex-col animate-slide-up shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex-shrink-0 flex items-start justify-between gap-3 p-4 border-b border-slate-200">
           <div className="min-w-0 flex-1">

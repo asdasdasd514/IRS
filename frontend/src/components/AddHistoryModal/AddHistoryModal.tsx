@@ -64,7 +64,7 @@ export const AddHistoryModal: React.FC<AddHistoryModalProps> = ({
     <Portal>
       <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[9999] flex items-end sm:items-center justify-center p-3 sm:p-4 animate-fade-in">
         <div
-          className="bg-white w-full sm:max-w-lg rounded-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+          className="bg-white w-full sm:max-w-lg rounded-lg shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

@@ -42,7 +42,7 @@ export const WaypointDetailModal: React.FC<WaypointDetailModalProps> = ({
     <Portal>
       <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[9999] flex items-end sm:items-center justify-center p-3 sm:p-4 animate-fade-in">
         <div 
-          className="bg-white w-full sm:max-w-2xl rounded-2xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden"
+          className="bg-white w-full sm:max-w-2xl rounded-lg shadow-2xl max-h-[85vh] flex flex-col overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

@@ -164,23 +164,29 @@ export function AdminMapPage() {
   });
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 animate-fade-in-up">
+    <div className="space-y-3 sm:space-y-5 animate-fade-in-up">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Bản Đồ Quản Trị Hệ Thống (IRS Map)
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Hiển thị trực quan toàn bộ các điểm trường mục tiêu, tọa độ GPS từ Google Maps và hành trình thực địa.
-          </p>
+      <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
+            <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+              <span className="sm:hidden">Bản đồ Trường học</span>
+              <span className="hidden sm:inline">Bản Đồ Quản Trị Hệ Thống (IRS Map)</span>
+            </h1>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Hiển thị trực quan toàn bộ các điểm trường mục tiêu, tọa độ GPS từ Google Maps và hành trình thực địa.
+            </p>
+          </div>
         </div>
 
         {/* Lớp hiển thị trạng thái số lượng trường */}
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs">
             <Building2 className="w-3.5 h-3.5" />
-            {filteredSchools.length} / {schools.length} trường
+            {filteredSchools.length} / {schools.length}
           </span>
         </div>
       </div>

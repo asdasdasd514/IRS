@@ -270,7 +270,7 @@ export const TripQrPage: React.FC = () => {
               </div>
 
               {/* KHUNG MÃ QR VECTOR SIÊU RÕ - ĐEN TRẮNG TIÊU CHUẨN (KHÔNG LOGO, QUÉT NHANH NHẤT) */}
-              <div className="bg-white p-5 sm:p-6 rounded-[5px] border-2 border-slate-200 shadow-md inline-block">
+              <div className="bg-white p-3 sm:p-6 rounded-[5px] border-2 border-slate-200 shadow-md inline-block max-w-full [&_canvas]:!w-[220px] [&_canvas]:!h-[220px] sm:[&_canvas]:!w-[300px] sm:[&_canvas]:!h-[300px]">
                 <QRCodeCanvas
                   id="dedicated-qr-canvas"
                   value={publicQrUrl}

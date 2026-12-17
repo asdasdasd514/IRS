@@ -20,6 +20,7 @@ import {
 import { authApi } from '../../../services/api';
 import { User, UserRole } from '../../../types';
 import { useAppStore } from '../../../store/useAppStore';
+import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 
 export function AdminMembersPage() {
   const currentUser = useAppStore((state) => state.user);
@@ -186,24 +187,30 @@ export function AdminMembersPage() {
   });
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+    <div className="space-y-3 sm:space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Quản Lý Thành Viên & Phân Quyền
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Quản trị danh sách nhân sự, phân cấp quyền hạn (Admin / Staff) và trạng thái hoạt động.
-          </p>
+      <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
+            <Users className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+              <span className="sm:hidden">Quản lý Thành viên</span>
+              <span className="hidden sm:inline">Quản Lý Thành Viên & Phân Quyền</span>
+            </h1>
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+              Quản trị danh sách nhân sự, phân cấp quyền hạn (Admin / Staff) và trạng thái hoạt động.
+            </p>
+          </div>
         </div>
 
         <button
           onClick={handleOpenCreateModal}
-          className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-2.5 px-4 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 text-sm shadow-md shadow-blue-500/20 btn-shimmer active:scale-95 cursor-pointer"
+          className="bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold py-2 px-3 sm:px-4 rounded-lg transition duration-200 flex items-center justify-center gap-1.5 text-xs sm:text-sm shadow-xs active:scale-95 cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" />
-          <span>Thêm thành viên</span>
+          <span>Thêm mới</span>
         </button>
       </div>
 
@@ -259,7 +266,62 @@ export function AdminMembersPage() {
             <p className="text-base font-bold text-slate-700">Không tìm thấy thành viên phù hợp</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <MobileAccordionList
+            items={filteredUsers}
+            getKey={(u: User) => u.id}
+            className="border-0 rounded-none"
+            renderSummary={(u: User) => {
+              const isAdmin = u.role === 'admin' || u.is_admin;
+              return {
+                title: u.full_name || u.username,
+                subtitle: `@${u.username}${u.email ? ` • ${u.email}` : ''}`,
+                badge: (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                      isAdmin
+                        ? 'bg-amber-50 text-amber-800 border border-amber-200/60'
+                        : 'bg-blue-50 text-[#0f3b7d] border border-blue-200/60'
+                    }`}
+                  >
+                    {isAdmin ? 'Admin' : 'Cán bộ'}
+                  </span>
+                ),
+              };
+            }}
+            renderDetails={(u: User) => {
+              const isCurrent = u.id === currentUser?.id;
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Trạng thái:</span>
+                    <span className={`font-semibold ${u.is_active ? 'text-emerald-600' : 'text-red-500'}`}>
+                      {u.is_active ? 'Hoạt động' : 'Đã khóa'}
+                    </span>
+                  </div>
+                  {!isCurrent && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(u)}
+                        className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded text-[11px] font-bold cursor-pointer"
+                      >
+                        {u.is_active ? 'Khóa tài khoản' : 'Kích hoạt'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteUser(u)}
+                        className="px-2.5 py-1 bg-red-50 text-red-600 border border-red-200 rounded text-[11px] font-bold cursor-pointer"
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }}
+          />
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm text-slate-600">
               <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-500 border-b border-slate-200/80">
                 <tr>
@@ -382,6 +444,7 @@ export function AdminMembersPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
@@ -389,7 +452,7 @@ export function AdminMembersPage() {
       {isModalOpen &&
         createPortal(
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
-            <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[90vh] overflow-y-auto animate-slide-up">
+            <div className="bg-white rounded-lg max-w-xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[90vh] overflow-y-auto animate-slide-up">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">

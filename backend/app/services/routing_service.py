@@ -1369,7 +1369,7 @@ class RoutingService:
 
         lunch_enabled = start_point.get("lunch_break_enabled")
         if lunch_enabled is None:
-            lunch_enabled = True
+            lunch_enabled = False
         lunch_start_mins = parse_hhmm(start_point.get("lunch_break_start") or "11:30") if lunch_enabled else None
         lunch_end_mins = parse_hhmm(start_point.get("lunch_break_end") or "13:30") if lunch_enabled else None
         if lunch_start_mins is not None and lunch_end_mins is not None and lunch_start_mins >= lunch_end_mins:

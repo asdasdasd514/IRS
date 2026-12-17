@@ -305,12 +305,14 @@ export function AdminSettingsPage() {
   return (
     <div className="max-w-5xl mx-auto space-y-6 animate-fade-in-up pb-12">
       {/* Header */}
-      <div className="pb-4 border-b border-slate-200/80">
-        <h1 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-          <ShieldCheck className="w-7 h-7 text-blue-600" />
-          <span>Hồ Sơ Cá Nhân & Bảo Mật</span>
+      <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs">
+        <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
+            <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <span>Hồ Sơ Cá Nhân &amp; Bảo Mật</span>
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="hidden sm:block text-xs text-slate-500 mt-1">
           Quản lý thông tin tài khoản công tác và cập nhật mật khẩu đăng nhập hệ thống IRS.
         </p>
       </div>
@@ -321,7 +323,7 @@ export function AdminSettingsPage() {
         <div className="lg:col-span-6 space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-5">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-              <div className="w-10 h-10 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600">
+              <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
                 <User className="w-5 h-5" />
               </div>
               <div>
@@ -448,7 +450,7 @@ export function AdminSettingsPage() {
         <div className="lg:col-span-6 space-y-6">
           <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-5">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-              <div className="w-10 h-10 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-600">
+              <div className="w-10 h-10 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600 shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
               <div>
@@ -755,7 +757,7 @@ export function AdminSettingsPage() {
       {/* Modal chọn thư mục Google Drive */}
       {showDrivePicker && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[80vh]">
+          <div className="bg-white rounded-lg border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[80vh]">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div className="flex items-center gap-2">
                 <FolderOpen className="w-4 h-4 text-[#0f3b7d]" />

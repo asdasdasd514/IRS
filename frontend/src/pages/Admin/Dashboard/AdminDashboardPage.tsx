@@ -178,60 +178,61 @@ export const AdminDashboardPage: React.FC = () => {
   }, [linePath, points]);
 
   return (
-    <div className="p-4 md:p-6 lg:p-8 space-y-6 max-w-[1600px] mx-auto bg-slate-50 min-h-screen">
+    <div className="space-y-3 sm:space-y-5 max-w-[1600px] mx-auto bg-slate-50 min-h-screen">
       {/* 1. Header Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs">
+      <div className="flex items-center justify-between gap-2.5 sm:gap-4 bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs">
         <div className="min-w-0">
-          <div className="flex items-start sm:items-center gap-2.5">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-md sm:rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#0f3b7d] shadow-xs shrink-0">
-              <TrendingUp className="w-5 h-5" />
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
+              <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
-                Bảng Điều Khiển Tổng Quan Tuyển Sinh
+            <div className="min-w-0">
+              <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+                <span className="sm:hidden">Tổng quan Tuyển sinh</span>
+                <span className="hidden sm:inline">Bảng Điều Khiển Tổng Quan Tuyển Sinh</span>
               </h1>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                 Theo dõi thời gian thực tiến độ tiếp cận trường học, thu thập phiếu và lộ trình các chuyến đi
               </p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => refetch()}
             disabled={isFetching}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md sm:rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
             title="Làm mới số liệu"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-slate-600 ${isFetching ? 'animate-spin' : ''}`} />
-            <span>{isFetching ? 'Đang tải...' : 'Cập nhật'}</span>
+            <span className="hidden sm:inline">{isFetching ? 'Đang tải...' : 'Cập nhật'}</span>
           </button>
         </div>
       </div>
 
       {/* 2. KHỐI 1: HÀNG THẺ CHỈ SỐ KPI CỐT LÕI (4 Metric Cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {/* Card 1: Tổng số trường */}
-        <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Tổng Số Trường</span>
-            <div className="w-9 h-9 rounded-md sm:rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-              <Building2 className="w-5 h-5" />
+        <div className="bg-white p-3 sm:p-5 rounded-lg border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 leading-tight">Tổng Số Trường</span>
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-slate-900 flex items-baseline gap-1.5">
+          <div className="mt-2 sm:mt-3">
+            <div className="text-lg sm:text-2xl font-bold text-slate-900 flex items-baseline gap-1">
               <AnimatedCounter value={kpi.totalSchools} />
-              <span className="text-sm font-semibold text-slate-500">trường</span>
+              <span className="text-xs sm:text-sm font-semibold text-slate-500">trường</span>
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-xs text-slate-600">
+            <div className="mt-1.5 sm:mt-2.5 flex items-center justify-between text-[11px] sm:text-xs text-slate-600">
               <span>Đã tiếp cận:</span>
-              <span className="font-semibold text-blue-600">{kpi.visitedSchools} trường</span>
+              <span className="font-semibold text-blue-600">{kpi.visitedSchools}</span>
             </div>
-            <div className="w-full bg-slate-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 rounded-full h-1 sm:h-1.5 mt-1 sm:mt-1.5 overflow-hidden">
               <div
-                className="bg-blue-600 h-1.5 rounded-full transition-all duration-1000"
+                className="bg-blue-600 h-1 sm:h-1.5 rounded-full transition-all duration-1000"
                 style={{ width: `${kpi.totalSchools > 0 ? (kpi.visitedSchools / kpi.totalSchools) * 100 : 0}%` }}
               />
             </div>
@@ -239,27 +240,28 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {/* Card 2: Tổng phiếu khảo sát thu thập */}
-        <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Phiếu Khảo Sát Thu Thập</span>
-            <div className="w-9 h-9 rounded-md sm:rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-              <ClipboardCheck className="w-5 h-5" />
+        <div className="bg-white p-3 sm:p-5 rounded-lg border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 leading-tight">Phiếu Khảo Sát</span>
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+              <ClipboardCheck className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-slate-900">
+          <div className="mt-2 sm:mt-3">
+            <div className="text-lg sm:text-2xl font-bold text-slate-900 flex items-baseline gap-1">
               <AnimatedCounter value={kpi.totalSurveys} />
+              <span className="text-xs sm:text-sm font-semibold text-slate-500">phiếu</span>
             </div>
-            <div className="mt-2.5 flex items-center gap-1.5 text-xs">
-              <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-md">
-                <ArrowUpRight className="w-3 h-3" />
-                {kpi.totalSurveys > 0 ? `${kpi.totalSurveys} phiếu` : 'Chưa có phiếu'}
+            <div className="mt-1.5 sm:mt-2.5 flex items-center gap-1 text-[11px] sm:text-xs">
+              <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-md truncate">
+                <ArrowUpRight className="w-3 h-3 shrink-0" />
+                {kpi.totalSurveys > 0 ? `${kpi.totalSurveys} phiếu` : 'Chưa có'}
               </span>
-              <span className="text-slate-400">thu thập qua QR</span>
+              <span className="hidden sm:inline text-slate-400">thu thập qua QR</span>
             </div>
-            <div className="w-full bg-slate-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 rounded-full h-1 sm:h-1.5 mt-1 sm:mt-1.5 overflow-hidden">
               <div
-                className="bg-purple-600 h-1.5 rounded-full transition-all duration-1000"
+                className="bg-purple-600 h-1 sm:h-1.5 rounded-full transition-all duration-1000"
                 style={{ width: `${kpi.totalSurveys > 0 ? 100 : 0}%` }}
               />
             </div>
@@ -267,30 +269,30 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {/* Card 3: Chiến dịch */}
-        <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Chiến Dịch</span>
-            <div className="w-9 h-9 rounded-md sm:rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-              <Flag className="w-5 h-5" />
+        <div className="bg-white p-3 sm:p-5 rounded-lg border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 leading-tight">Chiến Dịch</span>
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <Flag className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-slate-900 flex items-baseline gap-1.5">
+          <div className="mt-2 sm:mt-3">
+            <div className="text-lg sm:text-2xl font-bold text-slate-900 flex items-baseline gap-1">
               <AnimatedCounter value={kpi.totalCampaigns ?? kpi.activeCampaigns ?? 0} />
-              <span className="text-sm font-semibold text-slate-500">chiến dịch</span>
+              <span className="text-xs sm:text-sm font-semibold text-slate-500">chiến dịch</span>
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-600">
-                <span className="font-bold text-emerald-600">{activeCampaigns.length}</span> đang triển khai
+            <div className="mt-1.5 sm:mt-2.5 flex items-center justify-between gap-1 text-[11px] sm:text-xs">
+              <span className="font-medium text-slate-600 truncate">
+                <span className="font-bold text-emerald-600">{activeCampaigns.length}</span> chạy
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                {activeCampaigns.length > 0 ? 'Đang diễn ra' : 'Lên kế hoạch'}
+                {activeCampaigns.length > 0 ? 'Đang chạy' : 'Kế hoạch'}
               </span>
             </div>
-            <div className="w-full bg-slate-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 rounded-full h-1 sm:h-1.5 mt-1 sm:mt-1.5 overflow-hidden">
               <div
-                className="bg-emerald-500 h-1.5 rounded-full transition-all duration-1000"
+                className="bg-emerald-500 h-1 sm:h-1.5 rounded-full transition-all duration-1000"
                 style={{ width: `${(kpi.totalCampaigns || activeCampaigns.length) > 0 ? 100 : 0}%` }}
               />
             </div>
@@ -298,25 +300,25 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {/* Card 4: Số người dùng (tài khoản) */}
-        <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Số Người Dùng</span>
-            <div className="w-9 h-9 rounded-md sm:rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5" />
+        <div className="bg-white p-3 sm:p-5 rounded-lg border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 leading-tight">Người Dùng</span>
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-slate-900 flex items-baseline gap-1.5">
+          <div className="mt-2 sm:mt-3">
+            <div className="text-lg sm:text-2xl font-bold text-slate-900 flex items-baseline gap-1">
               <AnimatedCounter value={kpi.totalUsers ?? 1} />
-              <span className="text-sm font-semibold text-slate-500">tài khoản</span>
+              <span className="text-xs sm:text-sm font-semibold text-slate-500">tài khoản</span>
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-xs text-slate-600">
-              <span>Tài khoản hệ thống</span>
-              <span className="text-amber-600 font-semibold">Đang hoạt động</span>
+            <div className="mt-1.5 sm:mt-2.5 flex items-center justify-between text-[11px] sm:text-xs text-slate-600">
+              <span className="hidden sm:inline">Tài khoản hệ thống</span>
+              <span className="text-amber-600 font-semibold">Hoạt động</span>
             </div>
-            <div className="w-full bg-slate-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+            <div className="w-full bg-slate-100 rounded-full h-1 sm:h-1.5 mt-1 sm:mt-1.5 overflow-hidden">
               <div
-                className="bg-amber-500 h-1.5 rounded-full transition-all duration-1000"
+                className="bg-amber-500 h-1 sm:h-1.5 rounded-full transition-all duration-1000"
                 style={{ width: `${kpi.totalUsers && kpi.totalUsers > 0 ? 100 : 50}%` }}
               />
             </div>
@@ -325,13 +327,13 @@ export const AdminDashboardPage: React.FC = () => {
       </div>
 
       {/* 3. KHỐI CHÍNH: CỘT TRÁI (TOP NGÀNH & TIẾN ĐỘ) - CỘT PHẢI (CHUYẾN ĐI & CHIẾN DỊCH) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-6 items-start">
         {/* ========================================================================= */}
         {/* CỘT TRÁI (7 CỘT): TOP NGÀNH HỌC (TRÊN) VÀ TIẾN ĐỘ KHẢO SÁT LŨY KẾ (DƯỚI) */}
         {/* ========================================================================= */}
-        <div className="lg:col-span-7 xl:col-span-7 space-y-6 flex flex-col">
+        <div className="lg:col-span-7 xl:col-span-7 space-y-3 sm:space-y-6 flex flex-col">
           {/* Biểu đồ 1: Top Ngành Học Thu Hút Sự Quan Tâm */}
-          <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="bg-white p-3 sm:p-5 rounded-lg border border-slate-200/80 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-4">
                 <div>
@@ -402,7 +404,7 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           {/* Biểu đồ 2: Tiến Độ Khảo Sát & Tiếp Cận Theo Thời Gian (ĐẶT Ở DƯỚI TOP NGÀNH HỌC) */}
-          <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="bg-white p-3 sm:p-5 rounded-lg border border-slate-200/80 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                 <div>
@@ -524,12 +526,12 @@ export const AdminDashboardPage: React.FC = () => {
         {/* ========================================================================= */}
         <div className="lg:col-span-5 xl:col-span-5 space-y-6 flex flex-col">
           {/* KHỐI 1 (TRÊN CÙNG): CHIẾN DỊCH ĐANG TRIỂN KHAI */}
-          <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="bg-white p-3 sm:p-5 rounded-lg border border-slate-200/80 shadow-xs flex flex-col justify-between">
             <div>
               {/* Header Khối */}
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+                  <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
                     <Compass className="w-5 h-5" />
                   </div>
                   <div>
@@ -652,12 +654,12 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           {/* KHỐI 2 (Ở DƯỚI): CHIẾN DỊCH GẦN NHẤT */}
-          <div className="bg-white p-4 sm:p-5 rounded-lg sm:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="bg-white p-3 sm:p-5 rounded-lg border border-slate-200/80 shadow-xs flex flex-col justify-between">
             <div>
               {/* Header Khối */}
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+                  <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
                     <Clock className="w-5 h-5" />
                   </div>
                   <div>

@@ -2145,11 +2145,11 @@ export function AdminSchoolDetailPage() {
       {mediaPickerTarget && (
         <Portal>
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-            <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] animate-scale-up">
+            <div className="bg-white w-full max-w-2xl rounded-lg shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] animate-scale-up">
             {/* Header modal */}
             <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/80">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-[5px] bg-blue-100 text-[#0f3b7d] flex items-center justify-center font-bold">
+                <div className="w-10 h-10 rounded-lg bg-blue-100 text-[#0f3b7d] flex items-center justify-center font-bold shrink-0">
                   <Cloud className="w-5 h-5" />
                 </div>
                 <div>

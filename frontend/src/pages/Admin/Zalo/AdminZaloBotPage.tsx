@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { zaloApi } from '../../../services/api';
 import { formatDateTime } from '../../../utils/formatters';
+import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 
 export function AdminZaloBotPage() {
   const [loading, setLoading] = useState(true);
@@ -1011,30 +1012,32 @@ export function AdminZaloBotPage() {
   return (
     <div className={`space-y-5 ${activeTab === 'inbox' ? 'pb-2' : 'pb-10'}`}>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-[6px] bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs">
-            <MessageCircle className="w-5 h-5" />
+      <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
+            <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Quản lý Zalo Bot</h1>
+          <div className="min-w-0">
+            <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+              Quản lý Zalo Bot
+            </h1>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={() => loadData(false)}
             disabled={loading}
-            className="p-2.5 rounded-[5px] border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition cursor-pointer"
+            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition cursor-pointer"
             title="Làm mới trạng thái"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          <label className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-[6px] border border-slate-200 bg-white shadow-xs select-none cursor-pointer">
+          <label className="inline-flex items-center gap-2 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-lg border border-slate-200 bg-white shadow-xs select-none cursor-pointer">
             <span className={`text-xs sm:text-sm font-bold ${overview?.enabled ? 'text-emerald-700' : 'text-slate-500'}`}>
-              {overview?.enabled ? 'Bot đang bật' : 'Bot đang tắt'}
+              {overview?.enabled ? 'Đang bật' : 'Đang tắt'}
             </span>
             <button
               type="button"
@@ -1733,7 +1736,55 @@ export function AdminZaloBotPage() {
             )}
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <MobileAccordionList
+          items={filteredLogs}
+          getKey={(l: any) => l.id}
+          emptyText={
+            logs.length === 0
+              ? 'Chưa có tin nhắn Zalo nào được gửi.'
+              : 'Không tìm thấy bản ghi nào khớp với bộ lọc.'
+          }
+          className="border-0 rounded-none"
+          renderSummary={(l: any) => ({
+            title: l.student_name || l.phone || 'Học sinh',
+            subtitle: `${l.phone || ''} • ${l.created_at ? formatDateTime(l.created_at) : ''}`,
+            badge:
+              l.status === 'sent' ? (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                  Đã gửi
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold">
+                  Lỗi
+                </span>
+              ),
+          })}
+          renderDetails={(l: any) => (
+            <div className="space-y-1.5">
+              <div>
+                <span className="text-slate-500">Nick gửi:</span> {l.account_name || '—'}
+              </div>
+              <div>
+                <span className="text-slate-500">Nội dung:</span> {l.message || '—'}
+              </div>
+              {l.error && (
+                <div className="text-red-600 text-[11px]">
+                  <span className="font-semibold">Lỗi:</span> {l.error}
+                </div>
+              )}
+              {l.status !== 'sent' && (
+                <button
+                  type="button"
+                  onClick={() => handleRetryLog(l.id)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Gửi lại
+                </button>
+              )}
+            </div>
+          )}
+        />
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-bold">
               <tr>

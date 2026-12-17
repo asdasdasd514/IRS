@@ -36,6 +36,7 @@ import { exportSurveysToExcel, buildSurveyExportPayload } from '../../../utils/s
 import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../../utils/googleSheetsExport';
 import { SurveyQuestion, SurveyQuestionType } from '../../../types';
 import { Portal } from '../../../components/common/Portal';
+import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 
 interface CampaignSurveyModalProps {
   campaign: any;
@@ -653,7 +654,7 @@ export function CampaignSurveyModal({
   return (
     <Portal>
       <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-        <div className="bg-slate-50 rounded-2xl shadow-2xl max-w-5xl w-full flex flex-col max-h-[94vh] overflow-hidden border border-slate-300 animate-in fade-in zoom-in-95 duration-150">
+        <div className="bg-slate-50 rounded-lg shadow-2xl max-w-5xl w-full flex flex-col max-h-[94vh] overflow-hidden border border-slate-300 animate-in fade-in zoom-in-95 duration-150">
         {/* Top Header */}
         <div className="px-5 py-3.5 bg-white border-b border-slate-200/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -681,45 +682,48 @@ export function CampaignSurveyModal({
         </div>
 
         {/* Navigation Tabs Bar */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-3 sm:px-5 shrink-0 text-xs sm:text-sm font-bold overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1 sm:gap-2 whitespace-nowrap">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-2 sm:px-5 shrink-0 text-[11px] sm:text-sm font-bold">
+          <div className="grid grid-cols-3 sm:flex sm:items-center sm:gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setActiveTab('qr')}
-              className={`py-3 px-3 sm:px-4 border-b-2 flex items-center gap-2 transition cursor-pointer ${
+              className={`py-2.5 sm:py-3 px-1.5 sm:px-4 border-b-2 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition cursor-pointer ${
                 activeTab === 'qr'
                   ? 'border-[#0f3b7d] text-[#0f3b7d] bg-blue-50/40'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              <QrCode className="w-4 h-4" />
-              <span>Mã QR Khảo Sát</span>
+              <QrCode className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="sm:hidden">Mã QR</span>
+              <span className="hidden sm:inline">Mã QR Khảo Sát</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('config')}
-              className={`py-3 px-3 sm:px-4 border-b-2 flex items-center gap-2 transition cursor-pointer ${
+              className={`py-2.5 sm:py-3 px-1.5 sm:px-4 border-b-2 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition cursor-pointer ${
                 activeTab === 'config'
                   ? 'border-[#0f3b7d] text-[#0f3b7d] bg-blue-50/40'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              <Settings className="w-4 h-4" />
-              <span>Biểu Mẫu Khảo Sát</span>
+              <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="sm:hidden">Biểu mẫu</span>
+              <span className="hidden sm:inline">Biểu Mẫu Khảo Sát</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('responses')}
-              className={`py-3 px-3 sm:px-4 border-b-2 flex items-center gap-2 transition cursor-pointer ${
+              className={`py-2.5 sm:py-3 px-1.5 sm:px-4 border-b-2 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 transition cursor-pointer ${
                 activeTab === 'responses'
                   ? 'border-[#0f3b7d] text-[#0f3b7d] bg-blue-50/40'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              <ClipboardList className="w-4 h-4" />
-              <span>Phiếu Đã Nộp</span>
+              <ClipboardList className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="sm:hidden">Phiếu nộp</span>
+              <span className="hidden sm:inline">Phiếu Đã Nộp</span>
               {responses.length > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-blue-100 text-[#0f3b7d] text-[10px] font-extrabold">
                   {responses.length}
@@ -768,17 +772,17 @@ export function CampaignSurveyModal({
               </div>
 
               {/* Khung hiển thị Mã QR */}
-              <div className="bg-white rounded-[6px] border border-slate-200 p-6 sm:p-8 flex flex-col items-center justify-center text-center shadow-xs">
+              <div className="bg-white rounded-[6px] border border-slate-200 p-4 sm:p-8 flex flex-col items-center justify-center text-center shadow-xs">
                 <div
                   ref={qrCanvasRef}
-                  className="bg-white p-5 rounded-[6px] border border-slate-300 shadow-sm inline-block"
+                  className="bg-white p-3 sm:p-5 rounded-[6px] border border-slate-300 shadow-sm inline-block max-w-full [&_canvas]:!w-[210px] [&_canvas]:!h-[210px] sm:[&_canvas]:!w-[280px] sm:[&_canvas]:!h-[280px]"
                 >
                   <QRCodeCanvas value={surveyUrl} size={300} level="H" includeMargin={true} />
                 </div>
 
                 {/* Đường dẫn & Nút xem thử */}
-                <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 max-w-md truncate">
-                  <span className="font-mono bg-slate-50 px-2 py-1 rounded-[5px] truncate text-[11px] border border-slate-200">
+                <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 w-full max-w-md min-w-0">
+                  <span className="flex-1 min-w-0 font-mono bg-slate-50 px-2.5 py-1.5 rounded-[5px] truncate text-[11px] border border-slate-200">
                     {surveyUrl}
                   </span>
                   <a
@@ -820,7 +824,7 @@ export function CampaignSurveyModal({
                       <Layers className="w-4 h-4 text-[#0f3b7d]" />
                       <span>Phạm Vi Áp Dụng Biểu Mẫu</span>
                     </label>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5">
                       Bạn có thể dùng chung mẫu cho cả chiến dịch hoặc tạo form riêng cho từng trường cụ thể
                     </p>
                   </div>
@@ -828,7 +832,7 @@ export function CampaignSurveyModal({
                   <select
                     value={selectedScope}
                     onChange={(e) => handleScopeChange(e.target.value)}
-                    className="py-2 px-3 rounded-[5px] border border-slate-300 bg-slate-50 hover:bg-white text-xs font-bold text-slate-800 focus:outline-none focus:border-[#0f3b7d] cursor-pointer"
+                    className="w-full sm:w-auto py-2 px-3 rounded-[5px] border border-slate-300 bg-slate-50 hover:bg-white text-xs font-bold text-slate-800 focus:outline-none focus:border-[#0f3b7d] cursor-pointer"
                   >
                     <option value="default">📋 Mẫu Form chung của Toàn Chiến Dịch</option>
                     {schoolList.map((s, idx) => {
@@ -848,7 +852,7 @@ export function CampaignSurveyModal({
                   <div className="text-[11px] text-blue-800 bg-blue-50/80 p-2.5 rounded-[5px] border border-blue-200 flex items-center gap-2">
                     <Info className="w-4 h-4 text-blue-600 shrink-0" />
                     <span>
-                      Đang chỉnh sửa <strong>Mẫu Form chung của Chiến dịch</strong>. Tất cả các điểm trường chưa cấu hình riêng sẽ tự động áp dụng biểu mẫu này.
+                      Đang chỉnh sửa <strong>Mẫu Form chung</strong> cho toàn chiến dịch.
                     </span>
                   </div>
                 ) : (
@@ -1531,9 +1535,58 @@ export function CampaignSurveyModal({
                 </div>
               </div>
 
-              {/* Table */}
+              {/* Table / Mobile Accordion */}
               <div className="bg-white rounded-[6px] border border-slate-200 overflow-hidden shadow-xs">
-                <div className="overflow-x-auto max-h-[50vh]">
+                <div className="md:hidden">
+                  {responsesLoading ? (
+                    <div className="py-8 text-center text-slate-400">
+                      <div className="w-6 h-6 border-2 border-blue-600/30 border-t-[#0f3b7d] rounded-full animate-spin mx-auto mb-2" />
+                      <span className="text-xs">Đang tải phiếu khảo sát...</span>
+                    </div>
+                  ) : (
+                    <MobileAccordionList
+                      items={responses}
+                      getKey={(item: any, idx: number) => item.id || idx}
+                      emptyText="Chưa có học sinh nào nộp phiếu"
+                      className="border-0 rounded-none"
+                      renderSummary={(item: any) => ({
+                        title: item.student_name || 'Học sinh',
+                        subtitle: `${item.phone || '--'} • ${item.school_name || 'Điểm trường'}`,
+                        badge: item.grade ? (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                            {item.grade}
+                          </span>
+                        ) : undefined,
+                      })}
+                      renderDetails={(item: any) => (
+                        <div className="space-y-1.5">
+                          <div>
+                            <span className="text-slate-500">SĐT:</span>{' '}
+                            <a href={`tel:${item.phone}`} className="font-mono font-bold text-blue-700">
+                              {item.phone}
+                            </a>
+                          </div>
+                          {Array.isArray(item.interested_majors) && item.interested_majors.length > 0 && (
+                            <div>
+                              <span className="text-slate-500">Ngành:</span> {item.interested_majors.join(', ')}
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between pt-1">
+                            <span className="text-[11px] text-slate-400">{item.created_at || ''}</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedResponseForDetail(item)}
+                              className="px-2.5 py-1 rounded-[4px] bg-[#0f3b7d] text-white font-bold text-[11px] cursor-pointer"
+                            >
+                              Chi tiết
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    />
+                  )}
+                </div>
+                <div className="hidden md:block overflow-x-auto max-h-[50vh]">
                   <table className="w-full text-left text-xs text-slate-600">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px] tracking-wider sticky top-0">
                       <tr>
