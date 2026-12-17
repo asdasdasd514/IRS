@@ -175,16 +175,6 @@ function CampaignRouteMap({
     ...(destinations || [])
   ].filter((p) => p && p.lat != null && p.lng != null && !isNaN(Number(p.lat)) && !isNaN(Number(p.lng)));
 
-  if (routePoints.length === 0) {
-    return (
-      <div className="h-full min-h-[360px] rounded-[5px] border border-slate-200 bg-slate-50 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
-        <Building2 className="w-10 h-10 text-slate-300 mb-2" />
-        <p className="font-semibold text-slate-600 text-sm">Chưa có dữ liệu tuyến đường</p>
-        <p className="text-xs text-slate-400 mt-1">Danh sách trường học hoặc điểm xuất phát chưa có tọa độ GPS hợp lệ.</p>
-      </div>
-    );
-  }
-
   const LEG_COLORS = [
     '#2563eb', // Chặng 1: Xanh dương đậm
     '#059669', // Chặng 2: Xanh ngọc
@@ -217,6 +207,16 @@ function CampaignRouteMap({
   }, [destinations, startPoint]);
 
   const hasLegGeometries = individualLegs.length > 0 && individualLegs.some((l) => l.geometry.length > 1);
+
+  if (routePoints.length === 0) {
+    return (
+      <div className="h-full min-h-[360px] rounded-[5px] border border-slate-200 bg-slate-50 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
+        <Building2 className="w-10 h-10 text-slate-300 mb-2" />
+        <p className="font-semibold text-slate-600 text-sm">Chưa có dữ liệu tuyến đường</p>
+        <p className="text-xs text-slate-400 mt-1">Danh sách trường học hoặc điểm xuất phát chưa có tọa độ GPS hợp lệ.</p>
+      </div>
+    );
+  }
 
   const polylinePositions: [number, number][] =
     routeGeometry && routeGeometry.length > 1
@@ -4376,7 +4376,7 @@ export function AdminCampaignsPage() {
                                   const u = JSON.parse(raw);
                                   assignStaffToStop('START', u);
                                 }
-                              } catch (err) {}
+                              } catch { /* ignore invalid drag payload */ }
                             }}
                             className={`p-3 rounded-[5px] border transition cursor-pointer shadow-2xs ${
                               isDragOver
@@ -4483,7 +4483,7 @@ export function AdminCampaignsPage() {
                                       const u = JSON.parse(raw);
                                       assignStaffToStop(stopKey, u);
                                     }
-                                  } catch (err) {}
+                                  } catch { /* ignore invalid drag payload */ }
                                 }}
                                 className={`p-2.5 rounded-[5px] border transition cursor-pointer ${
                                   isDragOver

@@ -281,7 +281,7 @@ export const PublicSurveyPage: React.FC = () => {
       // Validate số điện thoại
       if (q.id === 'phone' || q.title.toLowerCase().includes('điện thoại')) {
         const rawPhone = String(val || '');
-        const cleanPhone = rawPhone.replace(/[\s\.\-\(\)]/g, '');
+        const cleanPhone = rawPhone.replace(/[\s.\-()]/g, '');
         if (!cleanPhone && q.required) {
           newErrors[q.id] = 'Vui lòng nhập số điện thoại liên hệ.';
         } else if (cleanPhone && !/^0\d{9}$/.test(cleanPhone)) {

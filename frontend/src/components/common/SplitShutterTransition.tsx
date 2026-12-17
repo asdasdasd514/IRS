@@ -23,11 +23,10 @@ export function SplitShutterTransition({
   onCompleteRef.current = onComplete;
 
   useEffect(() => {
-    let raf1: number;
     let raf2: number;
 
     // Đảm bảo 2 animation frames để trình duyệt paint frame ban đầu
-    raf1 = requestAnimationFrame(() => {
+    const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
         setIsMoved(true);
       });

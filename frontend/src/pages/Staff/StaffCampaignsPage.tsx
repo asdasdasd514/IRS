@@ -99,7 +99,7 @@ const formatDateDisplay = (dateStr?: string) => {
 };
 
 // Fix icon Leaflet mặc định
-// @ts-ignore
+// @ts-expect-error Leaflet internal icon URL workaround
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',

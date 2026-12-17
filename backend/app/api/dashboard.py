@@ -7,18 +7,20 @@ Trích xuất và tổng hợp 100% dữ liệu thực tế từ cơ sở dữ l
 - campaign_waypoints: Lượt check-in thực tế và phiếu khảo sát học sinh
 """
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 
 from app.core.database import get_database
+from app.services.auth_service import get_current_user
 
 router = APIRouter(prefix="/dashboard", tags=["Admissions Dashboard"])
 
 
 @router.get("/stats")
 async def get_dashboard_stats(
-    campaign_id: Optional[str] = Query(default=None, description="Lọc theo ID chiến dịch cụ thể hoặc 'all'")
+    campaign_id: Optional[str] = Query(default=None, description="Lọc theo ID chiến dịch cụ thể hoặc 'all'"),
+    current_user: dict = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """
     Tổng hợp dữ liệu Dashboard thời gian thực từ Database MongoDB.

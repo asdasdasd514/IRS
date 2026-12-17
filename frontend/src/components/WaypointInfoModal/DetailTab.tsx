@@ -42,7 +42,7 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
 
   const hotlinePhone = detail?.contact_phone || detail?.representative_phone || detail?.principal_phone;
   const phoneLines = hotlinePhone
-    ? hotlinePhone.split(/\s*[\/\n]\s*/).map((l) => l.trim()).filter(Boolean)
+    ? hotlinePhone.split(/\s*[/\n]\s*/).map((l) => l.trim()).filter(Boolean)
     : [];
 
   return (
