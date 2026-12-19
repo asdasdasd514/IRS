@@ -4,6 +4,12 @@ import { MapContainer, TileLayer, Marker, Popup, Tooltip, useMap } from 'react-l
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  STREET_TILE_ATTRIBUTION,
+  STREET_TILE_URL,
+  VIETNAM_MAINLAND_BOUNDS,
+  VIETNAM_MIN_ZOOM,
+} from '../../../utils/mapTiles';
+import {
   Building2,
   Search,
   ExternalLink,
@@ -76,9 +82,9 @@ export interface MapLayerConfig {
 export const MAP_LAYERS: MapLayerConfig[] = [
   {
     id: 'streets',
-    name: 'Bản đồ chuẩn (OpenStreetMap)',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    name: 'Bản đồ đường phố (Street Map)',
+    url: STREET_TILE_URL,
+    attribution: STREET_TILE_ATTRIBUTION,
     icon: '🗺️',
   },
   {
@@ -339,6 +345,9 @@ export function AdminMapPage() {
             <MapContainer
               center={defaultCenter}
               zoom={12}
+              minZoom={VIETNAM_MIN_ZOOM}
+              maxBounds={VIETNAM_MAINLAND_BOUNDS}
+              maxBoundsViscosity={1.0}
               scrollWheelZoom={true}
               className="w-full h-full z-0"
             >

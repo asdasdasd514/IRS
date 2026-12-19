@@ -1,11 +1,17 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DatePicker } from '../../../components/common/DatePicker';
 import { TimePicker } from '../../../components/common/TimePicker';
 import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import {
+  STREET_TILE_ATTRIBUTION,
+  STREET_TILE_URL,
+  VIETNAM_MAINLAND_BOUNDS,
+  VIETNAM_MIN_ZOOM,
+} from '../../../utils/mapTiles';
 import {
   Compass,
   Plus,
@@ -255,13 +261,16 @@ function CampaignRouteMap({
       <MapContainer
         bounds={bounds}
         boundsOptions={{ padding: [35, 35] }}
+        minZoom={VIETNAM_MIN_ZOOM}
+        maxBounds={VIETNAM_MAINLAND_BOUNDS}
+        maxBoundsViscosity={1.0}
         scrollWheelZoom={true}
         zoomControl={true}
         style={{ height: '100%', minHeight: '380px', width: '100%' }}
       >
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
+          attribution={STREET_TILE_ATTRIBUTION}
+          url={STREET_TILE_URL}
         />
 
         <MapController center={activeCenter} zoom={15} bounds={!activeCenter ? bounds : undefined} />
@@ -417,8 +426,13 @@ export function AdminCampaignsPage() {
   const setActionMessage = (_msg: string | null) => {};
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const handledEditTripRef = useRef<string | null>(null);
+
   // Tab chính: 'campaigns' (Chiến dịch) hoặc 'assignment' (Phân công)
-  const [activeTab, setActiveTab] = useState<'campaigns' | 'assignment'>('campaigns');
+  const [activeTab, setActiveTab] = useState<'campaigns' | 'assignment'>(() =>
+    searchParams.get('tab') === 'assignment' ? 'assignment' : 'campaigns'
+  );
 
   // Modal Xem chi tiết chiến dịch & Lộ trình Bản đồ
   const [selectedCampaignForView, setSelectedCampaignForView] = useState<any | null>(null);
@@ -1408,6 +1422,18 @@ export function AdminCampaignsPage() {
       return;
     }
 
+    const todayYmd = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+    if (!editingTripId) {
+      if (allocationStartDate && allocationStartDate < todayYmd) {
+        alert('Ngày bắt đầu không được trước ngày hôm nay.');
+        return;
+      }
+      if (allocationEndDate && allocationEndDate < todayYmd) {
+        alert('Ngày kết thúc không được trước ngày hôm nay.');
+        return;
+      }
+    }
+
     setSavingAssignment(true);
     try {
       // Thu thập tất cả nhân sự đã phân bổ qua các điểm dừng (Điểm bắt đầu [S] + các điểm dừng [1], [2]...)
@@ -1694,6 +1720,28 @@ export function AdminCampaignsPage() {
       (c) => Boolean(c.team?.leader_name) || c.status === 'assigned' || Boolean(c.deployed_trip_id)
     );
   }, [allocatedTrips, campaigns]);
+
+  // Hỗ trợ điều hướng từ trang Triển khai (nút "Dời lịch phân bổ") mở thẳng tab Phân bổ & modal sửa chuyến đi
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const editTripId = searchParams.get('editTripId');
+    if (tabParam === 'assignment') {
+      setActiveTab('assignment');
+    }
+    if (editTripId && handledEditTripRef.current !== editTripId && allocatedCampaigns.length > 0) {
+      const target = allocatedCampaigns.find(
+        (c) =>
+          c.id === editTripId ||
+          c.deployed_trip_id === editTripId ||
+          c.trip_code === editTripId
+      );
+      if (target) {
+        handledEditTripRef.current = editTripId;
+        openAllocationModal(target);
+        setSearchParams({}, { replace: true });
+      }
+    }
+  }, [searchParams, allocatedCampaigns]);
 
   const filteredAllocatedCampaigns = useMemo(() => {
     const q = allocatedSearch.trim().toLowerCase();
@@ -4230,8 +4278,14 @@ export function AdminCampaignsPage() {
                     </label>
                     <DatePicker
                       value={allocationStartDate}
+                      min={!editingTripId ? new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }) : undefined}
                       max={allocationEndDate || undefined}
-                      onChange={setAllocationStartDate}
+                      onChange={(val) => {
+                        setAllocationStartDate(val);
+                        if (allocationEndDate && val > allocationEndDate) {
+                          setAllocationEndDate(val);
+                        }
+                      }}
                       placeholder="Chọn ngày bắt đầu"
                       clearable={false}
                       className="w-full"
@@ -4247,7 +4301,7 @@ export function AdminCampaignsPage() {
                     </label>
                     <DatePicker
                       value={allocationEndDate}
-                      min={allocationStartDate || undefined}
+                      min={allocationStartDate || (!editingTripId ? new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }) : undefined)}
                       onChange={setAllocationEndDate}
                       placeholder="Chọn ngày kết thúc"
                       className="w-full"

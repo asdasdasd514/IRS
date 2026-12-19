@@ -3,6 +3,12 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle, Tooltip, useM
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Location, Waypoint, NextHopCandidate } from '../../types';
+import {
+  STREET_TILE_ATTRIBUTION,
+  STREET_TILE_URL,
+  VIETNAM_MAINLAND_BOUNDS,
+  VIETNAM_MIN_ZOOM,
+} from '../../utils/mapTiles';
 import { calculateDistance } from '../../utils';
 
 // Fix Leaflet default icon issue with Vite
@@ -169,13 +175,16 @@ export function MapView({
     <MapContainer
       center={center}
       zoom={13}
+      minZoom={VIETNAM_MIN_ZOOM}
+      maxBounds={VIETNAM_MAINLAND_BOUNDS}
+      maxBoundsViscosity={1.0}
       style={{ width: '100%', height: '100%' }}
       className="rounded-lg shadow-lg"
     >
-      {/* OpenStreetMap Standard - Reliable Global Mirror */}
+      {/* Street Map (CartoDB Voyager - sạch đường biên giới biển) */}
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
+        attribution={STREET_TILE_ATTRIBUTION}
+        url={STREET_TILE_URL}
       />
 
       <AutoFitBounds locations={allLocations} />

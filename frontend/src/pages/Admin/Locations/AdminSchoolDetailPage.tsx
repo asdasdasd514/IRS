@@ -46,6 +46,12 @@ import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { schoolApi } from '../../../services/api';
+import {
+  STREET_TILE_ATTRIBUTION,
+  STREET_TILE_URL,
+  VIETNAM_MAINLAND_BOUNDS,
+  VIETNAM_MIN_ZOOM,
+} from '../../../utils/mapTiles';
 import { useAppStore } from '../../../store/useAppStore';
 import { getGoogleMapsPlaceUrl } from '../../../utils/navigation';
 import { Portal } from '../../../components/common/Portal';
@@ -2871,12 +2877,15 @@ function BlockRenderer({ block, school, isEditing, onOpenLightbox }: BlockRender
               <MapContainer
                 center={[lat, lng]}
                 zoom={15}
+                minZoom={VIETNAM_MIN_ZOOM}
+                maxBounds={VIETNAM_MAINLAND_BOUNDS}
+                maxBoundsViscosity={1.0}
                 style={{ height: '100%', width: '100%' }}
                 scrollWheelZoom={false}
               >
                 <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                  url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
+                  attribution={STREET_TILE_ATTRIBUTION}
+                  url={STREET_TILE_URL}
                 />
                 <Marker position={[lat, lng]} icon={schoolMarkerIcon}>
                   <Popup>

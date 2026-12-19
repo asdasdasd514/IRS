@@ -1319,9 +1319,16 @@ export interface DashboardStatsResponse {
 }
 
 export const dashboardApi = {
-  getStats: async (campaignId?: string): Promise<DashboardStatsResponse> => {
-    const params = campaignId && campaignId !== 'all' ? { campaign_id: campaignId } : undefined;
-    const { data } = await api.get('/dashboard/stats', { params });
+  getStats: async (
+    campaignId?: string,
+    trendPeriod?: 'day' | 'month' | 'year'
+  ): Promise<DashboardStatsResponse> => {
+    const params: Record<string, string> = {};
+    if (campaignId && campaignId !== 'all') params.campaign_id = campaignId;
+    if (trendPeriod) params.trend_period = trendPeriod;
+    const { data } = await api.get('/dashboard/stats', {
+      params: Object.keys(params).length > 0 ? params : undefined,
+    });
     return data;
   },
 };

@@ -20,6 +20,7 @@ router = APIRouter(prefix="/dashboard", tags=["Admissions Dashboard"])
 @router.get("/stats")
 async def get_dashboard_stats(
     campaign_id: Optional[str] = Query(default=None, description="Lọc theo ID chiến dịch cụ thể hoặc 'all'"),
+    trend_period: str = Query(default="day", description="Chu kỳ biểu đồ phiếu: day | month | year"),
     current_user: dict = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """
@@ -179,23 +180,62 @@ async def get_dashboard_stats(
                     "color": exam_colors[idx % len(exam_colors)],
                 })
 
-        # 9. Tiến độ lũy kế theo tuần từ ngày tạo phiếu khảo sát thực tế
+        # 9. Tiến độ thu thập phiếu khảo sát theo ngày / tháng / năm (UTC+7)
         weekly_trend: List[Dict[str, Any]] = []
+        p_mode = (trend_period or "day").strip().lower()
+        if p_mode not in ("day", "month", "year"):
+            p_mode = "day"
         if extracted_tickets:
-            # Nhóm theo tuần hoặc ngày tạo
-            dated_tickets = []
+            from datetime import timedelta as _td
+            vn_tz = timezone(_td(hours=7))
+            period_counts: Dict[str, int] = {}
             for t in extracted_tickets:
-                raw_d = t.get("created_at") or t.get("date")
-                if raw_d:
-                    dated_tickets.append(raw_d)
-            
-            # Sắp xếp và tạo các mốc tiến độ thực tế
-            if len(dated_tickets) > 0:
+                raw_d = t.get("created_at") or t.get("submitted_at") or t.get("date")
+                dt_vn: Optional[datetime] = None
+                if isinstance(raw_d, datetime):
+                    dt_obj = raw_d if raw_d.tzinfo else raw_d.replace(tzinfo=timezone.utc)
+                    dt_vn = dt_obj.astimezone(vn_tz)
+                elif isinstance(raw_d, str) and raw_d.strip():
+                    try:
+                        parsed = datetime.fromisoformat(raw_d.strip().replace("Z", "+00:00"))
+                        dt_obj = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+                        dt_vn = dt_obj.astimezone(vn_tz)
+                    except Exception:
+                        if len(raw_d.strip()) >= 10:
+                            try:
+                                dt_vn = datetime.strptime(raw_d.strip()[:10], "%Y-%m-%d").replace(tzinfo=vn_tz)
+                            except Exception:
+                                dt_vn = None
+                if dt_vn is None:
+                    dt_vn = datetime.now(vn_tz)
+
+                if p_mode == "year":
+                    p_key = dt_vn.strftime("%Y")
+                elif p_mode == "month":
+                    p_key = dt_vn.strftime("%Y-%m")
+                else:
+                    p_key = dt_vn.strftime("%Y-%m-%d")
+                period_counts[p_key] = period_counts.get(p_key, 0) + 1
+
+            limit_n = 7 if p_mode == "day" else (12 if p_mode == "month" else 5)
+            cum_total = 0
+            for p_key in sorted(period_counts.keys())[-limit_n:]:
+                cnt = period_counts[p_key]
+                cum_total += cnt
+                try:
+                    if p_mode == "year":
+                        lbl = p_key
+                    elif p_mode == "month":
+                        lbl = datetime.strptime(p_key, "%Y-%m").strftime("%m/%Y")
+                    else:
+                        lbl = datetime.strptime(p_key, "%Y-%m-%d").strftime("%d/%m")
+                except Exception:
+                    lbl = p_key
                 weekly_trend.append({
-                    "week": "Đợt 1",
-                    "surveys": len(extracted_tickets),
+                    "week": lbl,
+                    "surveys": cnt,
                     "schools": visited_schools_count,
-                    "cumulativeSurveys": len(extracted_tickets)
+                    "cumulativeSurveys": cum_total,
                 })
 
         # 10. Phân tích Độ phủ Địa lý theo Tỉnh/Thành thực tế trong CSDL

@@ -2,6 +2,12 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import {
+  STREET_TILE_ATTRIBUTION,
+  STREET_TILE_URL,
+  VIETNAM_MAINLAND_BOUNDS,
+  VIETNAM_MIN_ZOOM,
+} from '../../utils/mapTiles';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import {
   Compass,
@@ -878,19 +884,42 @@ export function StaffCampaignsPage() {
                         </div>
 
                         <div className="shrink-0 flex items-center gap-1.5">
-                          {camp.status === 'completed' ? (
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
-                              Hoàn thành
-                            </span>
-                          ) : camp.status === 'active' || camp.status === 'deployed' ? (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold animate-pulse">
-                              Đang công tác
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#0f3b7d] text-[10px] font-bold">
-                              Đã phân bổ
-                            </span>
-                          )}
+                          {(() => {
+                            const todayYmd = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+                            const rawRef = String(camp.end_date || camp.start_date || '').trim();
+                            const refYmd = /^\d{4}-\d{2}-\d{2}/.test(rawRef) ? rawRef.slice(0, 10) : '';
+                            const isOverdue = camp.status !== 'completed' && Boolean(refYmd && refYmd < todayYmd);
+
+                            if (camp.status === 'completed') {
+                              return (
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                                  Hoàn thành
+                                </span>
+                              );
+                            }
+                            if (isOverdue) {
+                              return (
+                                <span
+                                  className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold"
+                                  title="Đã qua ngày dự kiến nhưng chưa hoàn thành"
+                                >
+                                  Quá hạn
+                                </span>
+                              );
+                            }
+                            if (camp.status === 'active' || camp.status === 'deployed') {
+                              return (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold animate-pulse">
+                                  Đang công tác
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#0f3b7d] text-[10px] font-bold">
+                                Đã phân bổ
+                              </span>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -1188,22 +1217,56 @@ export function StaffCampaignsPage() {
                             <span>Xem lại</span>
                           </button>
                         ) : (() => {
-                          const rawStart = camp.start_date ? String(camp.start_date).trim() : '';
-                          let startDayStr = '';
-                          if (/^\d{4}-\d{2}-\d{2}/.test(rawStart)) {
-                            startDayStr = rawStart.slice(0, 10);
-                          } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(rawStart)) {
-                            const [dd, mm, yyyy] = rawStart.split('/');
-                            startDayStr = `${yyyy}-${mm}-${dd}`;
-                          } else if (rawStart) {
-                            const parsed = new Date(rawStart);
-                            if (!isNaN(parsed.getTime())) {
-                              startDayStr = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+                          const normalizeYmd = (rawVal: any): string => {
+                            const raw = rawVal ? String(rawVal).trim() : '';
+                            if (!raw) return '';
+                            if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+                            if (/^\d{2}\/\d{2}\/\d{4}$/.test(raw)) {
+                              const [dd, mm, yyyy] = raw.split('/');
+                              return `${yyyy}-${mm}-${dd}`;
                             }
-                          }
-                          const now = new Date();
-                          const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                            const parsed = new Date(raw);
+                            if (!isNaN(parsed.getTime())) {
+                              return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+                            }
+                            return '';
+                          };
+                          const startDayStr = normalizeYmd(camp.start_date);
+                          const endDayStr = normalizeYmd(camp.end_date || camp.start_date);
+                          const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
                           const isBeforeStart = Boolean(startDayStr && todayStr < startDayStr);
+                          const isOverdue = Boolean(endDayStr && todayStr > endDayStr);
+
+                          if (isOverdue) {
+                            if (isAdmin) {
+                              const targetTripId = camp.deployed_trip_id || camp.id;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    navigate(`/admin/campaigns?tab=assignment&editTripId=${encodeURIComponent(String(targetTripId))}`)
+                                  }
+                                  className="px-2.5 py-1 rounded-[5px] text-xs font-bold flex items-center gap-1 transition bg-amber-500 hover:bg-amber-600 text-white shadow-2xs cursor-pointer"
+                                  title="Chuyển sang trang Phân bổ để dời ngày hoặc chỉnh sửa chuyến đi"
+                                >
+                                  <Calendar className="w-3 h-3" />
+                                  <span>Dời lịch phân bổ</span>
+                                </button>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                disabled
+                                className="px-2.5 py-1 rounded-[5px] text-xs font-bold flex items-center gap-1 bg-slate-200 text-slate-500 cursor-not-allowed"
+                                title="Chuyến đi đã quá hạn, vui lòng liên hệ Admin dời lịch"
+                              >
+                                <Clock className="w-3 h-3" />
+                                <span>Đã quá hạn</span>
+                              </button>
+                            );
+                          }
+
                           return (
                             <button
                               type="button"
@@ -1318,13 +1381,16 @@ export function StaffCampaignsPage() {
                 key={currentCampaign.id || currentCampaign._id}
                 bounds={mapBounds}
                 boundsOptions={{ padding: [40, 40] }}
+                minZoom={VIETNAM_MIN_ZOOM}
+                maxBounds={VIETNAM_MAINLAND_BOUNDS}
+                maxBoundsViscosity={1.0}
                 scrollWheelZoom={true}
                 zoomControl={true}
                 style={{ height: '100%', width: '100%' }}
               >
                 <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                  url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
+                  attribution={STREET_TILE_ATTRIBUTION}
+                  url={STREET_TILE_URL}
                 />
 
                 <MapController
