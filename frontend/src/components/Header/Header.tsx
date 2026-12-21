@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Menu, ShieldCheck, ChevronDown, LogOut } from 'lucide-react';
+import { ShieldCheck, ChevronDown, LogOut } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 
 interface HeaderProps {
@@ -9,7 +9,7 @@ interface HeaderProps {
   subtitle?: string;
 }
 
-export function Header({ onOpenMobileMenu, title, subtitle }: HeaderProps) {
+export function Header({ title, subtitle }: HeaderProps) {
   const location = useLocation();
   const { user, startSplitTransition } = useAppStore();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -55,15 +55,6 @@ export function Header({ onOpenMobileMenu, title, subtitle }: HeaderProps) {
   return (
     <header className="h-16 bg-white border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between shrink-0 relative z-30">
       <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-        {/* Mobile toggle button */}
-        <button
-          onClick={onOpenMobileMenu}
-          className="lg:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
-          aria-label="Mở menu"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
-
         <div className="min-w-0 flex-1">
           {title ? (
             <div className="min-w-0">
@@ -96,8 +87,17 @@ export function Header({ onOpenMobileMenu, title, subtitle }: HeaderProps) {
         </div>
 
 
-        {/* User Account Menu with Logout Dropdown in Top-Right Corner */}
-        <div className="relative pl-1 sm:pl-2 border-l border-slate-200" ref={dropdownRef}>
+        {/* Mobile: chỉ hiển thị ảnh Avatar gọn, không dropdown */}
+        <div className="lg:hidden w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs uppercase shadow-xs shrink-0">
+          {user?.full_name
+            ? user.full_name.charAt(0)
+            : user?.username
+            ? user.username.charAt(0)
+            : 'U'}
+        </div>
+
+        {/* Desktop: User Account Menu with Logout Dropdown in Top-Right Corner */}
+        <div className="hidden lg:block relative pl-2 border-l border-slate-200" ref={dropdownRef}>
           <button
             onClick={() => setDropdownOpen((prev) => !prev)}
             className="flex items-center gap-2 sm:gap-2.5 p-1 sm:p-1.5 rounded-xl hover:bg-slate-100 transition duration-150 border border-transparent hover:border-slate-200 group"

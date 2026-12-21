@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback, useState, useMemo } from 'react';
+import React, { useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, RefreshCw, MapPin, Menu, Utensils, Search, X, QrCode, StickyNote } from 'lucide-react';
@@ -91,6 +91,7 @@ export const TripMapPage: React.FC = () => {
   const [showUndoToast, setShowUndoToast] = useState(false);
   const [lastCheckedInWaypoint, setLastCheckedInWaypoint] = useState<Waypoint | null>(null);
   const [addSuccessToast, setAddSuccessToast] = useState<string | null>(null);
+  const autoCheckedInRef = useRef<Set<string>>(new Set());
 
   // Fetch trip data
   const { data: trip, isLoading: tripLoading, refetch: refetchTrip } = useQuery({
@@ -375,13 +376,13 @@ export const TripMapPage: React.FC = () => {
 
   // Check-in mutation
   const checkInMutation = useMutation({
-    mutationFn: ({ waypointId, remote }: { waypointId: string; remote: boolean }) =>
+    mutationFn: ({ waypointId, remote, lat, lng }: { waypointId: string; remote: boolean; lat?: number; lng?: number }) =>
       tripApi.checkIn(tripId!, {
         waypoint_id: waypointId,
-        lat: currentLocation?.lat,
-        lng: currentLocation?.lng,
+        lat: lat ?? currentLocation?.lat,
+        lng: lng ?? currentLocation?.lng,
         remote: remote,
-        visited_at: new Date().toISOString(),  // Send device timestamp
+        visited_at: new Date().toISOString(),  // Send exact device timestamp
       }),
     onSuccess: (data, { waypointId }) => {
       if (data.success) {
@@ -583,6 +584,37 @@ export const TripMapPage: React.FC = () => {
     checkInMutation.mutate({ waypointId: waypoint.id, remote: !isWithinRange });
     setCheckInModalData(null);
   };
+
+  // Tự động check-in khi GPS thật đi vào bán kính <= 200m của điểm trường chưa ghé
+  useEffect(() => {
+    if (!tripId || isTripCompleted || !geoLocation || checkInMutation.isPending) return;
+    const candidates: Array<{ waypoint: Waypoint; dist: number }> = displayWaypoints
+      .filter(
+        (w: Waypoint) =>
+          !w.is_visited &&
+          w.type !== 'REST_STOP' &&
+          !autoCheckedInRef.current.has(w.id)
+      )
+      .map((w: Waypoint) => ({
+        waypoint: w,
+        dist: calculateDistance(geoLocation.lat, geoLocation.lng, w.lat, w.lng),
+      }))
+      .filter((item: { waypoint: Waypoint; dist: number }) => item.dist <= 200)
+      .sort((a: { dist: number }, b: { dist: number }) => a.dist - b.dist);
+
+    if (candidates.length === 0) return;
+    const target = candidates[0].waypoint;
+    autoCheckedInRef.current.add(target.id);
+    if (checkInModalData?.waypoint?.id === target.id) {
+      setCheckInModalData(null);
+    }
+    checkInMutation.mutate({
+      waypointId: target.id,
+      remote: false,
+      lat: geoLocation.lat,
+      lng: geoLocation.lng,
+    });
+  }, [tripId, isTripCompleted, geoLocation, displayWaypoints, checkInMutation, checkInModalData]);
 
   // Center on current location
   const handleCenterLocation = useCallback(() => {

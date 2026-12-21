@@ -218,7 +218,7 @@ async def reset_default_knowledge(db) -> Dict[str, Any]:
 
 async def fetch_bot_accounts() -> Dict[str, Any]:
     try:
-        resp = await _get_client().get(f"{ZALO_BOT_URL}/accounts")
+        resp = await _get_client().get(f"{ZALO_BOT_URL}/accounts", timeout=2.5)
         if resp.status_code == 200:
             data = resp.json()
             return {"service_online": True, "accounts": data.get("accounts") or []}

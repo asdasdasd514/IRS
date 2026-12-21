@@ -2258,7 +2258,7 @@ export function AdminCampaignsPage() {
       {/* TAB 2: PHÂN BỔ (DANH SÁCH ĐÃ PHÂN BỔ & NÚT MỞ FORM PHÂN BỔ) */}
       {/* ========================================================================= */}
       {activeTab === 'assignment' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* Thanh tìm kiếm & nút Chuyển đổi hiển thị (đồng bộ style như bên tab Chiến dịch) */}
           <div className="bg-white rounded-[5px] border border-slate-200/80 p-2.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
             {/* Search box */}
@@ -2768,8 +2768,8 @@ export function AdminCampaignsPage() {
       {/* ========================================================================= */}
       {selectedCampaignForView && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-            <div className="bg-white rounded-lg max-w-6xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/75 backdrop-blur-sm">
+            <div className="bg-white rounded-lg max-w-6xl w-full max-h-[94vh] sm:max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header Modal */}
             <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 bg-slate-50/80 shrink-0">
               <div className="flex items-start justify-between gap-2.5 min-w-0">
@@ -2833,26 +2833,23 @@ export function AdminCampaignsPage() {
               <div className="lg:col-span-5 flex flex-col space-y-3.5 overflow-visible lg:overflow-y-auto lg:pr-1">
                 {/* Thẻ chỉ số tổng quan (Khoảng cách, Thời gian, Số trường) */}
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-[5px] bg-slate-50 border border-slate-200/80 p-3 shadow-2xs">
-                    <span className="text-[10px] uppercase font-bold text-slate-400">Khoảng cách</span>
-                    <p className="text-base font-black text-slate-900 mt-0.5">
+                  <div className="rounded-[5px] bg-slate-50 border border-slate-200/80 p-2.5 sm:p-3 shadow-2xs flex flex-col justify-between">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 whitespace-nowrap">Khoảng cách</span>
+                    <p className="text-sm sm:text-base font-black text-slate-900 mt-1 whitespace-nowrap">
                       {selectedCampaignForView.estimated_distance_km ? `${selectedCampaignForView.estimated_distance_km} km` : '--'}
                     </p>
-                    <span className="text-[10px] text-slate-400">Đường bộ</span>
                   </div>
-                  <div className="rounded-[5px] bg-slate-50 border border-slate-200/80 p-3 shadow-2xs">
-                    <span className="text-[10px] uppercase font-bold text-slate-400">Thời gian đi</span>
-                    <p className="text-base font-black text-blue-700 mt-0.5">
+                  <div className="rounded-[5px] bg-slate-50 border border-slate-200/80 p-2.5 sm:p-3 shadow-2xs flex flex-col justify-between">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 whitespace-nowrap">Thời gian</span>
+                    <p className="text-sm sm:text-base font-black text-blue-700 mt-1 whitespace-nowrap">
                       {selectedCampaignForView.estimated_duration_text || (selectedCampaignForView.estimated_duration_minutes ? `${selectedCampaignForView.estimated_duration_minutes}p` : '--')}
                     </p>
-                    <span className="text-[10px] text-slate-400">Ước tính</span>
                   </div>
-                  <div className="rounded-[5px] bg-slate-50 border border-slate-200/80 p-3 shadow-2xs">
-                    <span className="text-[10px] uppercase font-bold text-slate-400">Số trường</span>
-                    <p className="text-base font-black text-[#0f3b7d] mt-0.5">
-                      {selectedCampaignForView.destinations?.length || 0}
+                  <div className="rounded-[5px] bg-slate-50 border border-slate-200/80 p-2.5 sm:p-3 shadow-2xs flex flex-col justify-between">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 whitespace-nowrap">Số trường</span>
+                    <p className="text-sm sm:text-base font-black text-[#0f3b7d] mt-1 whitespace-nowrap">
+                      {selectedCampaignForView.destinations?.length || 0} trường
                     </p>
-                    <span className="text-[10px] text-slate-400">Mục tiêu</span>
                   </div>
                 </div>
 
@@ -2873,15 +2870,15 @@ export function AdminCampaignsPage() {
                       ...selectedCampaignForView.start_point,
                       isStart: true,
                     })}
-                    className="p-3 rounded-[5px] border border-blue-200 bg-blue-50/50 hover:bg-blue-50 cursor-pointer transition flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 sm:p-3 rounded-[5px] border border-blue-200 bg-blue-50/50 hover:bg-blue-50 cursor-pointer transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="w-6 h-6 rounded-full bg-[#0f3b7d] text-white flex items-center justify-center font-bold text-[11px] shrink-0">
                         S
                       </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-[#0f3b7d] uppercase">Điểm xuất phát:</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="text-[10px] font-bold text-[#0f3b7d] uppercase shrink-0">Xuất phát:</span>
                           <strong className="text-slate-900 font-bold truncate">
                             {selectedCampaignForView.start_point.name || 'Điểm xuất phát'}
                           </strong>
@@ -2894,12 +2891,12 @@ export function AdminCampaignsPage() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10px] font-bold bg-blue-100 text-[#0f3b7d] px-2 py-0.5 rounded-full flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        Xuất phát: {selectedCampaignForView.start_point?.departure_time || selectedCampaignForView.start_point?.start_departure_time || selectedCampaignForView.destinations?.[0]?.start_departure_time || '07:30'}
+                    <div className="flex items-center gap-1.5 shrink-0 pl-8 sm:pl-0">
+                      <span className="text-[10px] font-bold bg-blue-100 text-[#0f3b7d] px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap">
+                        <Clock className="w-3 h-3 shrink-0" />
+                        {selectedCampaignForView.start_point?.departure_time || selectedCampaignForView.start_point?.start_departure_time || selectedCampaignForView.destinations?.[0]?.start_departure_time || '07:30'}
                       </span>
-                      <span className="text-[10px] font-semibold text-blue-700 bg-white px-2 py-0.5 rounded-full border border-blue-200">
+                      <span className="text-[10px] font-semibold text-blue-700 bg-white px-2 py-0.5 rounded-full border border-blue-200 whitespace-nowrap">
                         Xem vị trí
                       </span>
                     </div>
@@ -2910,12 +2907,9 @@ export function AdminCampaignsPage() {
                 <div className="flex-1 flex flex-col min-h-0">
                   <div className="flex items-center justify-between mb-2">
                     <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5 text-[#0f3b7d]" />
-                      <span>Thứ tự ghé thăm tối ưu</span>
+                      <Building2 className="w-3.5 h-3.5 text-[#0f3b7d] shrink-0" />
+                      <span>Lộ trình ghé thăm</span>
                     </h4>
-                    <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-[5px] border border-emerald-200/60">
-                      Dynamic Next-Hop
-                    </span>
                   </div>
 
                   <div className="space-y-2 overflow-y-auto max-h-[320px] pr-1 flex-1">
@@ -3025,15 +3019,15 @@ export function AdminCampaignsPage() {
 
               {/* CỘT PHẢI: BẢN ĐỒ LỘ TRÌNH CHIẾN DỊCH */}
               <div className="lg:col-span-7 flex flex-col lg:h-full rounded-[5px] border border-slate-200 bg-white p-3 shadow-xs lg:min-h-[460px]">
-                <div className="mb-2.5 flex items-center justify-between px-2 pt-1">
-                  <div className="flex items-center gap-2">
-                    <Compass className="w-4 h-4 text-[#0f3b7d]" />
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 px-1 pt-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Compass className="w-4 h-4 text-[#0f3b7d] shrink-0" />
                     <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                      Bản đồ lộ trình & vị trí các trường
+                      Bản đồ lộ trình
                     </span>
                   </div>
-                  <span className="text-[10px] text-blue-700 font-semibold bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-100">
-                    Nhấp vào marker để xem thông tin
+                  <span className="text-[10px] text-blue-700 font-semibold bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100 whitespace-nowrap">
+                    Chạm điểm để xem
                   </span>
                 </div>
 
@@ -3052,7 +3046,7 @@ export function AdminCampaignsPage() {
             {/* Footer Modal */}
             <div className="px-4 sm:px-6 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               <span className="text-xs text-slate-500">
-                Chiến dịch gồm <strong>{selectedCampaignForView.destinations?.length || 0}</strong> trường học mục tiêu
+                Tổng <strong>{selectedCampaignForView.destinations?.length || 0}</strong> điểm trường
               </span>
               <button
                 type="button"
@@ -5001,21 +4995,21 @@ export function AdminCampaignsPage() {
                 {/* Cột trái: Lộ trình các điểm dừng */}
                 <div className="lg:col-span-5 flex flex-col space-y-3">
                   <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-[5px] bg-slate-50 p-2.5 border border-slate-100 text-center">
-                      <span className="text-[10px] uppercase text-slate-400 font-bold block">Khoảng cách</span>
-                      <span className="font-black text-blue-700 text-sm mt-0.5 block">
+                    <div className="rounded-[5px] bg-slate-50 p-2 sm:p-2.5 border border-slate-100 text-center flex flex-col justify-center">
+                      <span className="text-[9px] sm:text-[10px] uppercase text-slate-400 font-bold block whitespace-nowrap">Khoảng cách</span>
+                      <span className="font-black text-blue-700 text-xs sm:text-sm mt-0.5 block whitespace-nowrap">
                         {viewingAllocatedTrip.estimated_distance_km ? `${viewingAllocatedTrip.estimated_distance_km} km` : '--'}
                       </span>
                     </div>
-                    <div className="rounded-[5px] bg-slate-50 p-2.5 border border-slate-100 text-center">
-                      <span className="text-[10px] uppercase text-slate-400 font-bold block">Thời gian</span>
-                      <span className="font-black text-slate-800 text-sm mt-0.5 block truncate">
+                    <div className="rounded-[5px] bg-slate-50 p-2 sm:p-2.5 border border-slate-100 text-center flex flex-col justify-center">
+                      <span className="text-[9px] sm:text-[10px] uppercase text-slate-400 font-bold block whitespace-nowrap">Thời gian</span>
+                      <span className="font-black text-slate-800 text-xs sm:text-sm mt-0.5 block truncate whitespace-nowrap">
                         {viewingAllocatedTrip.estimated_duration_text || (viewingAllocatedTrip.estimated_duration_minutes ? `${viewingAllocatedTrip.estimated_duration_minutes}p` : '--')}
                       </span>
                     </div>
-                    <div className="rounded-[5px] bg-slate-50 p-2.5 border border-slate-100 text-center">
-                      <span className="text-[10px] uppercase text-slate-400 font-bold block">Số trường</span>
-                      <span className="font-black text-slate-800 text-sm mt-0.5 block">
+                    <div className="rounded-[5px] bg-slate-50 p-2 sm:p-2.5 border border-slate-100 text-center flex flex-col justify-center">
+                      <span className="text-[9px] sm:text-[10px] uppercase text-slate-400 font-bold block whitespace-nowrap">Số trường</span>
+                      <span className="font-black text-slate-800 text-xs sm:text-sm mt-0.5 block whitespace-nowrap">
                         {viewingAllocatedTrip.destinations?.length || 0}
                       </span>
                     </div>

@@ -442,13 +442,13 @@ export function AdminLogsPage() {
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 animate-fade-in pb-12">
       {/* Bộ lọc & Tìm kiếm (kèm nút Làm mới) */}
       <div className="bg-white p-4 rounded-[5px] border border-slate-200/80 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+        <div className="grid grid-cols-12 gap-2 sm:gap-3 items-center">
           {/* Ô Tìm kiếm */}
-          <div className="md:col-span-7 relative">
+          <div className="col-span-12 md:col-span-7 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="Tìm theo thao tác con, nội dung, người dùng, chuyến đi..."
+              placeholder="Tìm nhật ký..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition"
@@ -456,14 +456,14 @@ export function AdminLogsPage() {
           </div>
 
           {/* Lọc theo Người dùng */}
-          <div className="md:col-span-3">
+          <div className="col-span-8 md:col-span-3">
             <select
               aria-label="Lọc theo người dùng"
               value={selectedUserId}
               onChange={(e) => setSelectedUserId(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-semibold rounded-[5px] bg-slate-50 border border-slate-200 text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition cursor-pointer"
+              className="w-full px-2.5 sm:px-3 py-2 text-xs font-semibold rounded-[5px] bg-slate-50 border border-slate-200 text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition cursor-pointer"
             >
-              <option value="">▼ Tất cả người dùng</option>
+              <option value="">Tất cả</option>
               {users.map((u) => {
                 const uid = u.id || (u as any)._id;
                 const name = u.full_name || u.username;
@@ -478,40 +478,40 @@ export function AdminLogsPage() {
           </div>
 
           {/* Nút Làm mới */}
-          <div className="md:col-span-2">
+          <div className="col-span-4 md:col-span-2">
             <button
               type="button"
               onClick={() => fetchLogs(true)}
               disabled={refreshing}
-              className="w-full px-3 py-2 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs disabled:opacity-50"
+              className="w-full px-2.5 sm:px-3 py-2 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs disabled:opacity-50 whitespace-nowrap"
               title="Làm mới dữ liệu nhật ký"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{refreshing ? 'Đang tải...' : 'Làm mới'}</span>
             </button>
           </div>
         </div>
 
         {/* Nút Mở rộng / Thu gọn tất cả */}
-        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
-          <span>
-            Hiển thị <strong>{groupedLogs.length}</strong> chuyên mục thao tác (<strong>{totalActivitiesCount}</strong> thao tác)
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] sm:text-xs text-slate-500">
+          <span className="whitespace-nowrap">
+            <strong>{groupedLogs.length}</strong> nhóm • <strong>{totalActivitiesCount}</strong> thao tác
           </span>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={expandAll}
-              className="text-[#0f3b7d] hover:underline font-bold cursor-pointer"
+              className="text-[#0f3b7d] hover:underline font-bold cursor-pointer whitespace-nowrap"
             >
-              Mở rộng tất cả
+              Mở tất cả
             </button>
-            <span>•</span>
+            <span className="text-slate-300">•</span>
             <button
               type="button"
               onClick={collapseAll}
-              className="text-slate-600 hover:underline font-bold cursor-pointer"
+              className="text-slate-600 hover:underline font-bold cursor-pointer whitespace-nowrap"
             >
-              Thu gọn tất cả
+              Thu gọn
             </button>
           </div>
         </div>
@@ -568,9 +568,9 @@ export function AdminLogsPage() {
                 {/* DÒNG LOG CHA (Header Cấp Cao) */}
                 <div
                   onClick={() => toggleExpand(sessionLog.id)}
-                  className="p-4 cursor-pointer hover:bg-slate-50/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="p-3 sm:p-4 cursor-pointer hover:bg-slate-50/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
                 >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
                     {/* Icon phân loại phiên */}
                     <div className={`w-9 h-9 rounded-[5px] flex items-center justify-center shrink-0 border ${badge.bg}`}>
                       <BadgeIcon className="w-4 h-4" />
@@ -578,7 +578,7 @@ export function AdminLogsPage() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                        <h3 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
                           {highlightText(sessionLog.title, search)}
                           {sessionLog.trip_name && !isSystem && (
                             <span className="text-slate-700 font-semibold"> • {highlightText(sessionLog.trip_name, search)}</span>
@@ -587,15 +587,15 @@ export function AdminLogsPage() {
                         {matchingCount > 0 && (
                           <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold flex items-center gap-1 shrink-0">
                             <Search className="w-2.5 h-2.5 text-amber-700" />
-                            Khớp {matchingCount} thao tác
+                            Khớp {matchingCount}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-3 text-[11px] text-slate-500 mt-1 flex-wrap">
+                      <div className="flex items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-1 flex-wrap">
                         {/* Người thực hiện */}
                         <div className="flex items-center gap-1 font-medium text-slate-700">
-                          <UserIcon className="w-3.5 h-3.5 text-slate-400" />
+                          <UserIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>{highlightText(sessionLog.actor?.full_name || sessionLog.actor?.username || 'Hệ thống', search)}</span>
                           {sessionLog.actor?.role === 'admin' && (
                             <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold">
@@ -604,30 +604,28 @@ export function AdminLogsPage() {
                           )}
                           {sessionLog.actors && sessionLog.actors.length > 1 && (
                             <span className="text-[10px] text-slate-500 font-normal">
-                              (+{sessionLog.actors.length - 1} người khác)
+                              (+{sessionLog.actors.length - 1})
                             </span>
                           )}
                         </div>
 
                         {/* Thời gian thực hiện */}
                         <div className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-slate-400" />
+                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>{formatLogTime(sessionLog.latest_at || sessionLog.updated_at || sessionLog.created_at)}</span>
-                        </div>
-
-                        {/* Tổng số thao tác */}
-                        <div className="text-slate-500 font-semibold">
-                          <span>({activities.length} thao tác trong ngày)</span>
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Nút bấm mở rộng */}
-                  <div className="shrink-0 flex items-center gap-2 self-end sm:self-auto">
-                    <span className="text-[11px] font-bold text-[#0f3b7d] hover:underline flex items-center gap-1">
-                      {isExpanded ? 'Thu gọn' : 'Xem chi tiết'}
-                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  {/* Số thao tác + Nút mở rộng cùng 1 hàng gọn */}
+                  <div className="shrink-0 flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 pl-0 sm:pl-2">
+                    <span className="text-[11px] font-semibold text-slate-400 sm:text-slate-500">
+                      {activities.length} thao tác
+                    </span>
+                    <span className="text-[11px] font-bold text-[#0f3b7d] hover:underline flex items-center gap-1 whitespace-nowrap">
+                      {isExpanded ? 'Thu gọn' : 'Chi tiết'}
+                      {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </span>
                   </div>
                 </div>

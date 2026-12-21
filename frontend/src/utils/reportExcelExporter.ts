@@ -53,9 +53,18 @@ const _appendTabToWorkbook = (wb: XLSX.WorkBook, tab: GoogleSheetTabSpec) => {
     }
   });
 
-  // Merge banner row 0 across maxCols
+  // Merge banner row 0 and section header rows across maxCols
+  const merges: XLSX.Range[] = [];
   if (rows.length > 0 && maxCols > 1) {
-    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: maxCols - 1 } }];
+    merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: maxCols - 1 } });
+    sectionSet.forEach((secIdx) => {
+      if (secIdx > 0 && secIdx < rows.length) {
+        merges.push({ s: { r: secIdx, c: 0 }, e: { r: secIdx, c: maxCols - 1 } });
+      }
+    });
+  }
+  if (merges.length > 0) {
+    ws['!merges'] = merges;
   }
 
   const rowHeights: Array<{ hpt: number }> = [];
@@ -271,10 +280,10 @@ const _buildSingleReportTab = (
   sectionRows.push(rows.length);
   rows.push(['2. KẾT QUẢ NHANH']);
   headerRows.push(rows.length);
-  rows.push(['Chỉ số đánh giá', 'Kết quả thực đạt', 'Đơn vị tính', 'Ghi chú']);
-  rows.push(['Số trường mục tiêu', totalSchools, 'Trường', 'Toàn bộ điểm trường được quy hoạch']);
-  rows.push(['Số trường đã tiếp cận thành công', schoolsVisited, 'Trường', 'Đã làm việc và tư vấn trực tiếp']);
-  rows.push(['Tổng số phiếu tuyển sinh thu được', totalTickets, 'Phiếu', 'Tổng hợp từ các buổi làm việc thực địa']);
+  rows.push(['Chỉ số đánh giá', 'Kết quả thực đạt', 'Đơn vị tính']);
+  rows.push(['Số trường mục tiêu', totalSchools, 'Trường']);
+  rows.push(['Số trường đã tiếp cận thành công', schoolsVisited, 'Trường']);
+  rows.push(['Tổng số phiếu tuyển sinh thu được', totalTickets, 'Phiếu']);
   rows.push([]);
 
   sectionRows.push(rows.length);
@@ -284,9 +293,7 @@ const _buildSingleReportTab = (
   rows.push([
     'STT',
     'Tên trường học',
-    'Địa chỉ',
     'Thời gian ghé',
-    'Ban Giám Hiệu / Người tiếp đón',
     'Số phiếu thu',
     'Ghi chú / Đánh giá thực địa',
   ]);
@@ -309,14 +316,9 @@ const _buildSingleReportTab = (
           ? 'Đã hoàn tất'
           : 'Chưa tiếp cận';
 
-      const contacts: string[] = [];
-      if (s.principal_name) contacts.push(`HT: ${s.principal_name}${s.principal_phone ? ` (${s.principal_phone})` : ''}`);
-      if (s.vice_principal_name) contacts.push(`Phó HT: ${s.vice_principal_name}${s.vice_principal_phone ? ` (${s.vice_principal_phone})` : ''}`);
-      if (s.representative_name) contacts.push(`Đại diện: ${s.representative_name}`);
-      const contactStr = contacts.length > 0 ? contacts.join('; ') : (s.contact_name || s.phone || 'Chưa cập nhật');
-      const notes = s.notes || s.contact_process || (s.is_visited ? 'Đã hoàn tất tiếp cận và thu phiếu' : 'Chưa tiếp cận');
+      const notes = s.notes || s.contact_process || '';
 
-      rows.push([idx + 1, s.name || '', s.address || 'Chưa có địa chỉ', visitedTime, contactStr, ticketsCount, notes]);
+      rows.push([idx + 1, s.name || '', visitedTime, ticketsCount, notes]);
 
       (s.tickets || []).forEach((t: any) => {
         if (t.student_name || t.source === 'QR_ONLINE') {
@@ -336,7 +338,7 @@ const _buildSingleReportTab = (
 
     const table3DataEndIdx = rows.length;
     totalRows.push(rows.length);
-    rows.push(['TỔNG', `${schools.length} trường`, '', '', '', totalTickets, '']);
+    rows.push(['TỔNG', `${schools.length} trường`, '', totalTickets, '']);
 
     const fieldNotes = Array.isArray(report.field_notes) ? report.field_notes : [];
     if (fieldNotes.length > 0) {
@@ -371,7 +373,7 @@ const _buildSingleReportTab = (
               title: `Số phiếu thu theo từng điểm trường (${tabTitle})`,
               chart_type: 'COLUMN',
               domain_col: 1,
-              series_col: 5,
+              series_col: 3,
               start_row: table3HeaderIdx,
               end_row: table3DataEndIdx,
               x_title: 'Điểm trường',
@@ -383,7 +385,7 @@ const _buildSingleReportTab = (
     };
   }
 
-  rows.push([1, 'Chưa có thông tin điểm trường', '', '', '', 0, '']);
+  rows.push([1, 'Chưa có thông tin điểm trường', '', 0, '']);
   return {
     tab: {
       title: tabTitle,
@@ -510,17 +512,15 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
   rows.push([]);
 
   sectionRows.push(rows.length);
-  rows.push(['2. BẢNG 1: TỔNG HỢP TIẾN ĐỘ & PHIẾU THU THEO TỪNG ĐỢT']);
+  rows.push(['2. TIẾN ĐỘ THEO ĐỢT']);
   const table1HeaderIdx = rows.length;
   headerRows.push(table1HeaderIdx);
   rows.push([
     'Đợt',
-    'Mã chuyến đi',
-    'Tên chuyến đi',
     'Ngày thực hiện',
     'Trưởng đoàn',
-    'Số trường ghé',
-    'Số phiếu thu',
+    'Số trường',
+    'Số phiếu',
     'Trạng thái',
   ]);
 
@@ -529,8 +529,6 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
     rounds.forEach((r: any, idx: number) => {
       rows.push([
         r.round_name || `Đợt ${r.round_number || idx + 1}`,
-        r.trip_code || r.trip_id || '',
-        r.trip_name || '',
         r.date ? formatDate(r.date) : '',
         r.leader_name || 'Chưa phân công',
         r.schools_count || 0,
@@ -539,20 +537,20 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
       ]);
     });
   } else {
-    rows.push(['Không có đợt công tác nào', '', '', '', '', 0, 0, '']);
+    rows.push(['Không có đợt công tác nào', '', '', 0, 0, '']);
   }
   const table1DataEndIdx = rows.length;
   if (rounds.length > 0) {
     totalRows.push(rows.length);
-    rows.push(['TỔNG CỘNG', '', `${totalRounds} đợt công tác`, '', '', `${totalSchools} trường`, totalTickets, '']);
+    rows.push(['TỔNG CỘNG', `${totalRounds} đợt`, '', `${totalSchools} trường`, totalTickets, '']);
   }
 
   const schoolsSummary = summary.schools_data || summary.schools_summary || [];
   rows.push([]);
   sectionRows.push(rows.length);
-  rows.push(['3. BẢNG 2: TỔNG HỢP KẾT QUẢ TÍCH LŨY THEO TỪNG ĐIỂM TRƯỜNG']);
+  rows.push(['3. KẾT QUẢ THEO ĐIỂM TRƯỜNG']);
   headerRows.push(rows.length);
-  rows.push(['STT', 'Tên trường học', 'Địa chỉ', 'Các đợt đã ghé', 'Tổng phiếu thu tích lũy', 'Người liên hệ', 'Ghi chú']);
+  rows.push(['STT', 'Tên trường học', 'Đợt ghé', 'Tổng phiếu', 'Người liên hệ', 'Ghi chú']);
   if (schoolsSummary.length > 0) {
     schoolsSummary.forEach((s: any, idx: number) => {
       const roundsVisitedText =
@@ -562,7 +560,6 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
       rows.push([
         idx + 1,
         s.name || '',
-        s.address || '',
         roundsVisitedText,
         s.total_tickets || 0,
         s.contact_person || '',
@@ -570,17 +567,10 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
       ]);
     });
     totalRows.push(rows.length);
-    rows.push(['TỔNG', `${schoolsSummary.length} trường`, '', '', totalTickets, '', '']);
+    rows.push(['TỔNG', `${schoolsSummary.length} trường`, '', totalTickets, '', '']);
   } else {
-    rows.push([1, 'Chưa có dữ liệu trường học', '', '', 0, '', '']);
+    rows.push([1, 'Chưa có dữ liệu trường học', '', 0, '', '']);
   }
-
-  rows.push([]);
-  sectionRows.push(rows.length);
-  rows.push(['4. ĐÁNH GIÁ CHUNG TOÀN CHIẾN DỊCH']);
-  rows.push([`- Toàn chiến dịch đã hoàn thành ${totalRounds} đợt công tác tại ${totalSchools} điểm trường đối tác.`]);
-  rows.push([`- Tổng số phiếu tuyển sinh thu được: ${totalTickets} phiếu.`]);
-  rows.push(['- Chiến dịch đạt hiệu quả cao, các điểm trường đều duy trì mối quan hệ hợp tác tốt đẹp với nhà trường.']);
 
   const sheets: GoogleSheetTabSpec[] = [
     {
@@ -596,7 +586,7 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
             title: 'Biểu đồ số phiếu thu theo từng đợt',
             chart_type: 'COLUMN',
             domain_col: 0,
-            series_col: 6,
+            series_col: 4,
             start_row: table1HeaderIdx,
             end_row: table1DataEndIdx,
             x_title: 'Đợt công tác',

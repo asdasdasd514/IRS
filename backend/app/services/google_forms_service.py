@@ -1284,6 +1284,19 @@ async def export_data_to_google_sheet(
 
         for sec_idx in ns["section_row_indices"]:
             if 0 <= sec_idx < row_count:
+                if col_count > 1:
+                    format_requests.append({
+                        "mergeCells": {
+                            "range": {
+                                "sheetId": sid,
+                                "startRowIndex": sec_idx,
+                                "endRowIndex": sec_idx + 1,
+                                "startColumnIndex": 0,
+                                "endColumnIndex": col_count,
+                            },
+                            "mergeType": "MERGE_ALL",
+                        }
+                    })
                 format_requests.append({
                     "repeatCell": {
                         "range": {"sheetId": sid, "startRowIndex": sec_idx, "endRowIndex": sec_idx + 1, "startColumnIndex": 0, "endColumnIndex": col_count},

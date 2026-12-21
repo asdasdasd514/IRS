@@ -365,9 +365,9 @@ export const ReportsListPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6 animate-fade-in pb-12">
+    <div className="space-y-3 sm:space-y-5 animate-fade-in pb-4 sm:pb-10">
       {/* Top Header Card */}
-      <div className="bg-white p-3 sm:p-5 rounded-[5px] border border-slate-200/80 shadow-xs space-y-3 sm:space-y-4">
+      <div className="bg-white p-2.5 sm:p-5 rounded-[5px] border border-slate-200/80 shadow-xs sm:space-y-4">
         <div className="hidden sm:flex items-center gap-3">
           <div className="w-10 h-10 rounded-[5px] bg-[#0f3b7d]/10 text-[#0f3b7d] flex items-center justify-center shrink-0">
             <FileSpreadsheet className="w-5 h-5 text-[#0f3b7d]" />
@@ -523,7 +523,7 @@ export const ReportsListPage: React.FC = () => {
                 {/* ================= KHỐI CHA: CHIẾN DỊCH TUYỂN SINH ================= */}
                 <div
                   onClick={() => toggleExpand(group.campaignId)}
-                  className="p-4 sm:p-5 bg-gradient-to-r from-slate-50/90 via-white to-blue-50/30 border-b border-slate-200/80 cursor-pointer hover:bg-slate-50/90 transition flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  className="p-3 sm:p-5 bg-gradient-to-r from-slate-50/90 via-white to-blue-50/30 border-b border-slate-200/80 cursor-pointer hover:bg-slate-50/90 transition flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4"
                 >
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
                     <div className="hidden sm:flex w-11 h-11 rounded-[5px] bg-[#0f3b7d] text-white items-center justify-center shrink-0 shadow-xs">
@@ -544,7 +544,7 @@ export const ReportsListPage: React.FC = () => {
                       </div>
 
                       {/* Thông tin tóm tắt Cha */}
-                      <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-xs text-slate-600 mt-1">
+                      <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-[11px] sm:text-xs text-slate-600 mt-1">
                         {group.startDate && (
                           <div className="flex items-center gap-1 text-slate-500">
                             <Calendar className="w-3.5 h-3.5 text-slate-400" />
@@ -581,12 +581,12 @@ export const ReportsListPage: React.FC = () => {
                   </div>
 
                   {/* Nút hành động Cấp Cha */}
-                  <div className="flex items-center gap-2 shrink-0 w-full lg:w-auto pt-1 lg:pt-0" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full lg:w-auto pt-0.5 lg:pt-0" onClick={(e) => e.stopPropagation()}>
                     {/* NÚT 1: XEM BÁO CÁO TỔNG HỢP */}
                     <button
                       type="button"
                       onClick={() => navigate(`/reports/summary/${group.campaignId}`)}
-                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 lg:py-1.5 bg-[#0f3b7d] hover:bg-[#0c2f64] active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-xs cursor-pointer"
+                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#0f3b7d] hover:bg-[#0c2f64] active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-xs cursor-pointer"
                       title="Xem báo cáo tổng hợp kết quả của toàn bộ các đợt"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -598,7 +598,7 @@ export const ReportsListPage: React.FC = () => {
                       type="button"
                       onClick={(e) => handleDownloadCampaignSummaryExcel(e, group.campaignId)}
                       disabled={downloadingCampId === group.campaignId}
-                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 lg:py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-60"
+                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-60"
                       title={googleConnected ? 'Mở Google Sheets tổng hợp' : 'Tải nhanh file Excel tổng hợp 2 bảng (.xlsx)'}
                     >
                       {downloadingCampId === group.campaignId ? (
@@ -613,7 +613,7 @@ export const ReportsListPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => toggleExpand(group.campaignId)}
-                      className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-[5px] transition cursor-pointer"
+                      className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-[5px] transition cursor-pointer"
                       title={open ? 'Thu gọn danh sách đợt con' : 'Xem các đợt con'}
                     >
                       {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
