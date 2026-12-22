@@ -18,6 +18,7 @@ export const PublicSurveyPage: React.FC = () => {
   const { tripId, waypointId } = useParams<{ tripId: string; waypointId: string }>();
   const [searchParams] = useSearchParams();
   const inputRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
+  const [isInputFocused, setIsInputFocused] = useState(false);
 
   const scrollFieldIntoView = (fieldId: string) => {
     setTimeout(() => {
@@ -425,7 +426,7 @@ export const PublicSurveyPage: React.FC = () => {
 
   // MÀN HÌNH FORM KHẢO SÁT CHÍNH (GOOGLE FORMS MOBILE EXPERIENCE)
   return (
-    <div className="min-h-screen bg-slate-100 py-4 pb-[42vh] sm:py-8 sm:pb-12 px-3 sm:px-6">
+    <div className={`min-h-screen bg-slate-100 py-4 sm:py-8 sm:pb-12 px-3 sm:px-6 ${isInputFocused ? 'pb-[42vh]' : 'pb-6'}`}>
       <div className="max-w-xl mx-auto space-y-4">
         {/* Header trường và chiến dịch */}
         <div className="bg-white rounded-[6px] border border-slate-200 shadow-xs overflow-hidden">
@@ -478,9 +479,10 @@ export const PublicSurveyPage: React.FC = () => {
 
                 {/* 1. Trả lời ngắn (Text) */}
                 {q.type === 'text' && (() => {
-                  const nextTextQ = activeQuestions
-                    .slice(idx + 1)
-                    .find((nq) => nq.type === 'text' || nq.type === 'textarea');
+                  const immediateNext = activeQuestions[idx + 1];
+                  const nextIsText = Boolean(
+                    immediateNext && (immediateNext.type === 'text' || immediateNext.type === 'textarea')
+                  );
                   return (
                     <div>
                       <input
@@ -488,18 +490,25 @@ export const PublicSurveyPage: React.FC = () => {
                           inputRefs.current[q.id] = el;
                         }}
                         type={q.id === 'phone' ? 'tel' : 'text'}
-                        enterKeyHint={nextTextQ ? 'next' : 'done'}
+                        enterKeyHint={nextIsText ? 'next' : 'done'}
                         value={currentVal || ''}
                         onChange={(e) => handleValueChange(q.id, e.target.value)}
-                        onFocus={() => scrollFieldIntoView(q.id)}
+                        onFocus={() => {
+                          setIsInputFocused(true);
+                          scrollFieldIntoView(q.id);
+                        }}
+                        onBlur={() => setIsInputFocused(false)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
-                            if (nextTextQ && inputRefs.current[nextTextQ.id]) {
-                              inputRefs.current[nextTextQ.id]?.focus();
-                              scrollFieldIntoView(nextTextQ.id);
+                            if (nextIsText && immediateNext && inputRefs.current[immediateNext.id]) {
+                              inputRefs.current[immediateNext.id]?.focus();
+                              scrollFieldIntoView(immediateNext.id);
                             } else {
                               (e.currentTarget as HTMLInputElement).blur();
+                              if (immediateNext) {
+                                scrollFieldIntoView(immediateNext.id);
+                              }
                             }
                           }
                         }}
@@ -520,7 +529,11 @@ export const PublicSurveyPage: React.FC = () => {
                       rows={3}
                       value={currentVal || ''}
                       onChange={(e) => handleValueChange(q.id, e.target.value)}
-                      onFocus={() => scrollFieldIntoView(q.id)}
+                      onFocus={() => {
+                        setIsInputFocused(true);
+                        scrollFieldIntoView(q.id);
+                      }}
+                      onBlur={() => setIsInputFocused(false)}
                       placeholder={q.placeholder || 'Nhập câu trả lời chi tiết của bạn...'}
                       className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-medium text-slate-800 focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition resize-none"
                     />

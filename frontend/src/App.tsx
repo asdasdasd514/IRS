@@ -1,5 +1,47 @@
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
+
+class RouteErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: any) {
+    const msg = String(error?.message || error || '');
+    const isChunkErr =
+      /Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed/i.test(msg);
+    if (isChunkErr && !sessionStorage.getItem('irs_chunk_reloaded')) {
+      sessionStorage.setItem('irs_chunk_reloaded', '1');
+      window.location.reload();
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4 text-center space-y-3">
+          <p className="text-sm font-bold text-slate-800">Trang vừa được cập nhật phiên bản mới</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 rounded-lg bg-[#0f3b7d] text-white text-xs font-bold cursor-pointer"
+          >
+            Tải lại trang
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import { MainLayout } from './layouts/MainLayout';
 import { useAppStore } from './store/useAppStore';
 import { authApi } from './services/api';
@@ -166,6 +208,18 @@ function App() {
     }
   };
 
+  // Tự động tải lại 1 lần nếu gặp lỗi preload chunk sau khi deploy bản mới
+  useEffect(() => {
+    const handlePreloadError = () => {
+      if (!sessionStorage.getItem('irs_chunk_reloaded')) {
+        sessionStorage.setItem('irs_chunk_reloaded', '1');
+        window.location.reload();
+      }
+    };
+    window.addEventListener('vite:preloadError', handlePreloadError);
+    return () => window.removeEventListener('vite:preloadError', handlePreloadError);
+  }, []);
+
   // Kiểm tra tính hợp lệ của token khi khởi động
   useEffect(() => {
     const checkAuth = async () => {
@@ -193,6 +247,7 @@ function App() {
           onComplete={handleTransitionComplete}
         />
       )}
+      <RouteErrorBoundary>
       <Suspense fallback={<AuthLoadingScreen />}>
       <Routes>
       {/* Auth Routes */}
@@ -383,6 +438,7 @@ function App() {
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
     </Suspense>
+    </RouteErrorBoundary>
     </>
   );
 }

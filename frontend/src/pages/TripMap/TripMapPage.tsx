@@ -815,7 +815,7 @@ export const TripMapPage: React.FC = () => {
   const tripCode = (trip as any)?.trip_code;
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-gray-50">
+    <div className="fixed inset-0 h-[100dvh] w-full flex flex-col overflow-hidden overscroll-none bg-gray-50">
       {/* Header - Fixed & Smart HUD */}
       <div className="flex-shrink-0 bg-white border-b border-slate-200 shadow-xs z-30 px-3 sm:px-4 py-1.5 sm:py-2 relative">
         <div className="flex items-center justify-between gap-2">
