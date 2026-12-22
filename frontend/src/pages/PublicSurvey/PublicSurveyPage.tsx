@@ -269,8 +269,8 @@ export const PublicSurveyPage: React.FC = () => {
   });
 
   // Handler Submit & Validate
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
     const newErrors: Record<string, string> = {};
 
     activeQuestions.forEach((q) => {
@@ -453,7 +453,7 @@ export const PublicSurveyPage: React.FC = () => {
         </div>
 
         {/* Dynamic Form questions */}
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <div className="space-y-3.5">
           {activeQuestions.map((q, idx) => {
             const hasError = !!fieldErrors[q.id];
             const currentVal = formValues[q.id];
@@ -484,7 +484,20 @@ export const PublicSurveyPage: React.FC = () => {
                     immediateNext && (immediateNext.type === 'text' || immediateNext.type === 'textarea')
                   );
                   return (
-                    <div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (nextIsText && immediateNext && inputRefs.current[immediateNext.id]) {
+                          inputRefs.current[immediateNext.id]?.focus();
+                          scrollFieldIntoView(immediateNext.id);
+                        } else {
+                          inputRefs.current[q.id]?.blur();
+                          if (immediateNext) {
+                            scrollFieldIntoView(immediateNext.id);
+                          }
+                        }
+                      }}
+                    >
                       <input
                         ref={(el) => {
                           inputRefs.current[q.id] = el;
@@ -498,24 +511,10 @@ export const PublicSurveyPage: React.FC = () => {
                           scrollFieldIntoView(q.id);
                         }}
                         onBlur={() => setIsInputFocused(false)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            if (nextIsText && immediateNext && inputRefs.current[immediateNext.id]) {
-                              inputRefs.current[immediateNext.id]?.focus();
-                              scrollFieldIntoView(immediateNext.id);
-                            } else {
-                              (e.currentTarget as HTMLInputElement).blur();
-                              if (immediateNext) {
-                                scrollFieldIntoView(immediateNext.id);
-                              }
-                            }
-                          }
-                        }}
                         placeholder={q.placeholder || 'Câu trả lời của bạn...'}
                         className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition"
                       />
-                    </div>
+                    </form>
                   );
                 })()}
 
@@ -638,7 +637,8 @@ export const PublicSurveyPage: React.FC = () => {
           {/* Nút gửi thông tin */}
           <div className="pt-2">
             <button
-              type="submit"
+              type="button"
+              onClick={() => handleSubmit()}
               disabled={submitMutation.isPending}
               className="w-full py-3.5 px-4 bg-[#0f3b7d] hover:bg-[#0c2f64] active:scale-[0.99] text-white text-xs sm:text-sm font-black uppercase tracking-wider rounded-[5px] transition shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
@@ -655,7 +655,7 @@ export const PublicSurveyPage: React.FC = () => {
               )}
             </button>
           </div>
-        </form>
+        </div>
 
         <div className="p-3 bg-white rounded-[6px] border border-slate-200 text-center text-[10px] text-slate-400 shadow-2xs">
           Thông tin của bạn được bảo mật tuyệt đối và chỉ sử dụng cho mục đích tư vấn tuyển sinh chính thức.
