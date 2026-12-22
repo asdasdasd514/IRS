@@ -177,7 +177,10 @@ export function MapView({
       zoom={13}
       minZoom={VIETNAM_MIN_ZOOM}
       maxBounds={VIETNAM_MAINLAND_BOUNDS}
-      maxBoundsViscosity={1.0}
+      maxBoundsViscosity={0.5}
+      preferCanvas={true}
+      zoomAnimation={true}
+      fadeAnimation={false}
       style={{ width: '100%', height: '100%' }}
       className="rounded-lg shadow-lg"
     >
@@ -185,6 +188,9 @@ export function MapView({
       <TileLayer
         attribution={STREET_TILE_ATTRIBUTION}
         url={STREET_TILE_URL}
+        updateWhenIdle={true}
+        updateWhenZooming={false}
+        keepBuffer={2}
       />
 
       <AutoFitBounds locations={allLocations} />

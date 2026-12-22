@@ -360,6 +360,14 @@ class RoutingService:
         distance = self._haversine(current_lat, current_lng, waypoint_lat, waypoint_lng)
         return distance <= radius_meters
     
+    @staticmethod
+    def _osrm_route_uses_ferry(route: dict) -> bool:
+        for leg in route.get("legs") or []:
+            for step in leg.get("steps") or []:
+                if (step.get("mode") or "").lower() == "ferry":
+                    return True
+        return False
+
     def get_osrm_multi_route(self, points: List[Tuple[float, float]]) -> Optional[dict]:
         """
         Truy vấn định tuyến đường bộ thực tế qua OSRM (Open Source Routing Machine).
@@ -376,7 +384,7 @@ class RoutingService:
         if len(points) < 2:
             return None
         
-        cache_key = "multi_v2:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
+        cache_key = "multi_v3:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
         cached = directions_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -389,6 +397,7 @@ class RoutingService:
             val_payload = json.dumps({
                 "locations": [{"lat": float(p[0]), "lon": float(p[1])} for p in points],
                 "costing": "auto",
+                "costing_options": {"auto": {"use_ferry": 0.0}},
                 "units": "km",
             }).encode("utf-8")
             val_req = urllib.request.Request(
@@ -450,16 +459,18 @@ class RoutingService:
 
             # OSRM expects {lng},{lat}
             coords_str = ";".join(f"{p[1]},{p[0]}" for p in points)
-            url = f"http://router.project-osrm.org/route/v1/driving/{coords_str}?overview=full&geometries=geojson&steps=true"
+            url = f"http://router.project-osrm.org/route/v1/driving/{coords_str}?overview=full&geometries=geojson&steps=true&alternatives=true"
             req = urllib.request.Request(url, headers={"User-Agent": "IRS-Admissions-App/1.0"})
             
             with urllib.request.urlopen(req, timeout=8) as resp:
                 data = json.loads(resp.read().decode())
             
-            if not data.get("routes"):
+            raw_routes = data.get("routes") or []
+            if not raw_routes:
                 return None
             
-            route = data["routes"][0]
+            non_ferry_routes = [r for r in raw_routes if not self._osrm_route_uses_ferry(r)]
+            route = (non_ferry_routes or raw_routes)[0]
             dist_m = float(route.get("distance", 0.0))
             
             # Convert [lng, lat] GeoJSON to [lat, lng] for Leaflet
@@ -695,7 +706,7 @@ class RoutingService:
         Lấy khoảng cách đường bộ thực tế (mét) giữa 2 điểm qua OSRM Route API.
         Dùng cho Dynamic Next-Hop khi OSRM Trip API thất bại.
         """
-        cache_key = f"osrm_dist:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
+        cache_key = f"osrm_dist_v2:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
         cached = distance_matrix_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -778,7 +789,7 @@ class RoutingService:
         lat1, lng1 = p1
         lat2, lng2 = p2
 
-        cache_key = f"single_leg_v5:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
+        cache_key = f"single_leg_v6:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
         cached = directions_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -791,6 +802,7 @@ class RoutingService:
             val_payload = json.dumps({
                 "locations": [{"lat": float(lat1), "lon": float(lng1)}, {"lat": float(lat2), "lon": float(lng2)}],
                 "costing": "auto",
+                "costing_options": {"auto": {"use_ferry": 0.0}},
                 "units": "km",
             }).encode("utf-8")
             val_req = urllib.request.Request(
@@ -835,6 +847,8 @@ class RoutingService:
 
             routes = data.get("routes", [])
             if routes:
+                non_ferry = [r for r in routes if not self._osrm_route_uses_ferry(r)]
+                routes = non_ferry or routes
                 best_route = min(
                     routes,
                     key=lambda r: float(r.get("distance", 0.0)) + float(r.get("duration", 0.0)) * 10.0
@@ -890,6 +904,9 @@ class RoutingService:
             raw_routes = data.get("routes") or []
             if not raw_routes:
                 return []
+
+            non_ferry_routes = [r for r in raw_routes if not self._osrm_route_uses_ferry(r)]
+            raw_routes = non_ferry_routes or raw_routes
 
             # Sắp xếp tuyến tối ưu nhất lên đầu theo quãng đường + thời gian
             sorted_routes = sorted(
@@ -970,6 +987,7 @@ class RoutingService:
                     {"lat": lat2, "lon": lng2},
                 ],
                 "costing": "auto",
+                "costing_options": {"auto": {"use_ferry": 0.0}},
                 "alternates": max(0, max_alternatives - 1),
                 "units": "km",
             }

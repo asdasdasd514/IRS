@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar/Sidebar';
 import { MobileBottomNav } from '../components/Sidebar/MobileBottomNav';
@@ -59,7 +59,16 @@ export function MainLayout() {
 
         {/* Main scrollable page container */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-2.5 pb-20 sm:p-5 sm:pb-20 lg:p-6 lg:pb-6">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="flex flex-col items-center justify-center py-20">
+                <div className="w-7 h-7 border-2 border-blue-600/30 border-t-[#0f3b7d] rounded-full animate-spin mb-2" />
+                <p className="text-xs font-medium text-slate-400">Đang tải trang...</p>
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 
