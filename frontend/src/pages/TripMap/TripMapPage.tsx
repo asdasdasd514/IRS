@@ -87,9 +87,7 @@ export const TripMapPage: React.FC = () => {
   const [selectedWaypoint, setSelectedWaypoint] = useState<Waypoint | null>(null);
   const [showWaypointModal, setShowWaypointModal] = useState(false);
 
-  // Toast for undo check-in
-  const [showUndoToast, setShowUndoToast] = useState(false);
-  const [lastCheckedInWaypoint, setLastCheckedInWaypoint] = useState<Waypoint | null>(null);
+  // Toast notification state
   const [addSuccessToast, setAddSuccessToast] = useState<string | null>(null);
   const autoCheckedInRef = useRef<Set<string>>(new Set());
 
@@ -384,20 +382,8 @@ export const TripMapPage: React.FC = () => {
         remote: remote,
         visited_at: new Date().toISOString(),  // Send exact device timestamp
       }),
-    onSuccess: (data, { waypointId }) => {
-      if (data.success) {
-        // Show toast with undo option
-        const waypoint = displayWaypoints.find((w: any) => w.id === waypointId) || (data.waypoint as Waypoint);
-        if (waypoint) {
-          setLastCheckedInWaypoint(waypoint);
-          setShowUndoToast(true);
-
-          // Auto hide toast after 10 seconds
-          setTimeout(() => {
-            setShowUndoToast(false);
-          }, 10000);
-        }
-      } else {
+    onSuccess: (data) => {
+      if (!data.success) {
         // Show error message from backend
         alert(data.message || 'Check-in thất bại');
       }
@@ -408,27 +394,6 @@ export const TripMapPage: React.FC = () => {
     },
     onError: (error: any) => {
       alert(error?.response?.data?.detail || 'Lỗi khi check-in');
-    },
-  });
-
-  // Undo check-in mutation
-  const undoCheckInMutation = useMutation({
-    mutationFn: (waypointId: string) =>
-      tripApi.undoCheckIn(tripId!, waypointId),
-    onSuccess: (data) => {
-      if (data.success) {
-        setShowUndoToast(false);
-        setLastCheckedInWaypoint(null);
-        alert(data.message || 'Đã hoàn tác check-in');
-      } else {
-        alert(data.message || 'Không thể hoàn tác');
-      }
-
-      queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
-      fetchNextHop();
-    },
-    onError: (error: any) => {
-      alert(error?.response?.data?.detail || 'Lỗi khi hoàn tác');
     },
   });
 
@@ -1357,35 +1322,6 @@ export const TripMapPage: React.FC = () => {
           setSelectedWaypoint(null);
         }}
       />
-
-      {/* Undo Check-in Toast */}
-      {showUndoToast && lastCheckedInWaypoint && (
-        <div className="fixed bottom-24 left-4 right-4 z-50 animate-slide-up">
-          <div className="bg-green-600 text-white p-4 rounded-lg shadow-lg flex items-center justify-between">
-            <div className="flex-1">
-              <p className="font-semibold">✓ Đã check-in tại {lastCheckedInWaypoint.name}</p>
-              <p className="text-sm text-green-100">Nhấm nhầm? Bạn có 10 giây để hoàn tác</p>
-            </div>
-            <button
-              onClick={() => {
-                if (lastCheckedInWaypoint) {
-                  undoCheckInMutation.mutate(lastCheckedInWaypoint.id);
-                }
-              }}
-              disabled={undoCheckInMutation.isPending}
-              className="ml-4 px-4 py-2 bg-white text-green-600 rounded-lg font-semibold hover:bg-green-50 active:bg-green-100 disabled:opacity-50"
-            >
-              {undoCheckInMutation.isPending ? 'Đang xử lý...' : 'Hoàn tác'}
-            </button>
-            <button
-              onClick={() => setShowUndoToast(false)}
-              className="ml-2 text-white hover:text-green-100"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Toast thông báo thêm điểm dừng chân/quán ăn thành công */}
       {addSuccessToast && (

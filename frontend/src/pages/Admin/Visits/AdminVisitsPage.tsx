@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   History,
@@ -19,7 +19,6 @@ import {
 import { visitApi, campaignApi, schoolApi } from '../../../services/api';
 import { formatDateTime } from '../../../utils/formatters';
 import { Portal } from '../../../components/common/Portal';
-import { DatePicker } from '../../../components/common/DatePicker';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { useAppStore } from '../../../store/useAppStore';
 import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
@@ -31,7 +30,7 @@ export const AdminVisitsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSchoolId, setSelectedSchoolId] = useState('');
   const [selectedCampaignId, setSelectedCampaignId] = useState('');
-  const [selectedDate, setSelectedDate] = useState('');
+  const [selectedYear, setSelectedYear] = useState('');
 
   // Detail Modal state
   const [selectedVisitDetail, setSelectedVisitDetail] = useState<any | null>(null);
@@ -66,14 +65,12 @@ export const AdminVisitsPage: React.FC = () => {
       'visits-list',
       selectedSchoolId,
       selectedCampaignId,
-      selectedDate,
       searchTerm,
     ],
     queryFn: () =>
       visitApi.getVisits({
         school_id: selectedSchoolId || undefined,
         campaign_id: selectedCampaignId || undefined,
-        date: selectedDate || undefined,
         search: searchTerm.trim() || undefined,
         limit: 200,
       }),
@@ -81,6 +78,27 @@ export const AdminVisitsPage: React.FC = () => {
   });
 
   const visitsList = visitsData?.items || [];
+  const availableYears = useMemo(() => {
+    const years = new Set<string>([String(new Date().getFullYear())]);
+    visitsList.forEach((v: any) => {
+      const raw = v.visit_date || v.visited_at || v.created_at;
+      if (raw) {
+        const d = new Date(raw);
+        if (!isNaN(d.getTime())) years.add(String(d.getFullYear()));
+      }
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [visitsList]);
+
+  const filteredVisits = useMemo(() => {
+    if (!selectedYear) return visitsList;
+    return visitsList.filter((v: any) => {
+      const raw = v.visit_date || v.visited_at || v.created_at;
+      if (!raw) return false;
+      const d = new Date(raw);
+      return !isNaN(d.getTime()) && String(d.getFullYear()) === selectedYear;
+    });
+  }, [visitsList, selectedYear]);
   const stats = globalStatsData?.stats || visitsData?.stats || {
     total_visits: 0,
     total_schools: 0,
@@ -254,23 +272,29 @@ export const AdminVisitsPage: React.FC = () => {
             />
           </div>
 
-          {/* Lọc theo Ngày tham quan */}
+          {/* Lọc theo Năm */}
           <div className="flex items-center gap-2">
-            <DatePicker
-              value={selectedDate}
-              onChange={setSelectedDate}
-              placeholder="Lọc theo ngày..."
-              className="flex-1"
-              inputClassName="py-2 bg-white text-xs sm:text-sm"
-            />
+            <select
+              aria-label="Lọc theo năm"
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              className="w-full py-2 px-3 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 bg-white focus:outline-none focus:border-[#0f3b7d] transition cursor-pointer"
+            >
+              <option value="">Tất cả năm</option>
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  Năm {yr}
+                </option>
+              ))}
+            </select>
 
-            {(selectedSchoolId || selectedCampaignId || selectedDate || searchTerm) && (
+            {(selectedSchoolId || selectedCampaignId || selectedYear || searchTerm) && (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedSchoolId('');
                   setSelectedCampaignId('');
-                  setSelectedDate('');
+                  setSelectedYear('');
                   setSearchTerm('');
                 }}
                 title="Xóa tất cả bộ lọc"
@@ -294,7 +318,7 @@ export const AdminVisitsPage: React.FC = () => {
             </div>
           ) : (
             <MobileAccordionList
-              items={visitsList}
+              items={filteredVisits}
               getKey={(visit: any, idx: number) => visit.id || idx}
               emptyText="Không tìm thấy lượt tham quan nào phù hợp"
               className="border-0 rounded-none"
@@ -363,7 +387,7 @@ export const AdminVisitsPage: React.FC = () => {
                     Đang tải danh sách lịch sử tham quan...
                   </td>
                 </tr>
-              ) : visitsList.length === 0 ? (
+              ) : filteredVisits.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
                     <History className="w-8 h-8 text-slate-300 mx-auto mb-2" />
@@ -374,7 +398,7 @@ export const AdminVisitsPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                visitsList.map((visit, idx) => (
+                filteredVisits.map((visit, idx) => (
                   <tr key={visit.id || idx} className="hover:bg-slate-50/80 transition group">
                     <td className="py-3 px-3 text-center font-bold text-slate-400">
                       {idx + 1}

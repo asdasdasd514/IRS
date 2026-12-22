@@ -58,6 +58,7 @@ export function AdminSurveysPage() {
   const [selectedCampaign, setSelectedCampaign] = useState('all');
   const [selectedSchool, setSelectedSchool] = useState('all');
   const [selectedMajor, setSelectedMajor] = useState('all');
+  const [selectedYear, setSelectedYear] = useState('all');
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -120,14 +121,37 @@ export function AdminSurveysPage() {
     setSelectedCampaign('all');
     setSelectedSchool('all');
     setSelectedMajor('all');
+    setSelectedYear('all');
   };
 
+  const availableYears = useMemo(() => {
+    const years = new Set<string>([String(new Date().getFullYear())]);
+    data.responses.forEach((r: any) => {
+      const raw = r.created_at || r.submitted_at;
+      if (raw) {
+        const d = new Date(raw);
+        if (!isNaN(d.getTime())) years.add(String(d.getFullYear()));
+      }
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [data.responses]);
+
+  const filteredResponses = useMemo(() => {
+    if (selectedYear === 'all') return data.responses;
+    return data.responses.filter((r: any) => {
+      const raw = r.created_at || r.submitted_at;
+      if (!raw) return false;
+      const d = new Date(raw);
+      return !isNaN(d.getTime()) && String(d.getFullYear()) === selectedYear;
+    });
+  }, [data.responses, selectedYear]);
+
   // Pagination calculation
-  const totalPages = Math.ceil(data.responses.length / pageSize) || 1;
+  const totalPages = Math.ceil(filteredResponses.length / pageSize) || 1;
   const paginatedResponses = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return data.responses.slice(start, start + pageSize);
-  }, [data.responses, currentPage, pageSize]);
+    return filteredResponses.slice(start, start + pageSize);
+  }, [filteredResponses, currentPage, pageSize]);
 
   const handleExport = async () => {
     let campaignLabel = '';
@@ -270,7 +294,7 @@ export function AdminSurveysPage() {
       <div className="bg-white rounded-[5px] border border-slate-200/80 p-4 shadow-xs space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           {/* Search box */}
-          <form onSubmit={handleSearchSubmit} className="md:col-span-4 relative">
+          <form onSubmit={handleSearchSubmit} className="md:col-span-3 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -340,10 +364,30 @@ export function AdminSurveysPage() {
               buttonClassName="py-2 text-xs sm:text-sm"
             />
           </div>
+
+          {/* Select Year */}
+          <div className="md:col-span-1">
+            <select
+              aria-label="Lọc theo năm"
+              value={selectedYear}
+              onChange={(e) => {
+                setSelectedYear(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full py-2 px-2.5 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 bg-white focus:outline-none focus:border-[#0f3b7d] transition cursor-pointer"
+            >
+              <option value="all">Tất cả năm</option>
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  Năm {yr}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Active filters tag & Reset */}
-        {(selectedCampaign !== 'all' || selectedSchool !== 'all' || selectedMajor !== 'all' || searchTerm) && (
+        {(selectedCampaign !== 'all' || selectedSchool !== 'all' || selectedMajor !== 'all' || selectedYear !== 'all' || searchTerm) && (
           <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
             <div className="flex items-center gap-1.5 flex-wrap">
               <Filter className="w-3.5 h-3.5 text-slate-400" />
@@ -361,6 +405,11 @@ export function AdminSurveysPage() {
               {selectedMajor !== 'all' && (
                 <span className="px-2 py-0.5 rounded-[5px] bg-emerald-50 text-emerald-700 font-semibold text-[11px]">
                   Ngành: {selectedMajor}
+                </span>
+              )}
+              {selectedYear !== 'all' && (
+                <span className="px-2 py-0.5 rounded-[5px] bg-amber-50 text-amber-800 font-semibold text-[11px]">
+                  Năm: {selectedYear}
                 </span>
               )}
               {searchTerm && (

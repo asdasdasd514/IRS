@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   StickyNote,
@@ -52,6 +52,7 @@ export const AdminNotesPage: React.FC = () => {
   const [selectedSchoolId, setSelectedSchoolId] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedCampaignId, setSelectedCampaignId] = useState('');
+  const [selectedYear, setSelectedYear] = useState('');
 
   // Modal create/edit states
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -114,6 +115,25 @@ export const AdminNotesPage: React.FC = () => {
   });
 
   const notesList = notesData?.items || [];
+  const availableYears = useMemo(() => {
+    const years = new Set<string>([String(new Date().getFullYear())]);
+    notesList.forEach((n: any) => {
+      if (n.created_at) {
+        const d = new Date(n.created_at);
+        if (!isNaN(d.getTime())) years.add(String(d.getFullYear()));
+      }
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [notesList]);
+
+  const filteredNotes = useMemo(() => {
+    if (!selectedYear) return notesList;
+    return notesList.filter((n: any) => {
+      if (!n.created_at) return false;
+      const d = new Date(n.created_at);
+      return !isNaN(d.getTime()) && String(d.getFullYear()) === selectedYear;
+    });
+  }, [notesList, selectedYear]);
   const stats = globalStatsData?.stats || notesData?.stats || {
     total_notes: 0,
     total_schools: 0,
@@ -385,13 +405,28 @@ export const AdminNotesPage: React.FC = () => {
               ))}
             </select>
 
-            {(selectedSchoolId || selectedCategory || selectedCampaignId || searchTerm) && (
+            <select
+              aria-label="Lọc theo năm"
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              className="w-28 shrink-0 py-2 px-2.5 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-700 bg-white focus:outline-none focus:border-[#0f3b7d] transition cursor-pointer"
+            >
+              <option value="">Tất cả năm</option>
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  Năm {yr}
+                </option>
+              ))}
+            </select>
+
+            {(selectedSchoolId || selectedCategory || selectedCampaignId || selectedYear || searchTerm) && (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedSchoolId('');
                   setSelectedCategory('');
                   setSelectedCampaignId('');
+                  setSelectedYear('');
                   setSearchTerm('');
                 }}
                 title="Xóa tất cả bộ lọc"
@@ -415,7 +450,7 @@ export const AdminNotesPage: React.FC = () => {
             </div>
           ) : (
             <MobileAccordionList
-              items={notesList}
+              items={filteredNotes}
               getKey={(note: any, idx: number) => note.id || idx}
               emptyText="Không tìm thấy ghi chú nào phù hợp"
               className="border-0 rounded-none"
@@ -483,7 +518,7 @@ export const AdminNotesPage: React.FC = () => {
                     Đang tải danh sách ghi chú...
                   </td>
                 </tr>
-              ) : notesList.length === 0 ? (
+              ) : filteredNotes.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-400">
                     <StickyNote className="w-8 h-8 text-slate-300 mx-auto mb-2" />
@@ -494,7 +529,7 @@ export const AdminNotesPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                notesList.map((note, idx) => (
+                filteredNotes.map((note, idx) => (
                   <tr key={note.id || idx} className="hover:bg-slate-50/80 transition group">
                     <td className="py-3 px-3 text-center font-bold text-slate-400">
                       {idx + 1}
