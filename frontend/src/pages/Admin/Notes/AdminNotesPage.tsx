@@ -14,6 +14,7 @@ import {
   AlertCircle,
   RefreshCw,
   Building2,
+  Filter,
 } from 'lucide-react';
 import { noteApi, campaignApi, tripApi, schoolApi } from '../../../services/api';
 import type { FieldNote } from '../../../types';
@@ -53,6 +54,7 @@ export const AdminNotesPage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedCampaignId, setSelectedCampaignId] = useState('');
   const [selectedYear, setSelectedYear] = useState('');
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   // Modal create/edit states
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -344,22 +346,36 @@ export const AdminNotesPage: React.FC = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white rounded-[5px] border border-slate-200/80 p-4 shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {/* Tìm kiếm từ khóa */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Tìm theo nội dung, cán bộ..."
-              className="w-full pl-9 pr-3 py-2 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0f3b7d] transition bg-white"
-            />
+      <div className="bg-white rounded-[5px] border border-slate-200/80 p-2.5 sm:p-4 shadow-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          {/* Tìm kiếm từ khóa + nút Lọc mobile */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Tìm theo nội dung, cán bộ..."
+                className="w-full pl-9 pr-3 py-2 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0f3b7d] transition bg-white"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMobileFilters((prev) => !prev)}
+              className={`sm:hidden px-3 py-2 rounded-[5px] border text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition ${
+                showMobileFilters || selectedSchoolId || selectedCategory || selectedCampaignId || selectedYear
+                  ? 'bg-blue-50 border-[#0f3b7d] text-[#0f3b7d]'
+                  : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span>Lọc</span>
+            </button>
           </div>
 
           {/* Lọc theo Điểm trường */}
-          <div>
+          <div className={showMobileFilters ? 'block' : 'hidden sm:block'}>
             <SearchableSelect
               value={selectedSchoolId}
               onChange={setSelectedSchoolId}
@@ -375,7 +391,7 @@ export const AdminNotesPage: React.FC = () => {
           </div>
 
           {/* Lọc theo Chiến dịch */}
-          <div>
+          <div className={showMobileFilters ? 'block' : 'hidden sm:block'}>
             <SearchableSelect
               value={selectedCampaignId}
               onChange={setSelectedCampaignId}
@@ -391,7 +407,7 @@ export const AdminNotesPage: React.FC = () => {
           </div>
 
           {/* Lọc theo Phân loại */}
-          <div className="flex items-center gap-2">
+          <div className={`${showMobileFilters ? 'flex' : 'hidden sm:flex'} items-center gap-2`}>
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}

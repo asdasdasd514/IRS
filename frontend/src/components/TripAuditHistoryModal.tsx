@@ -127,92 +127,95 @@ export const TripAuditHistoryModal: React.FC<TripAuditHistoryModalProps> = ({
         onClick={onClose}
       >
       <div
-        className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200"
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[85vh] flex flex-col overflow-hidden border border-slate-200/90 animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+        <div className="px-4 py-3 bg-white flex items-center justify-between border-b border-slate-100">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#0f3b7d] flex items-center justify-center text-white shadow-inner shrink-0">
-              <History className="w-4 h-4 text-amber-300" />
+            <div className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#0f3b7d] shrink-0">
+              <History className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-bold text-sm sm:text-base leading-tight text-white truncate">
+              <h3 className="font-bold text-sm text-slate-900 leading-tight truncate">
                 Lịch sử lộ trình
               </h3>
-              <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 line-clamp-1">
+              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
                 {tripName || `Mã: ${tripId}`}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               onClick={() => refetch()}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-md transition"
+              className="p-2 text-slate-400 hover:text-[#0f3b7d] hover:bg-blue-50 rounded-xl transition cursor-pointer"
               title="Tải lại dữ liệu"
             >
               <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
             </button>
             <button
               onClick={onClose}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-md transition"
+              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+              title="Đóng"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Thanh tìm kiếm thao tác */}
-        <div className="px-4 py-2 bg-slate-100 border-b border-slate-200 flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Tìm thao tác, nội dung..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-300 rounded focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
-                title="Xóa tìm kiếm"
-              >
-                ✕
-              </button>
-            )}
+        {/* Thanh tìm kiếm thao tác (chỉ hiện khi có dữ liệu) */}
+        {logs.length > 0 && (
+          <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Tìm thao tác, nội dung..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] outline-none transition"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
+                  title="Xóa tìm kiếm"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/50">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 bg-slate-50/40">
           {isLoading && (
-            <div className="py-16 text-center">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-3 border-[#0f3b7d] border-t-transparent" />
-              <p className="text-sm font-medium text-slate-500 mt-3">Đang tải lịch sử phiên thao tác...</p>
+            <div className="py-12 text-center">
+              <div className="inline-block animate-spin rounded-full h-7 w-7 border-2 border-[#0f3b7d] border-t-transparent" />
+              <p className="text-xs font-medium text-slate-500 mt-2.5">Đang tải lịch sử...</p>
             </div>
           )}
 
           {isError && (
-            <div className="p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold text-sm">Không thể tải nhật ký chuyến đi</p>
-                <p className="text-xs mt-0.5">Vui lòng thử lại sau.</p>
+                <p className="font-semibold text-xs">Không thể tải nhật ký chuyến đi</p>
+                <p className="text-[11px] mt-0.5">Vui lòng thử lại sau.</p>
               </div>
             </div>
           )}
 
           {!isLoading && !isError && logs.length === 0 && (
-            <div className="py-10 text-center bg-white rounded-lg border border-slate-200/80 p-6 shadow-2xs">
-              <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-2.5 text-slate-400">
+            <div className="py-10 px-4 text-center">
+              <div className="w-11 h-11 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
                 <History className="w-5 h-5" />
               </div>
               <p className="text-sm font-bold text-slate-700">Chưa có lịch sử thao tác</p>
-              <p className="text-xs text-slate-500 mt-1">
-                Các thay đổi lộ trình sẽ được ghi nhận tại đây.
+              <p className="text-xs text-slate-500 mt-1 max-w-[260px] mx-auto">
+                Các thay đổi điểm dừng hoặc check-in sẽ được ghi nhận tại đây.
               </p>
             </div>
           )}
@@ -361,10 +364,10 @@ export const TripAuditHistoryModal: React.FC<TripAuditHistoryModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-3 bg-slate-100 border-t border-slate-200 flex justify-end">
+        <div className="px-4 py-2.5 bg-white border-t border-slate-100 flex justify-end">
           <button
             onClick={onClose}
-            className="px-4 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-md shadow-2xs transition"
+            className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition cursor-pointer"
           >
             Đóng
           </button>

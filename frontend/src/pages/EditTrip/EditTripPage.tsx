@@ -409,18 +409,10 @@ export const EditTripPage: React.FC = () => {
 
       {/* Content */}
       <div className="max-w-4xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4 sm:space-y-5">
-        {/* Trip Name */}
-        <div className="bg-white rounded-[5px] shadow-sm border border-slate-200/80 p-3.5 sm:p-5">
-          <h2 className="font-bold text-sm text-slate-900 mb-2">Tên chuyến đi</h2>
-          <div>
-            <input
-              type="text"
-              value={tripName}
-              onChange={(e) => setTripName(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-[5px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              placeholder="Nhập tên chuyến đi..."
-            />
-          </div>
+        {/* Trip Name (Chỉ xem, không cho chỉnh sửa) */}
+        <div className="bg-white rounded-[5px] shadow-2xs border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-400 shrink-0">Chuyến đi</span>
+          <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">{tripName}</span>
         </div>
 
         {/* Waypoints List */}

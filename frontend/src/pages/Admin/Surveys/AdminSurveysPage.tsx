@@ -59,6 +59,7 @@ export function AdminSurveysPage() {
   const [selectedSchool, setSelectedSchool] = useState('all');
   const [selectedMajor, setSelectedMajor] = useState('all');
   const [selectedYear, setSelectedYear] = useState('all');
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -291,34 +292,48 @@ export function AdminSurveysPage() {
       })()}
 
       {/* Filter and Search Bar */}
-      <div className="bg-white rounded-[5px] border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          {/* Search box */}
-          <form onSubmit={handleSearchSubmit} className="md:col-span-3 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Tìm theo tên học sinh, số điện thoại..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0f3b7d] transition"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchTerm('');
-                  setTimeout(fetchSurveys, 10);
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </form>
+      <div className="bg-white rounded-[5px] border border-slate-200/80 p-2.5 sm:p-4 shadow-xs space-y-2.5 sm:space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3 items-center">
+          {/* Search box + Mobile Filter toggle */}
+          <div className="md:col-span-3 flex items-center gap-2">
+            <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Tìm theo tên học sinh, số điện thoại..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 rounded-[5px] border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0f3b7d] transition"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setTimeout(fetchSurveys, 10);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </form>
+            <button
+              type="button"
+              onClick={() => setShowMobileFilters((prev) => !prev)}
+              className={`md:hidden px-3 py-2 rounded-[5px] border text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition ${
+                showMobileFilters || selectedCampaign !== 'all' || selectedSchool !== 'all' || selectedMajor !== 'all' || selectedYear !== 'all'
+                  ? 'bg-blue-50 border-[#0f3b7d] text-[#0f3b7d]'
+                  : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span>Lọc</span>
+            </button>
+          </div>
 
           {/* Select Campaign */}
-          <div className="md:col-span-3">
+          <div className={`md:col-span-3 ${showMobileFilters ? 'block' : 'hidden md:block'}`}>
             <SearchableSelect
               value={selectedCampaign}
               onChange={setSelectedCampaign}
@@ -334,7 +349,7 @@ export function AdminSurveysPage() {
           </div>
 
           {/* Select School */}
-          <div className="md:col-span-3">
+          <div className={`md:col-span-3 ${showMobileFilters ? 'block' : 'hidden md:block'}`}>
             <SearchableSelect
               value={selectedSchool}
               onChange={setSelectedSchool}
@@ -350,7 +365,7 @@ export function AdminSurveysPage() {
           </div>
 
           {/* Select Major */}
-          <div className="md:col-span-2">
+          <div className={`md:col-span-2 ${showMobileFilters ? 'block' : 'hidden md:block'}`}>
             <SearchableSelect
               value={selectedMajor}
               onChange={setSelectedMajor}
@@ -366,7 +381,7 @@ export function AdminSurveysPage() {
           </div>
 
           {/* Select Year */}
-          <div className="md:col-span-1">
+          <div className={`md:col-span-1 ${showMobileFilters ? 'block' : 'hidden md:block'}`}>
             <select
               aria-label="Lọc theo năm"
               value={selectedYear}

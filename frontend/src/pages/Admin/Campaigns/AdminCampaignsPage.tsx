@@ -1867,17 +1867,17 @@ export function AdminCampaignsPage() {
       </div>
 
       {/* Tab Switcher: Lộ trình / Chiến dịch */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
+      <div className="grid grid-cols-2 sm:flex sm:items-center sm:gap-2 border-b border-slate-200">
         <button
           type="button"
           onClick={() => setActiveTab('campaigns')}
-          className={`flex items-center gap-2.5 px-6 py-3 font-bold text-sm border-b-2 transition-all cursor-pointer ${
+          className={`flex items-center justify-center sm:justify-start gap-2 px-3 sm:px-6 py-2.5 sm:py-3 font-bold text-sm border-b-2 transition-all cursor-pointer ${
             activeTab === 'campaigns'
               ? 'border-[#0f3b7d] text-[#0f3b7d]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          <Compass className="w-4 h-4" />
+          <Compass className="w-4 h-4 shrink-0" />
           <span>Lộ trình</span>
           <span
             className={`text-xs px-2 py-0.5 rounded-full font-bold transition ${
@@ -1893,29 +1893,29 @@ export function AdminCampaignsPage() {
         <button
           type="button"
           onClick={() => setActiveTab('assignment')}
-          className={`flex items-center gap-2 px-6 py-3 font-bold text-sm border-b-2 transition-all cursor-pointer ${
+          className={`flex items-center justify-center sm:justify-start gap-2 px-3 sm:px-6 py-2.5 sm:py-3 font-bold text-sm border-b-2 transition-all cursor-pointer ${
             activeTab === 'assignment'
               ? 'border-[#0f3b7d] text-[#0f3b7d]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          <Users className="w-4 h-4" />
+          <Users className="w-4 h-4 shrink-0" />
           <span>Chiến dịch</span>
         </button>
       </div>
 
       {/* Search & Filter & View Switcher Bar (CHỈ HIỂN THỊ Ở TAB LỘ TRÌNH) */}
       {activeTab === 'campaigns' && (
-        <div className="bg-white rounded-[5px] border border-slate-200/80 p-2.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+        <div className="bg-white rounded-[5px] border border-slate-200/80 p-2 sm:px-4 sm:py-3 flex flex-row items-center justify-between gap-2 sm:gap-3 shadow-2xs">
         {/* Search box */}
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={campaignSearch}
             onChange={(e) => setCampaignSearch(e.target.value)}
             placeholder="Tìm kiếm lộ trình..."
-            className="w-full pl-10 pr-8 py-1.5 text-sm bg-transparent placeholder:text-slate-400 text-slate-800 focus:outline-none"
+            className="w-full pl-9 pr-8 py-1.5 text-sm bg-transparent placeholder:text-slate-400 text-slate-800 focus:outline-none"
           />
           {campaignSearch && (
             <button
@@ -1929,7 +1929,7 @@ export function AdminCampaignsPage() {
         </div>
 
         {/* Right controls: View toggle */}
-        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+        <div className="flex items-center justify-end shrink-0">
           {/* View Switcher: Lưới / List (Chỉ icon) */}
           <div className="flex items-center bg-slate-100 p-1 rounded-[5px] border border-slate-200/60">
             <button
@@ -2264,17 +2264,17 @@ export function AdminCampaignsPage() {
       {/* ========================================================================= */}
       {activeTab === 'assignment' && (
         <div className="space-y-4">
-          {/* Thanh tìm kiếm & nút Chuyển đổi hiển thị (đồng bộ style như bên tab Chiến dịch) */}
-          <div className="bg-white rounded-[5px] border border-slate-200/80 p-2.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          {/* Thanh tìm kiếm & nút Chuyển đổi hiển thị (đồng bộ style như bên tab Lộ trình) */}
+          <div className="bg-white rounded-[5px] border border-slate-200/80 p-2 sm:px-4 sm:py-3 flex flex-row items-center justify-between gap-2 sm:gap-3 shadow-2xs">
             {/* Search box */}
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={allocatedSearch}
                 onChange={(e) => setAllocatedSearch(e.target.value)}
                 placeholder="Tìm kiếm tuyến đi phân bổ..."
-                className="w-full pl-10 pr-8 py-1.5 text-sm bg-transparent placeholder:text-slate-400 text-slate-800 focus:outline-none"
+                className="w-full pl-9 pr-8 py-1.5 text-sm bg-transparent placeholder:text-slate-400 text-slate-800 focus:outline-none"
               />
               {allocatedSearch && (
                 <button
@@ -2288,7 +2288,7 @@ export function AdminCampaignsPage() {
             </div>
 
             {/* Right controls: View toggle */}
-            <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+            <div className="flex items-center justify-end shrink-0">
               {/* View Switcher: Lưới / List (Chỉ icon) */}
               <div className="flex items-center bg-slate-100 p-1 rounded-[5px] border border-slate-200/60">
                 <button
@@ -2776,48 +2776,34 @@ export function AdminCampaignsPage() {
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/75 backdrop-blur-sm">
             <div className="bg-white rounded-lg max-w-6xl w-full max-h-[94vh] sm:max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header Modal */}
-            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 bg-slate-50/80 shrink-0">
-              <div className="flex items-start justify-between gap-2.5 min-w-0">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-[5px] bg-blue-100 text-[#0f3b7d] flex items-center justify-center font-bold shrink-0">
-                    <Compass className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm sm:text-lg font-black text-slate-900 leading-snug">
-                        {selectedCampaignForView.name}
-                      </h3>
-                      {selectedCampaignForView.status === 'deployed' && (
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">
-                          Đã triển khai
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">
-                      {selectedCampaignForView.notes || selectedCampaignForView.description || 'Chưa có ghi chú chiến dịch'}
-                    </p>
+            <div className="px-3.5 sm:px-6 py-3 sm:py-3.5 border-b border-slate-100 flex items-center justify-between gap-2.5 bg-slate-50/80 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-blue-100 text-[#0f3b7d] flex items-center justify-center font-bold shrink-0">
+                  <Compass className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
+                      {selectedCampaignForView.name}
+                    </h3>
+                    {selectedCampaignForView.status === 'deployed' && (
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">
+                        Đã triển khai
+                      </span>
+                    )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCampaignForView(null);
-                    setActiveSchoolInView(null);
-                  }}
-                  className="sm:hidden p-1.5 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition shrink-0"
-                >
-                  <X className="w-5 h-5" />
-                </button>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0 justify-end">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => openEditCampaign(selectedCampaignForView)}
-                  className="py-1.5 px-3 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap"
+                  className="py-1.5 px-2.5 sm:px-3 rounded-lg bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap"
                 >
                   <Edit className="w-3.5 h-3.5" />
-                  <span>Chỉnh sửa</span>
+                  <span className="hidden xs:inline sm:inline">Sửa</span>
+                  <span className="hidden sm:inline">lộ trình</span>
                 </button>
                 <button
                   type="button"
@@ -2825,7 +2811,8 @@ export function AdminCampaignsPage() {
                     setSelectedCampaignForView(null);
                     setActiveSchoolInView(null);
                   }}
-                  className="hidden sm:inline-flex p-2 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition"
+                  className="p-1.5 sm:p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
+                  title="Đóng"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -4939,58 +4926,52 @@ export function AdminCampaignsPage() {
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs">
             <div className="bg-white rounded-lg max-w-6xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header */}
-            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex items-start sm:items-center justify-between gap-2 bg-slate-50/80 shrink-0">
-              <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-[5px] bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
+            <div className="px-3.5 sm:px-6 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/80 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
                   <Route className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm sm:text-lg font-black text-slate-900 leading-snug">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
                       {viewingAllocatedTrip.name}
                     </h3>
-                    <span className="px-2 py-0.5 rounded-[5px] bg-emerald-100 text-emerald-800 text-[10px] font-bold whitespace-nowrap shrink-0">
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold whitespace-nowrap shrink-0">
                       Đã phân bổ
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2">
-                    {(viewingAllocatedTrip.trip_code || viewingAllocatedTrip.deployed_trip_id) && (
-                      <span className="font-mono font-bold">
-                        Mã: {viewingAllocatedTrip.trip_code || String(viewingAllocatedTrip.deployed_trip_id).slice(0, 8)}
-                      </span>
-                    )}
-                    <span>{viewingAllocatedTrip.destinations?.length || 0} trường mục tiêu</span>
-                  </p>
+                  {(viewingAllocatedTrip.trip_code || viewingAllocatedTrip.deployed_trip_id) && (
+                    <p className="text-[11px] text-slate-500 mt-0.5 font-mono truncate">
+                      {viewingAllocatedTrip.trip_code || String(viewingAllocatedTrip.deployed_trip_id).slice(0, 8)}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setViewingAllocatedTrip(null)}
-                className="p-2 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
+                className="p-1.5 sm:p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Banner tóm tắt đoàn & thời gian */}
-            <div className="px-6 py-3 bg-blue-50/60 border-b border-blue-100/80 flex flex-wrap items-center justify-between gap-4 text-xs">
-              <div className="flex items-center gap-2 text-[#0f3b7d] font-bold">
-                <Calendar className="w-4 h-4" />
+            <div className="px-3.5 sm:px-6 py-2 bg-blue-50/60 border-b border-blue-100/80 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] sm:text-xs">
+              <div className="flex items-center gap-1.5 text-[#0f3b7d] font-bold">
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {formatDateDisplay(viewingAllocatedTrip.start_date) || 'Chưa định ngày'}
-                </span>
-                <span className="font-normal text-slate-400">đến</span>
-                <span>
-                  {formatDateDisplay(viewingAllocatedTrip.end_date) || 'Chưa định ngày'}
+                  {viewingAllocatedTrip.end_date && viewingAllocatedTrip.end_date !== viewingAllocatedTrip.start_date
+                    ? ` → ${formatDateDisplay(viewingAllocatedTrip.end_date)}`
+                    : ''}
                 </span>
               </div>
 
-              <div className="flex items-center gap-4 text-slate-700">
-                <div className="flex items-center gap-1.5">
-                  <Shield className="w-3.5 h-3.5 text-[#0f3b7d]" />
-                  <span className="font-bold">{viewingAllocatedTrip.team?.leader_name || 'Chưa có trưởng đoàn'}</span>
-                </div>
+              <div className="flex items-center gap-1.5 text-slate-700">
+                <Shield className="w-3.5 h-3.5 text-[#0f3b7d] shrink-0" />
+                <span className="font-semibold">{viewingAllocatedTrip.team?.leader_name || 'Chưa có trưởng đoàn'}</span>
               </div>
             </div>
 
@@ -5028,24 +5009,26 @@ export function AdminCampaignsPage() {
                       viewingAllocatedTrip.start_point?.start_departure_time ||
                       viewingAllocatedTrip.destinations?.[0]?.start_departure_time ||
                       '07:30';
+                    const cleanStartName = (spInfo?.name || 'Điểm xuất phát').replace(/\s*\(-?\d+\.\d+,\s*-?\d+\.\d+\)\s*$/, '');
+                    const cleanStartAddr = spInfo?.address && !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(spInfo.address.trim()) ? spInfo.address : '';
                     return (
-                      <div className="p-3 rounded-[5px] bg-blue-50/70 border border-blue-100 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-7 h-7 rounded-[5px] bg-[#0f3b7d] text-white flex items-center justify-center text-xs font-bold shrink-0">
+                      <div className="p-2.5 sm:p-3 rounded-lg bg-blue-50/70 border border-blue-100 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-7 h-7 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center text-xs font-bold shrink-0">
                             S
                           </span>
                           <div className="min-w-0">
                             <p className="font-bold text-slate-900 text-xs truncate">
-                              {spInfo?.name || 'Điểm xuất phát'}
+                              {cleanStartName}
                             </p>
-                            {spInfo?.address && (
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{spInfo.address}</p>
+                            {cleanStartAddr && (
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{cleanStartAddr}</p>
                             )}
                           </div>
                         </div>
                         <span className="text-[10px] font-bold bg-blue-100 text-[#0f3b7d] px-2 py-0.5 rounded-full flex items-center gap-1 shrink-0">
                           <Clock className="w-3 h-3" />
-                          Xuất phát: {startDep}
+                          {startDep}
                         </span>
                       </div>
                     );

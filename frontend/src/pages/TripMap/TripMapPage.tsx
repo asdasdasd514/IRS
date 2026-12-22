@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, RefreshCw, MapPin, Menu, Utensils, Search, X, QrCode, StickyNote } from 'lucide-react';
+import { ArrowLeft, RefreshCw, MapPin, Menu, Utensils, Search, X, QrCode, StickyNote, Pencil, History, BarChart3, PlusCircle } from 'lucide-react';
 import polyline from '@mapbox/polyline';
 
 import { MapView, BottomSheet, WaypointInfoModal, TripAuditHistoryModal, QuickNoteModal } from '../../components';
@@ -1200,33 +1200,38 @@ export const TripMapPage: React.FC = () => {
         />
       </div>
 
-      {/* Menu Overlay */}
+      {/* Menu Overlay - Compact Top-Right Popover */}
       {menuOpen && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-50 z-[9999]"
+          className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px] z-[9999]"
           onClick={() => setMenuOpen(false)}
         >
           <div
-            className="absolute left-0 top-0 bottom-0 w-72 bg-white shadow-xl"
+            className="absolute right-2.5 top-14 w-64 max-w-[calc(100vw-20px)] bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-3.5 border-b">
-              <h2 className="font-bold text-base text-slate-800 truncate">{mapName}</h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                {trip.visited_count}/{trip.total_waypoints} điểm
-              </p>
+            <div className="px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Tùy chọn lộ trình</p>
+                <h2 className="font-bold text-xs text-slate-800 truncate">{mapName}</h2>
+              </div>
+              <span className="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#0f3b7d] border border-blue-100">
+                {trip.visited_count}/{trip.total_waypoints}
+              </span>
             </div>
 
-            <div className="p-3 space-y-1 text-sm">
+            <div className="p-1.5 space-y-0.5 text-[13px]">
               {!isTripCompleted && (
                 <button
                   onClick={() => {
                     navigate(`/trips/${tripId}/edit`);
                     setMenuOpen(false);
                   }}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-[5px] hover:bg-gray-100 text-left font-medium text-slate-700 transition cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 active:bg-slate-200/70 text-left font-semibold text-slate-700 transition cursor-pointer"
                 >
-                  <span>✏️</span>
+                  <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <Pencil className="w-3.5 h-3.5" />
+                  </span>
                   <span>Sửa chuyến đi</span>
                 </button>
               )}
@@ -1236,9 +1241,11 @@ export const TripMapPage: React.FC = () => {
                   setShowHistoryModal(true);
                   setMenuOpen(false);
                 }}
-                className="w-full flex items-center gap-3 p-2.5 rounded-[5px] hover:bg-gray-100 text-left font-medium text-slate-700 transition cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 active:bg-slate-200/70 text-left font-semibold text-slate-700 transition cursor-pointer"
               >
-                <span>📜</span>
+                <span className="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                  <History className="w-3.5 h-3.5" />
+                </span>
                 <span>Lịch sử lộ trình</span>
               </button>
 
@@ -1248,9 +1255,11 @@ export const TripMapPage: React.FC = () => {
                     setMenuOpen(false);
                     navigate(`/trips/${tripId}/qr`);
                   }}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-[5px] hover:bg-indigo-50 text-indigo-800 text-left font-medium transition cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-indigo-50 active:bg-indigo-100/70 text-indigo-800 text-left font-semibold transition cursor-pointer"
                 >
-                  <span>📱</span>
+                  <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <QrCode className="w-3.5 h-3.5" />
+                  </span>
                   <span>Mã QR khảo sát</span>
                 </button>
               )}
@@ -1261,9 +1270,11 @@ export const TripMapPage: React.FC = () => {
                     setMenuOpen(false);
                     navigate(`/reports?campaign_id=${(trip as any)?.campaign_id || tripId}`);
                   }}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-[5px] hover:bg-emerald-50 text-emerald-800 text-left font-medium transition cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-emerald-50 active:bg-emerald-100/70 text-emerald-800 text-left font-semibold transition cursor-pointer"
                 >
-                  <span>📊</span>
+                  <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <BarChart3 className="w-3.5 h-3.5" />
+                  </span>
                   <span>Xem báo cáo</span>
                 </button>
               ) : (
@@ -1272,34 +1283,40 @@ export const TripMapPage: React.FC = () => {
                     setMenuOpen(false);
                     handleCompleteTripAndReport();
                   }}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-[5px] hover:bg-emerald-50 text-emerald-800 text-left font-medium transition cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-emerald-50 active:bg-emerald-100/70 text-emerald-800 text-left font-semibold transition cursor-pointer"
                 >
-                  <span>📊</span>
+                  <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <BarChart3 className="w-3.5 h-3.5" />
+                  </span>
                   <span>Hoàn thành &amp; Báo cáo</span>
                 </button>
               )}
 
               {/* Chỉ cho phép tạo chuyến đi tiếp theo nếu chiến dịch CHƯA quá ngày kết thúc (end_date) */}
               {!isCampaignExpired && (
-                <button
-                  onClick={handleOpenCreateNextTripModal}
-                  disabled={isCreatingNextTrip}
-                  className="w-full flex items-center gap-3 p-3 rounded-[5px] hover:bg-blue-50 text-[#0f3b7d] text-left font-bold transition cursor-pointer"
-                  title="Tạo chuyến đi tiếp theo cho đợt tuyển sinh mới"
-                >
-                  <span>🚗</span>
-                  <span>Chuyến đi mới</span>
-                </button>
+                <div className="pt-1 mt-1 border-t border-slate-100">
+                  <button
+                    onClick={handleOpenCreateNextTripModal}
+                    disabled={isCreatingNextTrip}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-blue-50 active:bg-blue-100/70 text-[#0f3b7d] text-left font-bold transition cursor-pointer"
+                    title="Tạo chuyến đi tiếp theo cho đợt tuyển sinh mới"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-blue-50 text-[#0f3b7d] flex items-center justify-center shrink-0">
+                      <PlusCircle className="w-3.5 h-3.5" />
+                    </span>
+                    <span>Chuyến đi mới</span>
+                  </button>
+                </div>
               )}
             </div>
 
             {/* Location Error */}
             {geoError && (
-              <div className="p-4 m-4 bg-red-50 rounded-lg">
-                <p className="text-red-600 text-sm">{geoError}</p>
+              <div className="mx-2 mb-2 p-2.5 bg-red-50 border border-red-100 rounded-xl flex items-center justify-between gap-2">
+                <p className="text-red-600 text-[11px] leading-snug">{geoError}</p>
                 <button
                   onClick={refreshLocation}
-                  className="text-primary-500 text-sm font-medium mt-2"
+                  className="shrink-0 text-[#0f3b7d] text-[11px] font-bold px-2 py-1 rounded-lg bg-white border border-red-200 cursor-pointer"
                 >
                   Thử lại
                 </button>

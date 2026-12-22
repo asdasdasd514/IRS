@@ -518,12 +518,12 @@ export const ReportsListPage: React.FC = () => {
             return (
               <div
                 key={group.campaignId}
-                className="bg-white rounded-[5px] border border-slate-200/90 shadow-2xs overflow-hidden transition-all duration-200"
+                className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden transition-all duration-200"
               >
                 {/* ================= KHỐI CHA: CHIẾN DỊCH TUYỂN SINH ================= */}
                 <div
                   onClick={() => toggleExpand(group.campaignId)}
-                  className="p-3 sm:p-5 bg-gradient-to-r from-slate-50/90 via-white to-blue-50/30 border-b border-slate-200/80 cursor-pointer hover:bg-slate-50/90 transition flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4"
+                  className="p-3.5 sm:p-5 bg-white border-b border-slate-100 cursor-pointer hover:bg-slate-50/70 transition flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4"
                 >
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
                     <div className="hidden sm:flex w-11 h-11 rounded-[5px] bg-[#0f3b7d] text-white items-center justify-center shrink-0 shadow-xs">
@@ -538,7 +538,13 @@ export const ReportsListPage: React.FC = () => {
                         <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                           {group.campaignName}
                         </h2>
-                        <span className="sm:hidden shrink-0 inline-flex items-center gap-1 font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-[4px] border border-purple-200 text-[11px]">
+                        <span
+                          className={`sm:hidden shrink-0 inline-flex items-center gap-1 font-bold px-2 py-0.5 rounded-md border text-[11px] ${
+                            group.totalTickets > 0
+                              ? 'text-[#0f3b7d] bg-blue-50 border-blue-200'
+                              : 'text-slate-600 bg-slate-100 border-slate-200'
+                          }`}
+                        >
                           <strong>{group.totalTickets}</strong> phiếu
                         </span>
                       </div>
@@ -565,8 +571,13 @@ export const ReportsListPage: React.FC = () => {
                           <span><strong>{group.targetSchoolsCount}</strong> <span className="hidden sm:inline">trường mục tiêu</span><span className="sm:hidden">trường</span></span>
                         </div>
 
-                        <div className="hidden sm:flex items-center gap-1 font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-[4px] border border-purple-200">
-                          <span>🎫</span>
+                        <div
+                          className={`hidden sm:flex items-center gap-1 font-bold px-2 py-0.5 rounded-md border ${
+                            group.totalTickets > 0
+                              ? 'text-[#0f3b7d] bg-blue-50 border-blue-200'
+                              : 'text-slate-600 bg-slate-100 border-slate-200'
+                          }`}
+                        >
                           <span><strong>{group.totalTickets}</strong> phiếu thu</span>
                         </div>
 
@@ -586,7 +597,7 @@ export const ReportsListPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => navigate(`/reports/summary/${group.campaignId}`)}
-                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#0f3b7d] hover:bg-[#0c2f64] active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-xs cursor-pointer"
+                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-blue-50 hover:bg-blue-100 active:scale-[0.99] text-[#0f3b7d] border border-blue-200 rounded-lg text-xs font-bold transition cursor-pointer"
                       title="Xem báo cáo tổng hợp kết quả của toàn bộ các đợt"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -598,7 +609,7 @@ export const ReportsListPage: React.FC = () => {
                       type="button"
                       onClick={(e) => handleDownloadCampaignSummaryExcel(e, group.campaignId)}
                       disabled={downloadingCampId === group.campaignId}
-                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-[5px] text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-60"
+                      className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-60"
                       title={googleConnected ? 'Mở Google Sheets tổng hợp' : 'Tải nhanh file Excel tổng hợp 2 bảng (.xlsx)'}
                     >
                       {downloadingCampId === group.campaignId ? (
@@ -623,67 +634,81 @@ export const ReportsListPage: React.FC = () => {
 
                 {/* ================= KHỐI CON: CÁC ĐỢT CỦA CHIẾN DỊCH ================= */}
                 {open && (
-                  <div className="divide-y divide-slate-100 bg-slate-50/40">
+                  <div className="divide-y divide-slate-100 bg-slate-50/50">
                     {group.reports.map((report: any, idx: number) => {
                       const roundLabel = report.round_name || `Đợt ${idx + 1}`;
-                      const tripCode = report.trip_code || report.trip_id;
+                      const tripCode = report.trip_code && report.trip_code.length <= 24 ? report.trip_code : null;
 
                       return (
                         <div
                           key={report.id}
                           onClick={() => navigate(`/reports/${report.id}`)}
-                          className="px-4 py-3 sm:px-6 sm:py-3.5 hover:bg-blue-50/40 cursor-pointer transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+                          className="px-3.5 py-3 sm:px-6 sm:py-3.5 hover:bg-blue-50/40 cursor-pointer transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 group"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            {/* Icon xe ô tô từng đợt */}
-                            <div className="w-8 h-8 rounded-[5px] bg-white border border-slate-200 text-blue-700 flex items-center justify-center shrink-0 shadow-2xs group-hover:border-blue-400">
-                              <span className="text-xs">🚗</span>
+                          <div className="flex items-start sm:items-center gap-3 min-w-0">
+                            {/* Icon từng đợt (ẩn trên mobile cho thoáng) */}
+                            <div className="hidden sm:flex w-8 h-8 rounded-lg bg-white border border-slate-200 text-[#0f3b7d] items-center justify-center shrink-0 shadow-2xs group-hover:border-blue-300">
+                              <FileSpreadsheet className="w-4 h-4" />
                             </div>
 
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-extrabold text-slate-900 text-xs sm:text-sm group-hover:text-[#0f3b7d] transition-colors">
-                                  {roundLabel}
-                                </span>
-                                {tripCode && (
-                                  <code className="text-[11px] font-semibold text-slate-600 bg-white px-1.5 py-0.5 rounded-[4px] border border-slate-200">
-                                    {tripCode}
-                                  </code>
-                                )}
-                                <span className="text-[11px] text-slate-400">
-                                  • {formatDate(report.created_at)}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between sm:justify-start gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-bold text-slate-900 text-xs sm:text-sm group-hover:text-[#0f3b7d] transition-colors">
+                                    {roundLabel}
+                                  </span>
+                                  {tripCode && (
+                                    <code className="text-[11px] font-semibold text-slate-600 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                      {tripCode}
+                                    </code>
+                                  )}
+                                </div>
+                                <span className="text-[11px] text-slate-500 font-medium shrink-0">
+                                  {formatDate(report.created_at)}
                                 </span>
                               </div>
 
                               {/* Thông số Đợt con */}
-                              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 mt-1">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 mt-1">
                                 {report.leader_name && (
-                                  <span className="text-[11px] text-slate-700">
-                                    Trưởng đoàn: <strong>{report.leader_name}</strong>
+                                  <span className="text-[11px] text-slate-600">
+                                    {report.leader_name}
                                   </span>
                                 )}
-                                <div className="flex items-center gap-1 text-slate-700">
-                                  <School className="w-3 h-3 text-blue-600" />
+                                <div className="flex items-center gap-1 text-slate-700 font-medium">
+                                  <School className="w-3.5 h-3.5 text-blue-600" />
                                   <span><strong>{report.schools_visited || report.total_schools}</strong> trường</span>
                                 </div>
-                                <div className="flex items-center gap-1 text-purple-700 font-bold">
-                                  <span>🎫</span>
-                                  <span><strong>{report.total_tickets}</strong> phiếu thu</span>
-                                </div>
+                                <span
+                                  className={`font-bold ${
+                                    report.total_tickets > 0 ? 'text-[#0f3b7d]' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {report.total_tickets} phiếu
+                                </span>
                               </div>
                             </div>
                           </div>
 
                           {/* Action Buttons Đợt Con */}
                           <div
-                            className="flex items-center gap-2 shrink-0 self-end sm:self-center"
+                            className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0 w-full sm:w-auto"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
+                              onClick={() => navigate(`/reports/${report.id}`)}
+                              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition cursor-pointer"
+                            >
+                              <span>Xem</span>
+                              <ExternalLink className="w-3 h-3 text-slate-400" />
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={(e) => handleDownloadRoundExcel(e, report.id)}
                               disabled={downloadingId === report.id}
-                              className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-[5px] text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+                              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-60"
                               title={googleConnected ? 'Mở Google Sheets của đợt này' : 'Tải file Excel của đợt này'}
                             >
                               {downloadingId === report.id ? (
@@ -691,16 +716,7 @@ export const ReportsListPage: React.FC = () => {
                               ) : (
                                 <Download className="w-3 h-3 text-emerald-700" />
                               )}
-                              <span>{googleConnected ? 'Mở Google Sheets' : 'Xuất Excel'}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/reports/${report.id}`)}
-                              className="flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-[5px] text-xs font-semibold transition cursor-pointer"
-                            >
-                              <span>Xem</span>
-                              <ExternalLink className="w-3 h-3 text-slate-400" />
+                              <span>{googleConnected ? 'Google Sheets' : 'Xuất Excel'}</span>
                             </button>
                           </div>
                         </div>

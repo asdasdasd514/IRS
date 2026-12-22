@@ -54,7 +54,7 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
             <div className="bg-gradient-to-r from-blue-50/80 to-slate-50 border border-blue-100 rounded-[5px] p-3.5 space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#0f3b7d] uppercase tracking-wider">
                 <Phone className="w-4 h-4 text-[#0f3b7d] shrink-0" />
-                <span>Số Điện Thoại Liên Hệ (Contract_Phone)</span>
+                <span>Số Điện Thoại Liên Hệ</span>
               </div>
               <div className="space-y-1.5 pl-6">
                 {phoneLines.map((line, idx) => (
@@ -73,7 +73,7 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
             <div className="bg-slate-50 border border-slate-200/60 rounded-[5px] p-3 flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
                 <Mail className="w-4 h-4 text-[#0f3b7d] shrink-0" />
-                <span>Email liên hệ (Contract_Email):</span>
+                <span>Email liên hệ:</span>
               </div>
               <a
                 href={`mailto:${detail.contact_email}`}
@@ -173,30 +173,30 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
           <span>Chỉ Số Thực Địa Tuyển Sinh</span>
         </h3>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-3 bg-blue-50/60 rounded-[5px] border border-blue-100">
-            <span className="text-[11px] font-bold text-blue-700 block mb-0.5 uppercase tracking-wider">
-              🏫 Đã ghé qua
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+          <div className="p-2.5 sm:p-3 bg-blue-50/60 rounded-lg border border-blue-100">
+            <span className="text-[10px] sm:text-[11px] font-bold text-blue-700 block mb-0.5 uppercase tracking-wider">
+              Đã ghé qua
             </span>
-            <div className="text-xl font-black text-[#0f3b7d]">
+            <div className="text-lg sm:text-xl font-black text-[#0f3b7d]">
               {detail?.total_visits || 0} <span className="text-xs font-semibold text-blue-600">lần</span>
             </div>
           </div>
 
-          <div className="p-3 bg-emerald-50/60 rounded-[5px] border border-emerald-100">
-            <span className="text-[11px] font-bold text-emerald-700 block mb-0.5 uppercase tracking-wider">
-              🎫 Phiếu thu về
+          <div className="p-2.5 sm:p-3 bg-emerald-50/60 rounded-lg border border-emerald-100">
+            <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 block mb-0.5 uppercase tracking-wider">
+              Phiếu thu về
             </span>
-            <div className="text-xl font-black text-emerald-800">
+            <div className="text-lg sm:text-xl font-black text-emerald-800">
               {detail?.total_tickets || 0} <span className="text-xs font-semibold text-emerald-600">phiếu</span>
             </div>
           </div>
 
-          <div className="p-3 bg-amber-50/60 rounded-[5px] border border-amber-100">
-            <span className="text-[11px] font-bold text-amber-700 block mb-0.5 uppercase tracking-wider">
-              🕒 Lần ghé gần nhất
+          <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-3 bg-amber-50/60 rounded-lg border border-amber-100 flex sm:block items-center justify-between gap-2">
+            <span className="text-[10px] sm:text-[11px] font-bold text-amber-700 sm:block sm:mb-0.5 uppercase tracking-wider">
+              Lần ghé gần nhất
             </span>
-            <div className="text-xs font-bold text-amber-900 mt-1 flex items-center gap-1">
+            <div className="text-xs font-bold text-amber-900 sm:mt-1 flex items-center gap-1">
               <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               <span>
                 {(() => {
