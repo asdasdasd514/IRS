@@ -131,17 +131,17 @@ export const TripAuditHistoryModal: React.FC<TripAuditHistoryModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-[#0f3b7d] flex items-center justify-center text-white shadow-inner shrink-0">
-              <History className="w-5 h-5 text-amber-300" />
+        <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#0f3b7d] flex items-center justify-center text-white shadow-inner shrink-0">
+              <History className="w-4 h-4 text-amber-300" />
             </div>
-            <div>
-              <h3 className="font-bold text-base leading-tight flex items-center gap-2 text-white">
-                Lịch sử chỉnh sửa & thao tác
+            <div className="min-w-0">
+              <h3 className="font-bold text-sm sm:text-base leading-tight text-white truncate">
+                Lịch sử lộ trình
               </h3>
-              <p className="text-xs text-slate-300 mt-0.5 line-clamp-1">
-                {tripName ? `Chuyến đi: ${tripName}` : `Mã chuyến đi: ${tripId}`}
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 line-clamp-1">
+                {tripName || `Mã: ${tripId}`}
               </p>
             </div>
           </div>
@@ -163,12 +163,12 @@ export const TripAuditHistoryModal: React.FC<TripAuditHistoryModalProps> = ({
         </div>
 
         {/* Thanh tìm kiếm thao tác */}
-        <div className="px-5 py-2.5 bg-slate-100 border-b border-slate-200 flex items-center gap-2">
+        <div className="px-4 py-2 bg-slate-100 border-b border-slate-200 flex items-center gap-2">
           <div className="relative flex-1">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="Tìm kiếm trong các thao tác, nội dung chi tiết..."
+              placeholder="Tìm thao tác, nội dung..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-300 rounded focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition"
@@ -206,13 +206,13 @@ export const TripAuditHistoryModal: React.FC<TripAuditHistoryModalProps> = ({
           )}
 
           {!isLoading && !isError && logs.length === 0 && (
-            <div className="py-12 text-center bg-white rounded-lg border border-slate-200/80 p-8 shadow-2xs">
-              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
-                <History className="w-6 h-6" />
+            <div className="py-10 text-center bg-white rounded-lg border border-slate-200/80 p-6 shadow-2xs">
+              <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-2.5 text-slate-400">
+                <History className="w-5 h-5" />
               </div>
-              <p className="text-sm font-bold text-slate-700">Chưa có lịch sử thao tác nào</p>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                Mọi hành động thêm/sửa/xóa điểm dừng hoặc đổi tên lộ trình sẽ tự động được ghi nhận và gom nhóm tại đây.
+              <p className="text-sm font-bold text-slate-700">Chưa có lịch sử thao tác</p>
+              <p className="text-xs text-slate-500 mt-1">
+                Các thay đổi lộ trình sẽ được ghi nhận tại đây.
               </p>
             </div>
           )}

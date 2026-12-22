@@ -1,11 +1,50 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar/Sidebar';
 import { MobileBottomNav } from '../components/Sidebar/MobileBottomNav';
 import { Header } from '../components/Header/Header';
+import { useAppStore } from '../store/useAppStore';
+import { zaloApi } from '../services/api';
 
 export function MainLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { user, token, setZaloUnreadCount } = useAppStore();
+  const isAdmin = user?.role === 'admin' || user?.is_admin;
+
+  useEffect(() => {
+    if (!isAdmin || !token) return;
+    let active = true;
+
+    const refreshUnread = async () => {
+      try {
+        const res = await zaloApi.getInboxUnreadCount();
+        if (active && typeof res?.unread_total === 'number') {
+          setZaloUnreadCount(res.unread_total);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    refreshUnread();
+
+    const es = new EventSource(zaloApi.getInboxStreamUrl());
+    es.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data?.type === 'new_message' || data?.type === 'thread_read') {
+          refreshUnread();
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    return () => {
+      active = false;
+      es.close();
+    };
+  }, [isAdmin, token, setZaloUnreadCount]);
 
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-[#f8fafc]">

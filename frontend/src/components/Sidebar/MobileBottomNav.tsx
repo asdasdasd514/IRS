@@ -10,7 +10,7 @@ interface MobileBottomNavProps {
 }
 
 export function MobileBottomNav({ menuOpen, onOpenMenu, onCloseMenu }: MobileBottomNavProps) {
-  const { user, startSplitTransition } = useAppStore();
+  const { user, startSplitTransition, zaloUnreadCount } = useAppStore();
   const location = useLocation();
   const userRole = user?.role || (user?.is_admin ? 'admin' : 'staff');
 
@@ -96,13 +96,18 @@ export function MobileBottomNav({ menuOpen, onOpenMenu, onCloseMenu }: MobileBot
                       to={item.path}
                       onClick={onCloseMenu}
                       className={({ isActive }) =>
-                        `flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl border text-center transition ${
+                        `relative flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl border text-center transition ${
                           isActive
                             ? 'bg-blue-50 border-blue-200 text-[#0f3b7d]'
                             : 'bg-slate-50/70 border-slate-200/70 text-slate-700 hover:bg-slate-100'
                         }`
                       }
                     >
+                      {item.path === '/admin/zalo' && zaloUnreadCount > 0 && (
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 min-w-[18px] rounded-full bg-red-500 text-white text-[10px] font-bold leading-none">
+                          {zaloUnreadCount > 99 ? '99+' : zaloUnreadCount}
+                        </span>
+                      )}
                       <Icon className="w-5 h-5 shrink-0" />
                       <span className="text-[11px] font-semibold leading-tight line-clamp-2">
                         {item.label}
@@ -166,12 +171,17 @@ export function MobileBottomNav({ menuOpen, onOpenMenu, onCloseMenu }: MobileBot
           <button
             type="button"
             onClick={menuOpen ? onCloseMenu : onOpenMenu}
-            className={`flex flex-col items-center justify-center gap-1 rounded-lg mx-0.5 my-1 transition cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-1 rounded-lg mx-0.5 my-1 transition cursor-pointer ${
               isMoreActive
                 ? 'text-[#0f3b7d] bg-blue-50/80 font-bold'
                 : 'text-slate-500 hover:text-slate-800 font-medium'
             }`}
           >
+            {zaloUnreadCount > 0 && (
+              <span className="absolute top-1 right-2.5 px-1 min-w-[16px] h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                {zaloUnreadCount > 99 ? '99+' : zaloUnreadCount}
+              </span>
+            )}
             <LayoutGrid className="w-[18px] h-[18px] shrink-0" />
             <span className="text-[10px] leading-none">Thêm</span>
           </button>

@@ -11,6 +11,8 @@ const CreateTripPage = lazy(() => import('./pages/CreateTrip/CreateTripPage').th
 const EditTripPage = lazy(() => import('./pages/EditTrip/EditTripPage').then((m) => ({ default: m.EditTripPage })));
 const LoginPage = lazy(() => import('./pages/Auth/Login/LoginPage').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/Auth/Register/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const SetPasswordPage = lazy(() => import('./pages/Auth/SetPassword/SetPasswordPage').then((m) => ({ default: m.SetPasswordPage })));
+const GuidePage = lazy(() => import('./pages/Guide/GuidePage').then((m) => ({ default: m.GuidePage })));
 const AdminDashboardPage = lazy(() => import('./pages/Admin/Dashboard/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
 const AdminMapPage = lazy(() => import('./pages/Admin/Map/AdminMapPage').then((m) => ({ default: m.AdminMapPage })));
 const AdminCampaignsPage = lazy(() => import('./pages/Admin/Campaigns/AdminCampaignsPage').then((m) => ({ default: m.AdminCampaignsPage })));
@@ -210,6 +212,17 @@ function App() {
           </PublicAuthRoute>
         }
       />
+      <Route path="/set-password" element={<SetPasswordPage />} />
+      <Route
+        path="/guide"
+        element={
+          <PortalLayoutRoute>
+            <MainLayout />
+          </PortalLayoutRoute>
+        }
+      >
+        <Route index element={<GuidePage />} />
+      </Route>
 
       {/* Admin Module with shared Layout & Sidebar */}
       <Route

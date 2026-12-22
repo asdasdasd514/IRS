@@ -707,6 +707,26 @@ app.post('/undo', async (req, res) => {
   }
 });
 
+app.post('/friends/alias', async (req, res) => {
+  const { account_id, friend_id, alias } = req.body || {};
+  const acc = accounts.get(account_id);
+  if (!acc || acc.status !== 'connected' || !acc.api) {
+    return res.status(400).json({ success: false, detail: 'Tài khoản Zalo chưa kết nối.' });
+  }
+  if (!friend_id || !alias) {
+    return res.status(400).json({ success: false, detail: 'Thiếu friend_id hoặc tên mới.' });
+  }
+  try {
+    if (typeof acc.api.changeFriendAlias === 'function') {
+      await acc.api.changeFriendAlias(String(alias).trim(), String(friend_id));
+      return res.json({ success: true });
+    }
+    return res.status(400).json({ success: false, detail: 'Phiên bản zca-js không hỗ trợ đổi tên gợi nhớ.' });
+  } catch (err) {
+    return res.status(400).json({ success: false, detail: err?.message || String(err) });
+  }
+});
+
 app.get('/stickers', async (req, res) => {
   const accountId = String(req.query.account_id || '');
   const keyword = String(req.query.keyword || 'chào').trim() || 'chào';

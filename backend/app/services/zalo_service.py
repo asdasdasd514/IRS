@@ -761,18 +761,44 @@ def stop_zalo_worker():
             pass
 
 
+async def _is_survey_contact(db, phone: str = "", recipient_uid: str = "") -> bool:
+    """Kiểm tra người liên hệ có thuộc danh sách phiếu khảo sát (surveys) hay không."""
+    clean_phone = normalize_vn_phone(phone) if phone else ""
+    if clean_phone:
+        local_phone = "0" + clean_phone[2:] if clean_phone.startswith("84") else clean_phone
+        survey_match = await db.surveys.find_one(
+            {"$or": [{"phone": clean_phone}, {"phone": local_phone}, {"phone": phone.strip()}]},
+            {"_id": 1},
+        )
+        if survey_match:
+            return True
+    if recipient_uid:
+        log_match = await db.zalo_logs.find_one(
+            {"recipient_uid": str(recipient_uid), "survey_id": {"$nin": ["", None]}},
+            {"_id": 0, "phone": 1},
+        )
+        if log_match:
+            return await _is_survey_contact(db, phone=str(log_match.get("phone") or ""))
+    return False
+
+
 async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str, Any]:
     account_id = str(payload.get("account_id") or "")
     thread_id = str(payload.get("thread_id") or "")
     if not account_id or not thread_id:
         return {"ignored": True, "reason": "missing_ids"}
 
-    # Chỉ nhận tin nhắn thuộc hội thoại học sinh đã từng được bot liên hệ
+    is_self = bool(payload.get("is_self", False))
+
+    # Chỉ nhận tin nhắn từ người có trong danh sách phiếu khảo sát (tránh tin riêng tư)
     thread = await db.zalo_threads.find_one({"account_id": account_id, "thread_id": thread_id})
     if not thread:
         log_match = await db.zalo_logs.find_one({"account_id": account_id, "recipient_uid": thread_id})
         if not log_match:
-            return {"ignored": True, "reason": "not_student_thread"}
+            return {"ignored": True, "reason": "not_in_surveys"}
+        in_surveys = await _is_survey_contact(db, phone=str(log_match.get("phone") or ""), recipient_uid=thread_id)
+        if not in_surveys:
+            return {"ignored": True, "reason": "not_in_surveys"}
         thread = {
             "account_id": account_id,
             "account_name": str(payload.get("account_name") or log_match.get("account_name") or account_id),
@@ -782,6 +808,10 @@ async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str,
             "avatar": "",
             "unread_count": 0,
         }
+    elif not is_self:
+        in_surveys = await _is_survey_contact(db, phone=str(thread.get("phone") or ""), recipient_uid=thread_id)
+        if not in_surveys:
+            return {"ignored": True, "reason": "not_in_surveys"}
 
     msg_id = str(payload.get("msg_id") or "")
     zalo_meta = payload.get("zalo_meta")
@@ -893,6 +923,11 @@ async def get_thread_messages(db, account_id: str, thread_id: str, limit: int = 
             {"account_id": account_id, "thread_id": thread_id},
             {"$set": {"unread_count": 0}},
         )
+        publish_inbox_event({
+            "type": "thread_read",
+            "account_id": account_id,
+            "thread_id": thread_id,
+        })
         # Gửi sự kiện "Đã xem" lên Zalo để đồng bộ trạng thái đã đọc trên điện thoại
         unseen = await db.zalo_messages.find(
             {
@@ -1226,3 +1261,64 @@ async def open_or_create_inbox_thread(
     if existing.get("last_message_at"):
         existing["last_message_at"] = existing["last_message_at"].isoformat()
     return {"success": True, "thread": existing}
+
+
+async def get_inbox_unread_total(db) -> Dict[str, Any]:
+    pipeline = [
+        {"$match": {"unread_count": {"$gt": 0}}},
+        {"$group": {"_id": None, "total": {"$sum": "$unread_count"}}},
+    ]
+    res = await db.zalo_threads.aggregate(pipeline).to_list(length=1)
+    unread_total = int(res[0]["total"]) if res else 0
+    return {"success": True, "unread_total": unread_total}
+
+
+async def rename_inbox_thread(
+    db,
+    account_id: str,
+    thread_id: str,
+    new_name: str,
+) -> Dict[str, Any]:
+    clean_name = (new_name or "").strip()
+    if not clean_name:
+        raise ValueError("Vui lòng nhập tên mới.")
+
+    thread = await db.zalo_threads.find_one({"account_id": account_id, "thread_id": thread_id})
+    if not thread:
+        raise ValueError("Không tìm thấy cuộc trò chuyện.")
+
+    await db.zalo_threads.update_one(
+        {"_id": thread["_id"]},
+        {"$set": {"student_name": clean_name}},
+    )
+
+    zalo_synced = False
+    zalo_sync_note = ""
+    try:
+        resp = await _get_client().post(
+            f"{ZALO_BOT_URL}/friends/alias",
+            json={"account_id": account_id, "friend_id": thread_id, "alias": clean_name},
+            timeout=10.0,
+        )
+        data = resp.json()
+        if resp.status_code == 200 and data.get("success"):
+            zalo_synced = True
+            zalo_sync_note = "Đã đổi tên trên web và đồng bộ biệt danh sang Zalo."
+        else:
+            zalo_sync_note = data.get("detail") or "Đã đổi tên trên web (Zalo chưa kết bạn nên chỉ lưu trên web)."
+    except Exception:
+        zalo_sync_note = "Đã đổi tên trên web (chưa kết nối zalo-bot để đồng bộ sang app Zalo)."
+
+    publish_inbox_event({
+        "type": "thread_renamed",
+        "account_id": account_id,
+        "thread_id": thread_id,
+        "student_name": clean_name,
+    })
+
+    return {
+        "success": True,
+        "student_name": clean_name,
+        "zalo_synced": zalo_synced,
+        "message": zalo_sync_note,
+    }

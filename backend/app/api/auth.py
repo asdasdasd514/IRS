@@ -12,6 +12,7 @@ from app.schemas.auth_schemas import (
     UserResponse,
     UserRole,
     ChangePasswordRequest,
+    SetPasswordByTokenRequest,
     UpdateProfileRequest
 )
 from app.services.auth_service import (
@@ -55,6 +56,18 @@ async def login(
 
     user = await authenticate_user(username, password)
     if not user:
+        db = get_database()
+        if db is not None:
+            pending_user = await db.users.find_one({
+                "$or": [{"username": username}, {"email": username}],
+                "is_deleted": {"$ne": True},
+                "pending_password_setup": True,
+            })
+            if pending_user:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Tài khoản chưa đặt mật khẩu. Vui lòng kiểm tra email để bấm link thiết lập mật khẩu.",
+                )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Tài khoản hoặc mật khẩu không chính xác",
@@ -235,25 +248,77 @@ async def update_profile(
     if profile_data.avatar_url is not None:
         update_fields["avatar_url"] = profile_data.avatar_url
 
-    if profile_data.email is not None:
-        new_email = profile_data.email.strip()
-        if new_email and new_email != current_user.get("email"):
-            # Kiểm tra email đã có người dùng khác dùng chưa
-            existing = await db.users.find_one({
-                "email": new_email,
-                "id": {"$ne": current_user["id"]},
-                "is_deleted": {"$ne": True}
-            })
-            if existing:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Email '{new_email}' đã được liên kết với tài khoản khác"
-                )
-        update_fields["email"] = new_email or None
-
     if update_fields:
         update_fields["updated_at"] = now
         await db.users.update_one({"id": current_user["id"]}, {"$set": update_fields})
 
     updated_user = await db.users.find_one({"id": current_user["id"]})
     return updated_user
+
+
+@router.get("/verify-setup-token")
+async def verify_setup_token(token: str):
+    """Kiểm tra token đặt mật khẩu từ email có hợp lệ và còn hạn không."""
+    db = get_database()
+    if db is None:
+        raise HTTPException(status_code=500, detail="Không thể kết nối cơ sở dữ liệu")
+
+    user = await db.users.find_one({
+        "set_password_token": token.strip(),
+        "is_deleted": {"$ne": True}
+    })
+    if not user:
+        raise HTTPException(status_code=400, detail="Liên kết đặt mật khẩu không hợp lệ hoặc đã được sử dụng")
+
+    expires_at = user.get("set_password_expires_at")
+    if expires_at:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) > expires_at:
+            raise HTTPException(status_code=400, detail="Liên kết đặt mật khẩu đã hết hạn (48 giờ)")
+
+    return {
+        "valid": True,
+        "username": user.get("username"),
+        "email": user.get("email"),
+        "full_name": user.get("full_name"),
+    }
+
+
+@router.post("/set-password")
+async def set_password_by_token(payload: SetPasswordByTokenRequest):
+    """Đặt mật khẩu mới thông qua link token gửi trong email cấp tài khoản."""
+    db = get_database()
+    if db is None:
+        raise HTTPException(status_code=500, detail="Không thể kết nối cơ sở dữ liệu")
+
+    user = await db.users.find_one({
+        "set_password_token": payload.token.strip(),
+        "is_deleted": {"$ne": True}
+    })
+    if not user:
+        raise HTTPException(status_code=400, detail="Liên kết đặt mật khẩu không hợp lệ hoặc đã được sử dụng")
+
+    expires_at = user.get("set_password_expires_at")
+    if expires_at:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) > expires_at:
+            raise HTTPException(status_code=400, detail="Liên kết đặt mật khẩu đã hết hạn (48 giờ)")
+
+    now = datetime.now(timezone.utc)
+    await db.users.update_one(
+        {"id": user["id"]},
+        {
+            "$set": {
+                "hashed_password": get_password_hash(payload.new_password),
+                "pending_password_setup": False,
+                "updated_at": now,
+            },
+            "$unset": {
+                "set_password_token": "",
+                "set_password_expires_at": "",
+            },
+        },
+    )
+    return {"message": "Đặt mật khẩu thành công! Bạn có thể đăng nhập ngay."}

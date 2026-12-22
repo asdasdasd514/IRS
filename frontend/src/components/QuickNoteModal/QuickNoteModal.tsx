@@ -148,21 +148,21 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
       <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 animate-fade-in">
         <div className="bg-white rounded-lg shadow-2xl border border-slate-200/90 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="px-5 py-4 bg-white border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
+        <div className="px-4 py-3 bg-white border-b border-slate-100 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
               <StickyNote className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">Ghi Chú Nhanh Thực Địa</h2>
-              <p className="text-[11px] text-slate-500 font-medium">
-                {trip?.name || 'Chuyến đi tuyển sinh'}
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate">Ghi chú nhanh</h2>
+              <p className="text-[11px] text-slate-500 font-medium truncate">
+                {trip?.name || 'Chuyến đi'}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -173,26 +173,26 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('create')}
-            className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-2 border-b-2 transition cursor-pointer ${
+            className={`flex-1 py-2 px-3 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
               activeTab === 'create'
                 ? 'border-[#0f3b7d] text-[#0f3b7d] bg-white'
                 : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
             <PlusCircle className="w-3.5 h-3.5" />
-            <span>Viết ghi chú mới</span>
+            <span>Tạo mới</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('history')}
-            className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-2 border-b-2 transition cursor-pointer ${
+            className={`flex-1 py-2 px-3 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
               activeTab === 'history'
                 ? 'border-[#0f3b7d] text-[#0f3b7d] bg-white'
                 : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
             <List className="w-3.5 h-3.5" />
-            <span>Đã ghi trong đợt ({tripNotes.length})</span>
+            <span>Đã ghi ({tripNotes.length})</span>
           </button>
         </div>
 
@@ -200,7 +200,7 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
         {successToast && (
           <div className="bg-emerald-50 text-emerald-800 border-b border-emerald-200 px-4 py-2 text-xs font-bold flex items-center gap-2 animate-fade-in">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Đã lưu ghi chú thành công và đồng bộ vào báo cáo!</span>
+            <span>Đã lưu ghi chú!</span>
           </div>
         )}
 
@@ -213,14 +213,14 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
         )}
 
         {/* Body content */}
-        <div className="p-5 overflow-y-auto flex-1 space-y-4">
+        <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3.5">
           {activeTab === 'create' ? (
-            <form onSubmit={handleSaveNote} className="space-y-3.5">
+            <form onSubmit={handleSaveNote} className="space-y-3">
               {/* Chọn điểm trường */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
                   <School className="w-3.5 h-3.5 text-[#0f3b7d]" />
-                  <span>Điểm trường / Vị trí áp dụng</span>
+                  <span>Điểm áp dụng</span>
                 </label>
                 <select
                   value={selectedWaypointId}
@@ -242,7 +242,7 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
               {/* Thẻ phân loại nhanh 1 chạm */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Phân loại & Đánh giá nhanh:
+                  Phân loại:
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {FIELD_NOTE_TAGS.map((tag) => {

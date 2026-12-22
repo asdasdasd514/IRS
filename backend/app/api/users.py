@@ -3,11 +3,14 @@ User Management API - Quản lý tài khoản người dùng (Admin & Staff)
 """
 
 from typing import List, Optional
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import secrets
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.config import settings
 from app.core.database import get_database
+from app.services.email_service import send_account_setup_email, send_password_reset_email
 from app.schemas.auth_schemas import (
     UserRole,
     UserCreate,
@@ -87,41 +90,63 @@ async def create_user(
             detail=f"Tên đăng nhập '{user_data.username}' đã tồn tại trong hệ thống"
         )
 
-    # 2. Kiểm tra trùng lặp email nếu có cung cấp
-    if user_data.email:
-        existing_email = await db.users.find_one({
-            "email": user_data.email,
-            "is_deleted": {"$ne": True}
-        })
-        if existing_email:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Email '{user_data.email}' đã được sử dụng bởi tài khoản khác"
-            )
+    # 2. Kiểm tra email (bắt buộc để gửi link đặt mật khẩu & tài liệu hướng dẫn)
+    clean_email = (user_data.email or "").strip()
+    if not clean_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng nhập email để gửi link đặt mật khẩu và hướng dẫn sử dụng"
+        )
+
+    existing_email = await db.users.find_one({
+        "email": clean_email,
+        "is_deleted": {"$ne": True}
+    })
+    if existing_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Email '{clean_email}' đã được sử dụng bởi tài khoản khác"
+        )
 
     user_id = str(uuid.uuid4())
     is_admin = (user_data.role == UserRole.ADMIN)
-    
+    setup_token = secrets.token_urlsafe(32)
+    expires_at = now + timedelta(hours=48)
+    raw_password = user_data.password if user_data.password else secrets.token_hex(24)
+
     user_doc = {
         "id": user_id,
         "username": user_data.username,
-        "email": user_data.email,
+        "email": clean_email,
         "full_name": user_data.full_name,
         "avatar_url": user_data.avatar_url,
         "role": user_data.role.value,
-        "hashed_password": get_password_hash(user_data.password),
+        "hashed_password": get_password_hash(raw_password),
         "is_admin": is_admin,
         "is_active": True,
         "is_deleted": False,
+        "pending_password_setup": not bool(user_data.password),
+        "set_password_token": setup_token,
+        "set_password_expires_at": expires_at,
         "created_at": now,
         "updated_at": now
     }
 
     await db.users.insert_one(user_doc)
 
+    role_label = "Quản trị viên" if is_admin else "Cộng tác viên tuyển sinh (CTV)"
+    setup_link = f"{settings.FRONTEND_URL.rstrip('/')}/set-password?token={setup_token}"
+    email_sent, email_message = send_account_setup_email(
+        to_email=clean_email,
+        username=user_data.username,
+        full_name=user_data.full_name,
+        role_label=role_label,
+        setup_link=setup_link,
+        is_admin=is_admin,
+    )
+
     try:
         from app.services.log_service import log_system_activity
-        role_label = "Quản trị viên" if is_admin else "Cán bộ thực địa"
         await log_system_activity(
             action_type="USER_SESSION",
             session_title="Quản lý tài khoản người dùng",
@@ -129,12 +154,17 @@ async def create_user(
             sub_label="Tạo tài khoản",
             description=f"Đã tạo tài khoản mới '{user_data.username}' ({user_data.full_name or 'Chưa đặt họ tên'}) vai trò {role_label}",
             actor_user=current_admin,
-            details={"user_id": user_id, "username": user_data.username, "role": user_data.role.value}
+            details={"user_id": user_id, "username": user_data.username, "role": user_data.role.value, "email_sent": email_sent}
         )
-    except Exception as log_err:
+    except Exception:
         pass
 
-    return user_doc
+    return {
+        **user_doc,
+        "setup_link": setup_link,
+        "email_sent": email_sent,
+        "email_message": email_message,
+    }
 
 
 @router.get("/{user_id}", response_model=UserResponse)
@@ -338,4 +368,73 @@ async def delete_user(
         "success": True,
         "message": f"Tài khoản '{user.get('username')}' đã được xóa mềm thành công",
         "deleted_user_id": target_id
+    }
+
+
+@router.post("/{user_id}/reset-password-link")
+async def send_user_reset_password_link(
+    user_id: str,
+    current_admin: dict = Depends(get_current_admin_user),
+):
+    """Tạo link đặt lại mật khẩu mới (48h) và gửi qua Email cho nhân sự/CTV (Chỉ Admin)."""
+    db = get_database()
+    now = datetime.now(timezone.utc)
+
+    user = await db.users.find_one({
+        "$or": [{"id": user_id}, {"username": user_id}],
+        "is_deleted": {"$ne": True},
+    })
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy người dùng")
+
+    clean_email = (user.get("email") or "").strip()
+    if not clean_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tài khoản chưa có Email. Vui lòng bấm Sửa để thêm Email trước khi gửi link đặt lại mật khẩu.",
+        )
+
+    setup_token = secrets.token_urlsafe(32)
+    expires_at = now + timedelta(hours=48)
+    await db.users.update_one(
+        {"id": user["id"]},
+        {
+            "$set": {
+                "set_password_token": setup_token,
+                "set_password_expires_at": expires_at,
+                "updated_at": now,
+            }
+        },
+    )
+
+    reset_link = f"{settings.FRONTEND_URL.rstrip('/')}/set-password?token={setup_token}"
+    target_is_admin = bool(user.get("is_admin") or user.get("role") == "admin")
+    email_sent, email_message = send_password_reset_email(
+        to_email=clean_email,
+        username=user.get("username", ""),
+        full_name=user.get("full_name"),
+        reset_link=reset_link,
+        is_admin=target_is_admin,
+    )
+
+    try:
+        from app.services.log_service import log_system_activity
+        await log_system_activity(
+            action_type="USER_SESSION",
+            session_title="Quản lý tài khoản người dùng",
+            sub_action="RESET_PASSWORD_LINK",
+            sub_label="Đặt lại mật khẩu",
+            description=f"Đã gửi link đặt lại mật khẩu cho '{user.get('username')}' ({clean_email})",
+            actor_user=current_admin,
+            details={"user_id": user["id"], "username": user.get("username"), "email_sent": email_sent},
+        )
+    except Exception:
+        pass
+
+    return {
+        "success": True,
+        "email": clean_email,
+        "setup_link": reset_link,
+        "email_sent": email_sent,
+        "email_message": email_message,
     }

@@ -54,6 +54,10 @@ interface AppState {
   toggleSidebar: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
 
+  // Zalo Bot global unread count
+  zaloUnreadCount: number;
+  setZaloUnreadCount: (count: number) => void;
+
   // Split Shutter Transition state
   // 'open': khi đăng nhập (tách đôi ra để lộ trang chính)
   // 'close': khi đăng xuất (quay ngược lại, 2 bên khép lại để về trang đăng nhập)
@@ -177,6 +181,9 @@ export const useAppStore = create<AppState>((set) => ({
     }
     set({ sidebarCollapsed: collapsed });
   },
+
+  zaloUnreadCount: 0,
+  setZaloUnreadCount: (count) => set({ zaloUnreadCount: count }),
 
   // Reset
   reset: () =>

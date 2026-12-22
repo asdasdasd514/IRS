@@ -51,7 +51,7 @@ function AnimatedCompass() {
 }
 
 export function Sidebar({ onCloseMobile }: SidebarProps) {
-  const { user, sidebarCollapsed, toggleSidebar } = useAppStore();
+  const { user, sidebarCollapsed, toggleSidebar, zaloUnreadCount } = useAppStore();
 
   const isCollapsed = Boolean(sidebarCollapsed && !onCloseMobile);
   const userRole = user?.role || (user?.is_admin ? 'admin' : 'staff');
@@ -161,7 +161,11 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
                                 {item.label}
                               </span>
 
-                              {item.badge ? (
+                              {item.path === '/admin/zalo' && zaloUnreadCount > 0 ? (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-500 text-white font-bold shrink-0 shadow-xs">
+                                  {zaloUnreadCount > 99 ? '99+' : zaloUnreadCount}
+                                </span>
+                              ) : item.badge ? (
                                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-400/25 text-white border border-sky-300/40 font-semibold shrink-0">
                                   {item.badge}
                                 </span>
@@ -171,8 +175,10 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
                             </>
                           )}
 
-                          {isCollapsed && item.badge && (
-                            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-300 ring-2 ring-[#0f3b7d]" />
+                          {isCollapsed && ((item.path === '/admin/zalo' && zaloUnreadCount > 0) || item.badge) && (
+                            <span className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[#0f3b7d] ${
+                              item.path === '/admin/zalo' && zaloUnreadCount > 0 ? 'bg-red-500' : 'bg-sky-300'
+                            }`} />
                           )}
                         </>
                       )}

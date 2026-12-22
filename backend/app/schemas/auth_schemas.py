@@ -19,7 +19,7 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
-    password: str = Field(..., min_length=6)
+    password: Optional[str] = Field(None, min_length=6)
 
 
 class UserUpdate(BaseModel):
@@ -43,6 +43,10 @@ class UserResponse(BaseModel):
     is_admin: bool = False
     is_active: bool = True
     is_deleted: bool = False
+    pending_password_setup: Optional[bool] = None
+    setup_link: Optional[str] = None
+    email_sent: Optional[bool] = None
+    email_message: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -66,6 +70,11 @@ class RegisterRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(..., min_length=1, description="Mật khẩu hiện tại")
+    new_password: str = Field(..., min_length=6, description="Mật khẩu mới (tối thiểu 6 ký tự)")
+
+
+class SetPasswordByTokenRequest(BaseModel):
+    token: str = Field(..., min_length=10)
     new_password: str = Field(..., min_length=6, description="Mật khẩu mới (tối thiểu 6 ký tự)")
 
 

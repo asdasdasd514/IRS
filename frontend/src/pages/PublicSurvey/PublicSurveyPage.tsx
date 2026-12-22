@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
@@ -17,6 +17,16 @@ import { SurveyQuestion } from '../../types';
 export const PublicSurveyPage: React.FC = () => {
   const { tripId, waypointId } = useParams<{ tripId: string; waypointId: string }>();
   const [searchParams] = useSearchParams();
+  const inputRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
+
+  const scrollFieldIntoView = (fieldId: string) => {
+    setTimeout(() => {
+      const el = document.getElementById(`field_${fieldId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 120);
+  };
 
   const effectiveStaffId = useMemo(() => {
     const fromQuery = searchParams.get('staff_id')?.trim();
@@ -415,7 +425,7 @@ export const PublicSurveyPage: React.FC = () => {
 
   // MÀN HÌNH FORM KHẢO SÁT CHÍNH (GOOGLE FORMS MOBILE EXPERIENCE)
   return (
-    <div className="min-h-screen bg-slate-100 py-4 sm:py-8 px-3 sm:px-6">
+    <div className="min-h-screen bg-slate-100 py-4 pb-[42vh] sm:py-8 sm:pb-12 px-3 sm:px-6">
       <div className="max-w-xl mx-auto space-y-4">
         {/* Header trường và chiến dịch */}
         <div className="bg-white rounded-[6px] border border-slate-200 shadow-xs overflow-hidden">
@@ -467,27 +477,52 @@ export const PublicSurveyPage: React.FC = () => {
                 </div>
 
                 {/* 1. Trả lời ngắn (Text) */}
-                {q.type === 'text' && (
-                  <div>
-                    <input
-                      type={q.id === 'phone' ? 'tel' : 'text'}
-                      value={currentVal || ''}
-                      onChange={(e) => handleValueChange(q.id, e.target.value)}
-                      placeholder={q.placeholder || 'Câu trả lời của bạn...'}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-semibold text-slate-800 focus:focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition"
-                    />
-                  </div>
-                )}
+                {q.type === 'text' && (() => {
+                  const nextTextQ = activeQuestions
+                    .slice(idx + 1)
+                    .find((nq) => nq.type === 'text' || nq.type === 'textarea');
+                  return (
+                    <div>
+                      <input
+                        ref={(el) => {
+                          inputRefs.current[q.id] = el;
+                        }}
+                        type={q.id === 'phone' ? 'tel' : 'text'}
+                        enterKeyHint={nextTextQ ? 'next' : 'done'}
+                        value={currentVal || ''}
+                        onChange={(e) => handleValueChange(q.id, e.target.value)}
+                        onFocus={() => scrollFieldIntoView(q.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (nextTextQ && inputRefs.current[nextTextQ.id]) {
+                              inputRefs.current[nextTextQ.id]?.focus();
+                              scrollFieldIntoView(nextTextQ.id);
+                            } else {
+                              (e.currentTarget as HTMLInputElement).blur();
+                            }
+                          }
+                        }}
+                        placeholder={q.placeholder || 'Câu trả lời của bạn...'}
+                        className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition"
+                      />
+                    </div>
+                  );
+                })()}
 
                 {/* 2. Đoạn văn dài (Textarea) */}
                 {q.type === 'textarea' && (
                   <div>
                     <textarea
+                      ref={(el) => {
+                        inputRefs.current[q.id] = el;
+                      }}
                       rows={3}
                       value={currentVal || ''}
                       onChange={(e) => handleValueChange(q.id, e.target.value)}
+                      onFocus={() => scrollFieldIntoView(q.id)}
                       placeholder={q.placeholder || 'Nhập câu trả lời chi tiết của bạn...'}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-medium text-slate-800 focus:focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition resize-none"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-medium text-slate-800 focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition resize-none"
                     />
                   </div>
                 )}

@@ -1418,7 +1418,12 @@ export function AdminCampaignsPage() {
 
   const handleSaveAllocation = async () => {
     if (!selectedAllocationCampaign) {
-      alert('Vui lòng chọn chiến dịch cần phân bổ.');
+      alert('Vui lòng chọn lộ trình.');
+      return;
+    }
+
+    if (!allocationStartDate) {
+      alert('Vui lòng chọn ngày bắt đầu triển khai.');
       return;
     }
 
@@ -1535,7 +1540,7 @@ export function AdminCampaignsPage() {
         );
       }
 
-      setActionMessage(`Đã lưu và phân bổ nhân sự cho các điểm trên tuyến đường thành công!`);
+      setActionMessage(`Đã lưu lịch chiến dịch thành công!`);
       setIsAutoAllocating(false);
       setAutoAllocCounts({});
       setEditingTripId(null);
@@ -1856,12 +1861,12 @@ export function AdminCampaignsPage() {
             className="bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold py-2 px-3 sm:py-2 sm:px-4 rounded-lg transition duration-200 flex items-center justify-center gap-1.5 text-xs sm:text-sm shadow-xs cursor-pointer shrink-0"
           >
             <UserPlus className="w-4 h-4" />
-            <span>Phân bổ</span>
+            <span>Tạo chiến dịch</span>
           </button>
         )}
       </div>
 
-      {/* Tab Switcher: Chiến dịch / Phân công */}
+      {/* Tab Switcher: Lộ trình / Chiến dịch */}
       <div className="flex items-center gap-2 border-b border-slate-200">
         <button
           type="button"
@@ -1873,7 +1878,7 @@ export function AdminCampaignsPage() {
           }`}
         >
           <Compass className="w-4 h-4" />
-          <span>Chiến dịch</span>
+          <span>Lộ trình</span>
           <span
             className={`text-xs px-2 py-0.5 rounded-full font-bold transition ${
               activeTab === 'campaigns'
@@ -1895,11 +1900,11 @@ export function AdminCampaignsPage() {
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>Phân bổ</span>
+          <span>Chiến dịch</span>
         </button>
       </div>
 
-      {/* Search & Filter & View Switcher Bar (CHỈ HIỂN THỊ Ở TAB CHIẾN DỊCH) */}
+      {/* Search & Filter & View Switcher Bar (CHỈ HIỂN THỊ Ở TAB LỘ TRÌNH) */}
       {activeTab === 'campaigns' && (
         <div className="bg-white rounded-[5px] border border-slate-200/80 p-2.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
         {/* Search box */}
@@ -1909,7 +1914,7 @@ export function AdminCampaignsPage() {
             type="text"
             value={campaignSearch}
             onChange={(e) => setCampaignSearch(e.target.value)}
-            placeholder="Tìm kiếm chiến dịch..."
+            placeholder="Tìm kiếm lộ trình..."
             className="w-full pl-10 pr-8 py-1.5 text-sm bg-transparent placeholder:text-slate-400 text-slate-800 focus:outline-none"
           />
           {campaignSearch && (

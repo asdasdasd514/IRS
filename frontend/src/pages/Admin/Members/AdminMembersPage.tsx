@@ -12,10 +12,11 @@ import {
   Mail,
   CheckCircle2,
   AlertCircle,
-  Eye,
-  EyeOff,
   UserPlus,
-  X
+  X,
+  Copy,
+  Eye,
+  KeyRound
 } from 'lucide-react';
 import { authApi } from '../../../services/api';
 import { User, UserRole } from '../../../types';
@@ -30,14 +31,15 @@ export function AdminMembersPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [createdSetupLink, setCreatedSetupLink] = useState<string | null>(null);
+  const [viewingUser, setViewingUser] = useState<User | null>(null);
+  const [resettingUserId, setResettingUserId] = useState<string | null>(null);
 
   // New Member Form
   const [formData, setFormData] = useState({
     username: '',
-    password: '',
     full_name: '',
     email: '',
     role: 'staff' as UserRole,
@@ -59,12 +61,19 @@ export function AdminMembersPage() {
     loadUsers();
   }, []);
 
+  useEffect(() => {
+    if (!successMsg) return;
+    const timer = setTimeout(() => {
+      setSuccessMsg(null);
+      setCreatedSetupLink(null);
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [successMsg]);
+
   const handleOpenCreateModal = () => {
     setModalError(null);
-    setShowPassword(false);
     setFormData({
       username: '',
-      password: '',
       full_name: '',
       email: '',
       role: 'staff',
@@ -77,7 +86,7 @@ export function AdminMembersPage() {
     setModalError(null);
 
     const username = formData.username.trim();
-    const password = formData.password;
+    const email = formData.email.trim();
 
     if (!username) {
       setModalError('Vui lòng nhập tên đăng nhập.');
@@ -87,35 +96,33 @@ export function AdminMembersPage() {
       setModalError('Tên đăng nhập phải có tối thiểu 3 ký tự.');
       return;
     }
-    if (!password) {
-      setModalError('Vui lòng nhập mật khẩu.');
-      return;
-    }
-    if (password.length < 6) {
-      setModalError('Mật khẩu phải có tối thiểu 6 ký tự.');
+    if (!email) {
+      setModalError('Vui lòng nhập email để gửi link đặt mật khẩu và hướng dẫn sử dụng.');
       return;
     }
 
     try {
       setSubmitting(true);
-      await authApi.createUser({
+      const created = await authApi.createUser({
         username,
-        password,
         full_name: formData.full_name.trim() || undefined,
-        email: formData.email.trim() || undefined,
+        email,
         role: formData.role,
       });
 
       setIsModalOpen(false);
       setFormData({
         username: '',
-        password: '',
         full_name: '',
         email: '',
         role: 'staff',
       });
-      setSuccessMsg('Cấp tài khoản thành viên mới thành công!');
-      setTimeout(() => setSuccessMsg(null), 3000);
+      setCreatedSetupLink(created.setup_link || null);
+      setSuccessMsg(
+        created.email_sent
+          ? `Cấp tài khoản thành công! ${created.email_message || 'Đã gửi email link đặt mật khẩu & hướng dẫn.'}`
+          : `Đã tạo tài khoản '${username}'. ${created.email_message || 'Hãy copy link đặt mật khẩu bên dưới để gửi cho nhân sự.'}`
+      );
       loadUsers();
     } catch (err: any) {
       const detail = err.response?.data?.detail;
@@ -171,6 +178,28 @@ export function AdminMembersPage() {
     }
   };
 
+  const handleSendResetPasswordLink = async (u: User) => {
+    if (!u.email) {
+      alert('Tài khoản này chưa có Email. Vui lòng bấm Sửa để thêm Email trước.');
+      return;
+    }
+    if (!window.confirm(`Gửi email kèm link đặt lại mật khẩu cho '${u.username}' (${u.email})?`)) return;
+    try {
+      setResettingUserId(u.id);
+      const res = await authApi.sendResetPasswordLink(u.id);
+      setCreatedSetupLink(res.setup_link || null);
+      setSuccessMsg(
+        res.email_sent
+          ? res.email_message
+          : `Đã tạo link đặt lại mật khẩu cho '${u.username}'. ${res.email_message}`
+      );
+    } catch (err: any) {
+      alert(err.response?.data?.detail || 'Không thể gửi link đặt lại mật khẩu.');
+    } finally {
+      setResettingUserId(null);
+    }
+  };
+
   const filteredUsers = users.filter((u) => {
     const matchesRole =
       roleFilter === 'all' ||
@@ -215,9 +244,40 @@ export function AdminMembersPage() {
       </div>
 
       {successMsg && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-[5px] flex items-center gap-3 text-emerald-800 text-sm animate-slide-up">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-          <span className="font-semibold">{successMsg}</span>
+        <div className="p-3.5 sm:p-4 bg-emerald-50 border border-emerald-200 rounded-[5px] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-emerald-800 text-xs sm:text-sm animate-slide-up">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-semibold">{successMsg}</div>
+              {createdSetupLink && (
+                <div className="text-[11px] font-mono bg-white/80 border border-emerald-200 rounded px-2 py-1 break-all text-slate-700">
+                  {createdSetupLink}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {createdSetupLink && (
+              <button
+                type="button"
+                onClick={() => navigator.clipboard.writeText(createdSetupLink)}
+                className="px-2.5 py-1.5 rounded bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                Copy link
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSuccessMsg(null);
+                setCreatedSetupLink(null);
+              }}
+              className="p-1 text-emerald-600 hover:text-emerald-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -299,24 +359,43 @@ export function AdminMembersPage() {
                       {u.is_active ? 'Hoạt động' : 'Đã khóa'}
                     </span>
                   </div>
-                  {!isCurrent && (
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActive(u)}
-                        className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded text-[11px] font-bold cursor-pointer"
-                      >
-                        {u.is_active ? 'Khóa tài khoản' : 'Kích hoạt'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteUser(u)}
-                        className="px-2.5 py-1 bg-red-50 text-red-600 border border-red-200 rounded text-[11px] font-bold cursor-pointer"
-                      >
-                        Xóa
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setViewingUser(u)}
+                      className="px-2.5 py-1 bg-blue-50 text-[#0f3b7d] border border-blue-200 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" />
+                      Xem
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resettingUserId === u.id}
+                      onClick={() => handleSendResetPasswordLink(u)}
+                      className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      Đặt lại MK
+                    </button>
+                    {!isCurrent && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(u)}
+                          className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded text-[11px] font-bold cursor-pointer"
+                        >
+                          {u.is_active ? 'Khóa' : 'Mở khóa'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUser(u)}
+                          className="px-2.5 py-1 bg-red-50 text-red-600 border border-red-200 rounded text-[11px] font-bold cursor-pointer"
+                        >
+                          Xóa
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               );
             }}
@@ -414,6 +493,21 @@ export function AdminMembersPage() {
 
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => setViewingUser(u)}
+                            title="Xem thông tin tài khoản"
+                            className="p-1.5 text-slate-400 hover:text-[#0f3b7d] hover:bg-blue-50 rounded-lg transition cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleSendResetPasswordLink(u)}
+                            disabled={resettingUserId === u.id}
+                            title="Gửi email đặt lại mật khẩu"
+                            className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition cursor-pointer disabled:opacity-50"
+                          >
+                            <KeyRound className="w-4 h-4" />
+                          </button>
                           {!isCurrent && (
                             <>
                               <button
@@ -502,70 +596,34 @@ export function AdminMembersPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                      Tên đăng nhập *
-                    </label>
-                    <input
-                      id="new_member_username"
-                      name="new_member_username"
-                      type="text"
-                      autoComplete="off"
-                      readOnly
-                      onFocus={(e) => { e.currentTarget.readOnly = false; }}
-                      value={formData.username}
-                      onChange={(e) => {
-                        setFormData({ ...formData, username: e.target.value.toLowerCase().trim() });
-                        if (modalError) setModalError(null);
-                      }}
-                      placeholder="namtv"
-                      minLength={3}
-                      maxLength={50}
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
-                      required
-                    />
-                    <p className="text-[10px] text-slate-400 mt-1">Tối thiểu 3 ký tự (viết liền)</p>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                      Mật khẩu *
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="new_member_password"
-                        name="new_member_password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        readOnly
-                        onFocus={(e) => { e.currentTarget.readOnly = false; }}
-                        value={formData.password}
-                        onChange={(e) => {
-                          setFormData({ ...formData, password: e.target.value });
-                          if (modalError) setModalError(null);
-                        }}
-                        placeholder="Tối thiểu 6 ký tự"
-                        minLength={6}
-                        className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                        tabIndex={-1}
-                        title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                    <p className="text-[10px] text-slate-400 mt-1">Tối thiểu 6 ký tự</p>
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                    Tên đăng nhập *
+                  </label>
+                  <input
+                    id="new_member_username"
+                    name="new_member_username"
+                    type="text"
+                    autoComplete="off"
+                    readOnly
+                    onFocus={(e) => { e.currentTarget.readOnly = false; }}
+                    value={formData.username}
+                    onChange={(e) => {
+                      setFormData({ ...formData, username: e.target.value.toLowerCase().trim() });
+                      if (modalError) setModalError(null);
+                    }}
+                    placeholder="namtv"
+                    minLength={3}
+                    maxLength={50}
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">Tối thiểu 3 ký tự (viết liền)</p>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                    Địa chỉ Email
+                    Địa chỉ Email *
                   </label>
                   <input
                     id="new_member_email"
@@ -575,10 +633,17 @@ export function AdminMembersPage() {
                     readOnly
                     onFocus={(e) => { e.currentTarget.readOnly = false; }}
                     value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, email: e.target.value });
+                      if (modalError) setModalError(null);
+                    }}
                     placeholder="namtv@gmail.com"
+                    required
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
                   />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Hệ thống sẽ gửi link tự đặt mật khẩu kèm file hướng dẫn sử dụng tới email này.
+                  </p>
                 </div>
 
                 <div>
@@ -590,7 +655,7 @@ export function AdminMembersPage() {
                     onChange={(e) => setFormData({ ...formData, role: e.target.value as UserRole })}
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none cursor-pointer"
                   >
-                    <option value="staff">Cán bộ tuyển sinh (Staff)</option>
+                    <option value="staff">Cộng tác viên (CTV)</option>
                     <option value="admin">Quản trị viên (Admin)</option>
                   </select>
                 </div>
@@ -622,6 +687,80 @@ export function AdminMembersPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Xem Chi Tiết Tài Khoản */}
+      {viewingUser &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-lg max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 my-8 animate-slide-up">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                    Thông tin tài khoản
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    @{viewingUser.username}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingUser(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg transition hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs sm:text-sm">
+                <div className="bg-slate-50 border border-slate-200/80 rounded-lg p-3 space-y-2">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Họ và tên:</span>
+                    <span className="font-bold text-slate-900 text-right">{viewingUser.full_name || 'Chưa cập nhật'}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Tên đăng nhập:</span>
+                    <span className="font-mono font-semibold text-[#0f3b7d]">{viewingUser.username}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Email:</span>
+                    <span className="text-slate-800 text-right break-all">{viewingUser.email || 'Chưa có'}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Vai trò:</span>
+                    <span className="font-semibold text-slate-800">
+                      {viewingUser.role === 'admin' || viewingUser.is_admin ? 'Quản trị viên (Admin)' : 'Cộng tác viên (CTV)'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Trạng thái:</span>
+                    <span className={`font-semibold ${viewingUser.is_active ? 'text-emerald-600' : 'text-red-500'}`}>
+                      {viewingUser.is_active ? 'Hoạt động' : 'Đã khóa'}
+                    </span>
+                  </div>
+                  {viewingUser.created_at && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Ngày tạo:</span>
+                      <span className="text-slate-700">
+                        {new Date(viewingUser.created_at).toLocaleString('vi-VN')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-4 mt-4 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setViewingUser(null)}
+                  className="px-4 py-2 rounded-lg bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold text-xs transition cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
             </div>
           </div>,
           document.body

@@ -297,8 +297,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   return (
     <div
-      className={`absolute bottom-4 left-4 z-[1000] w-[calc(100%-2rem)] max-w-sm sm:max-w-md bg-white/98 backdrop-blur-md rounded-[5px] shadow-2xl border border-slate-200/90 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden ${
-        isExpanded ? 'max-h-[82vh]' : ''
+      className={`absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-[1000] w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] max-w-sm sm:max-w-md bg-white/98 backdrop-blur-md rounded-[5px] shadow-2xl border border-slate-200/90 transition-all duration-300 pointer-events-auto flex flex-col overflow-hidden ${
+        isExpanded ? 'max-h-[76dvh] sm:max-h-[82vh]' : ''
       }`}
     >
       {!isExpanded ? (
@@ -306,35 +306,35 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         /* 1. GIAO DIỆN KHI GỘP XUỐNG: HIỂN THỊ TRỰC TIẾP ĐIỂM TỚI (COMPACT VIEW)     */
         /* ========================================================================= */
         isLoading ? (
-          <div className="p-4 bg-white flex items-center justify-center gap-2.5 text-xs text-slate-600 font-medium">
+          <div className="p-3 bg-white flex items-center justify-center gap-2 text-xs text-slate-600 font-medium">
             <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-            <span>Đang tối ưu chặng tiếp theo...</span>
+            <span>Đang tính lộ trình...</span>
           </div>
         ) : recommended ? (
-          <div className="p-3.5 sm:p-4 bg-white space-y-2.5">
+          <div className="p-2.5 sm:p-3.5 bg-white space-y-2">
             {/* Hàng 1: Icon, Tên điểm tới, Thời gian, Khoảng cách và Nút mở rộng */}
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 {/* Biểu tượng ô tô / điểm đến bo góc 5px */}
                 <div
-                  className={`w-10 h-10 rounded-[5px] flex items-center justify-center shrink-0 shadow-xs mt-0.5 ${
+                  className={`w-9 h-9 rounded-[5px] flex items-center justify-center shrink-0 shadow-xs ${
                     isRecommendedRestStop
                       ? 'bg-orange-50 text-orange-600 border border-orange-200'
                       : 'bg-[#E8F1FC] text-[#1A56DB] border border-blue-200'
                   }`}
                 >
-                  {isRecommendedRestStop ? <Utensils className="w-5 h-5" /> : <Car className="w-5 h-5" />}
+                  {isRecommendedRestStop ? <Utensils className="w-4 h-4" /> : <Car className="w-4 h-4" />}
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="hidden sm:flex items-center gap-1.5 flex-wrap mb-0.5">
                     <span className="px-1.5 py-0.5 rounded-[5px] bg-red-50 text-red-600 text-[10px] font-bold border border-red-200 flex items-center gap-1">
-                      ⭐ {isRecommendedRestStop ? 'Điểm ăn uống' : 'Điểm tiếp theo'} · Còn {totalUnvisitedSchools}
+                      ⭐ {isRecommendedRestStop ? 'Điểm ăn uống' : 'Tiếp theo'} · Còn {totalUnvisitedSchools}
                     </span>
                   </div>
 
                   <h3
-                    className={`text-sm sm:text-base font-bold truncate mt-1 ${
+                    className={`text-xs sm:text-sm font-bold truncate ${
                       isRecommendedRestStop ? 'text-red-600' : 'text-slate-900'
                     }`}
                     title={recommended.waypoint.name}
@@ -343,17 +343,20 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                     {recommended.waypoint.name}
                   </h3>
 
-                  <div className="flex items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 font-medium mt-1 flex-wrap">
+                  <div className="flex items-center gap-x-2 text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5 flex-wrap">
                     <span className="text-blue-600 font-bold flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" />
+                      <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                       {recommended.duration_text}
                     </span>
                     <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5" />
+                      <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                       {recommended.distance_text}
                     </span>
+                    <span className="sm:hidden text-slate-400 font-semibold">
+                      · Còn {totalUnvisitedSchools}
+                    </span>
                     {((recommended.waypoint as any).preferred_visit_time || (recommended.waypoint as any).estimated_arrival_time) && (
-                      <span className="text-indigo-700 font-bold bg-indigo-50 px-1.5 py-0.5 rounded text-[11px]">
+                      <span className="hidden sm:inline-block text-indigo-700 font-bold bg-indigo-50 px-1.5 py-0.5 rounded text-[11px]">
                         Đến {(recommended.waypoint as any).preferred_visit_time || (recommended.waypoint as any).estimated_arrival_time}
                         {(recommended.waypoint as any).departure_time ? ` · Rời ${(recommended.waypoint as any).departure_time}` : ''}
                       </span>
@@ -380,58 +383,58 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
             {/* Hàng 2: Các nút hành động nhanh */}
             {isRecommendedRestStop ? (
-              <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+              <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-100">
                 <button
                   onClick={() => onNavigate(recommended.waypoint)}
-                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 px-3 rounded-[5px] font-bold flex items-center justify-center gap-1.5 text-xs shadow-xs transition cursor-pointer"
+                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-1.5 px-2.5 rounded-[5px] font-bold flex items-center justify-center gap-1.5 text-xs shadow-xs transition cursor-pointer"
                 >
                   <Navigation className="w-3.5 h-3.5" />
-                  Chỉ đường tới quán
+                  Chỉ đường
                 </button>
                 {onCompleteRestStop && (
                   <button
                     onClick={() => onCompleteRestStop(recommended.waypoint)}
-                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-[5px] font-bold flex items-center justify-center gap-1.5 text-xs shadow-xs transition cursor-pointer"
-                    title="Xác nhận đã ghé ăn uống xong để tiếp tục đi đến trường tiếp theo"
+                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 px-2.5 rounded-[5px] font-bold flex items-center justify-center gap-1.5 text-xs shadow-xs transition cursor-pointer"
+                    title="Xác nhận đã ghé xong"
                   >
                     <CheckCircle className="w-3.5 h-3.5" />
-                    Đã ghé xong
+                    Ghé xong
                   </button>
                 )}
                 {onRemoveRestStop && (
                   <button
                     onClick={() => onRemoveRestStop(recommended.waypoint.id)}
-                    className="px-3 py-2 bg-slate-100 hover:bg-red-50 text-slate-500 hover:text-red-600 rounded-[5px] font-bold text-xs transition cursor-pointer"
-                    title="Xóa quán khỏi lộ trình"
+                    className="px-2.5 py-1.5 bg-slate-100 hover:bg-red-50 text-slate-500 hover:text-red-600 rounded-[5px] font-bold text-xs transition cursor-pointer"
+                    title="Xóa quán"
                   >
                     ✕
                   </button>
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+              <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-100">
                 <button
                   onClick={() => onNavigate(recommended.waypoint)}
-                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 px-3 rounded-[5px] font-bold flex items-center justify-center gap-1.5 text-xs shadow-xs transition cursor-pointer"
+                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-1.5 px-2.5 rounded-[5px] font-bold flex items-center justify-center gap-1.5 text-xs shadow-xs transition cursor-pointer"
                 >
                   <Navigation className="w-3.5 h-3.5" />
                   Chỉ đường
                 </button>
                 <button
                   onClick={() => onCheckIn(recommended.waypoint)}
-                  className={`flex-1 py-2 px-3 rounded-[5px] font-bold flex items-center justify-center gap-1.5 text-xs shadow-xs transition cursor-pointer ${
+                  className={`flex-1 py-1.5 px-2.5 rounded-[5px] font-bold flex items-center justify-center gap-1.5 text-xs shadow-xs transition cursor-pointer ${
                     isInsideCheckInRange
                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-300 animate-pulse'
                       : 'bg-emerald-500 hover:bg-emerald-600 text-white'
                   }`}
                 >
                   <CheckCircle className="w-3.5 h-3.5" />
-                  {isInsideCheckInRange ? 'Check-in (Đã tới)' : 'Check-in'}
+                  {isInsideCheckInRange ? 'Đã tới' : 'Check-in'}
                 </button>
                 <button
                   onClick={() => onSelectWaypoint(recommended.waypoint)}
-                  className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-[5px] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-                  title="Xem thông tin chi tiết trường"
+                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-[5px] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                  title="Thông tin trường"
                 >
                   <Info className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Chi tiết</span>
@@ -440,27 +443,27 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             )}
           </div>
         ) : (
-          <div className="p-3.5 sm:p-4 bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[5px] bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="p-2.5 sm:p-3.5 bg-white flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-[5px] bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">Đã hoàn thành!</h4>
-                <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate">
-                  Đã check-in {visitedWaypoints.length} điểm
+                <p className="text-[11px] text-slate-500 font-medium truncate">
+                  {visitedWaypoints.length} điểm đã ghé
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {onCompleteTripAndReport && (
                 <button
                   onClick={onCompleteTripAndReport}
-                  className="flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+                  className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer shadow-xs"
                   title={
                     trip?.status === 'completed'
-                      ? 'Xem báo cáo tổng kết chuyến đi'
-                      : 'Hoàn thành chuyến đi và lập báo cáo tổng kết'
+                      ? 'Xem báo cáo'
+                      : 'Hoàn thành & tạo báo cáo'
                   }
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -469,10 +472,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               )}
               <button
                 onClick={onToggle}
-                className="flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 bg-[#0F3A66] hover:bg-[#0c2e52] text-white rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer shrink-0 shadow-2xs"
+                className="px-2.5 py-1.5 bg-[#0F3A66] hover:bg-[#0c2e52] text-white rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer shrink-0 shadow-2xs"
               >
                 <span>Lộ trình</span>
-                <ChevronUp className="w-4 h-4" />
+                <ChevronUp className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -483,17 +486,17 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         /* ========================================================================= */
         <>
           {/* HEADER CARD */}
-          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0 bg-white">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-[5px] bg-[#E8F1FC] text-[#1A56DB] flex items-center justify-center shrink-0">
+          <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0 bg-white">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-[5px] bg-[#E8F1FC] text-[#1A56DB] flex items-center justify-center shrink-0">
                 <Car className="w-4 h-4" />
               </div>
 
               <div className="min-w-0">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight whitespace-nowrap">
-                  Chi tiết lộ trình
+                <h3 className="text-sm font-bold text-slate-900 leading-tight whitespace-nowrap">
+                  Lộ trình
                 </h3>
-                <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate mt-0.5">{routeSubtitle}</p>
+                <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">{routeSubtitle}</p>
               </div>
             </div>
 
@@ -539,20 +542,20 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
           {/* Tabs chuyển đổi Lộ trình chưa đi / Đã ghé */}
           {onToggleVisitedSheet && (
-            <div className="px-4 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center gap-2 shrink-0">
+            <div className="px-3.5 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center gap-2 shrink-0">
               <button
                 onClick={() => onToggleVisitedSheet(false)}
-                className={`flex-1 py-1.5 px-3 rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 py-1.5 px-2.5 rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   !showVisitedSheet
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 hover:bg-slate-200/60'
                 }`}
               >
-                <span>Lộ trình ({allWaypoints.filter(w => !w.is_visited).length})</span>
+                <span>Chưa đi ({allWaypoints.filter(w => !w.is_visited).length})</span>
               </button>
               <button
                 onClick={() => onToggleVisitedSheet(true)}
-                className={`flex-1 py-1.5 px-3 rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 py-1.5 px-2.5 rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   showVisitedSheet
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-slate-600 hover:bg-slate-200/60'
@@ -566,9 +569,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
           {/* Loading state trong expanded */}
           {isLoading && (
-            <div className="flex items-center justify-center py-6">
+            <div className="flex items-center justify-center py-5">
               <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-              <span className="ml-2.5 text-xs text-slate-600 font-medium">Đang tối ưu chặng tiếp theo...</span>
+              <span className="ml-2 text-xs text-slate-600 font-medium">Đang tính lộ trình...</span>
             </div>
           )}
 
@@ -576,9 +579,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       {/* 2. EXPANDED VIEW - TIMELINE LỘ TRÌNH (ĐI TRƯỚC Ở DƯỚI, TIẾP THEO Ở TRÊN) */}
       {/* ========================================================================= */}
       {!isLoading && isExpanded && !showVisitedSheet && (
-        <div className="p-4 sm:p-5 pt-3 overflow-y-auto flex-1 relative bg-white">
+        <div className="p-3.5 sm:p-5 pt-2.5 overflow-y-auto flex-1 relative bg-white">
           {/* Đường kẻ dọc xám liên tục kết nối các chặng (Chạy dọc từ trên xuống dưới) */}
-          <div className={`absolute left-[27px] sm:left-[31px] top-7 bottom-8 w-[2px] z-0 ${
+          <div className={`absolute left-[25px] sm:left-[31px] top-6 bottom-7 w-[2px] z-0 ${
             isBottomUp
               ? 'bg-gradient-to-t from-slate-200 via-blue-200 to-[#0F3A66]'
               : 'bg-slate-200'
@@ -586,13 +589,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
           {/* Gợi ý hướng di chuyển */}
           {isBottomUp && (
-            <div className="flex items-center justify-end text-[10px] text-slate-400 font-medium pb-1.5 gap-1">
-              <span>Hướng lộ trình: từ dưới lên trên</span>
+            <div className="flex items-center justify-end text-[10px] text-slate-400 font-medium pb-1 gap-1">
+              <span>Từ dưới lên</span>
               <span className="text-blue-600 font-bold">▲</span>
             </div>
           )}
 
-          <div className="space-y-6 relative z-10">
+          <div className="space-y-4 sm:space-y-5 relative z-10">
             {timelineNodes.map((node) => {
               if (node.isLunchBreak) {
                 return (
@@ -678,8 +681,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                         </span>
                       )}
                       {node.isRec && (
-                        <span className="px-2 py-0.5 rounded-[5px] bg-red-500 text-white font-bold text-[10px] shadow-xs">
-                          {node.isRestStop ? '⭐ Điểm ăn uống (Đi tới ngay)' : '⭐ Điểm tiếp theo'}
+                        <span className="px-1.5 py-0.5 rounded-[5px] bg-red-500 text-white font-bold text-[10px] shadow-xs">
+                          {node.isRestStop ? 'Điểm ăn uống' : 'Tiếp theo'}
                         </span>
                       )}
                       {node.isRestStop && !node.isRec && (
@@ -703,28 +706,28 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                           <>
                             <button
                               onClick={() => onNavigate(node.waypoint!)}
-                              className="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white py-1.5 px-3 rounded-[5px] text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
+                              className="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white py-1.5 px-2.5 rounded-[5px] text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
                             >
                               <Navigation className="w-3.5 h-3.5" />
-                              Chỉ đường tới quán
+                              Chỉ đường
                             </button>
                             {onCompleteRestStop && (
                               <button
                                 onClick={() => onCompleteRestStop(node.waypoint!)}
-                                className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white py-1.5 px-3 rounded-[5px] text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
-                                title="Xác nhận đã ghé xong để tiếp tục sang trường tiếp theo"
+                                className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white py-1.5 px-2.5 rounded-[5px] text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
+                                title="Xác nhận đã ghé xong"
                               >
                                 <CheckCircle className="w-3.5 h-3.5" />
-                                Đã ghé xong
+                                Ghé xong
                               </button>
                             )}
                             {onRemoveRestStop && (
                               <button
                                 onClick={() => onRemoveRestStop(node.waypoint!.id)}
-                                className="bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 py-1.5 px-2.5 rounded-[5px] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-                                title="Xóa quán khỏi lộ trình"
+                                className="bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 py-1.5 px-2 rounded-[5px] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                                title="Xóa quán"
                               >
-                                ✕ Xóa
+                                ✕
                               </button>
                             )}
                           </>
@@ -732,24 +735,24 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                           <>
                             <button
                               onClick={() => onNavigate(node.waypoint!)}
-                              className="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white py-1.5 px-3 rounded-[5px] text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
+                              className="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white py-1.5 px-2.5 rounded-[5px] text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
                             >
                               <Navigation className="w-3.5 h-3.5" />
                               Chỉ đường
                             </button>
                             <button
                               onClick={() => onCheckIn(node.waypoint!)}
-                              className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white py-1.5 px-3 rounded-[5px] text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
+                              className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white py-1.5 px-2.5 rounded-[5px] text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer"
                             >
                               <CheckCircle className="w-3.5 h-3.5" />
                               Check-in
                             </button>
                             <button
                               onClick={() => onSelectWaypoint(node.waypoint!)}
-                              className="bg-slate-100 hover:bg-slate-200 text-slate-700 py-1.5 px-2.5 rounded-[5px] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                              className="bg-slate-100 hover:bg-slate-200 text-slate-700 py-1.5 px-2 rounded-[5px] text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
                             >
                               <Info className="w-3.5 h-3.5" />
-                              Chi tiết
+                              <span className="hidden sm:inline">Chi tiết</span>
                             </button>
                           </>
                         )}
@@ -758,12 +761,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
                     {/* Nút xóa nhanh nếu là quán ăn chưa tới lượt */}
                     {!node.isRec && node.isRestStop && !node.isVisited && node.waypoint && onRemoveRestStop && (
-                      <div className="flex gap-2 mt-1.5">
+                      <div className="flex gap-2 mt-1">
                         <button
                           onClick={() => onRemoveRestStop(node.waypoint!.id)}
                           className="text-[11px] text-slate-400 hover:text-red-500 font-medium flex items-center gap-1 transition"
                         >
-                          ✕ Xóa quán khỏi lộ trình
+                          ✕ Xóa quán
                         </button>
                       </div>
                     )}

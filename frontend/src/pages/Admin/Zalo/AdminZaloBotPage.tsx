@@ -26,13 +26,20 @@ import {
   Zap,
   Image as ImageIcon,
   Reply,
+  ArrowLeft,
+  Pencil,
 } from 'lucide-react';
 import { zaloApi } from '../../../services/api';
 import { formatDateTime } from '../../../utils/formatters';
 import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
+import { useAppStore } from '../../../store/useAppStore';
 
 export function AdminZaloBotPage() {
+  const setZaloUnreadCount = useAppStore((state) => state.setZaloUnreadCount);
   const [loading, setLoading] = useState(true);
+  const [isRenamingThread, setIsRenamingThread] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+  const [savingRename, setSavingRename] = useState(false);
   const [activeTab, setActiveTab] = useState<'config' | 'history' | 'inbox'>('config');
   const [overview, setOverview] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
@@ -135,8 +142,9 @@ export function AdminZaloBotPage() {
       const el = inboxContainerRef.current;
       if (!el) return;
       const top = el.getBoundingClientRect().top;
-      const available = Math.floor(window.innerHeight - top - 24);
-      setInboxHeight(Math.max(360, available));
+      const bottomPad = window.innerWidth < 1024 ? 76 : 24;
+      const available = Math.floor(window.innerHeight - top - bottomPad);
+      setInboxHeight(Math.max(380, available));
     };
     const raf = requestAnimationFrame(updateHeight);
     window.addEventListener('resize', updateHeight);
@@ -196,6 +204,9 @@ export function AdminZaloBotPage() {
     try {
       const res = await zaloApi.getInboxThreads(100);
       const serverThreads = res.threads || [];
+      if (typeof res.unread_total === 'number') {
+        setZaloUnreadCount(res.unread_total);
+      }
       setThreads((prev) => {
         const cur = selectedThreadRef.current;
         const activeDraft = cur
@@ -230,6 +241,11 @@ export function AdminZaloBotPage() {
     }
   }, []);
 
+  // Load inbox threads ngay khi mở trang để đồng bộ badge & danh sách
+  useEffect(() => {
+    loadInboxThreads();
+  }, [loadInboxThreads]);
+
   useEffect(() => {
     if (activeTab !== 'inbox') return;
     loadInboxThreads();
@@ -259,6 +275,14 @@ export function AdminZaloBotPage() {
               return [...prev, data.message];
             });
           }
+        } else if (data?.type === 'thread_renamed') {
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.account_id === data.account_id && t.thread_id === data.thread_id
+                ? { ...t, student_name: data.student_name }
+                : t
+            )
+          );
         } else if (data?.type === 'message_updated') {
           const cur = selectedThreadRef.current;
           if (cur && data.account_id === cur.account_id && data.thread_id === cur.thread_id && data.message_id) {
@@ -2027,8 +2051,8 @@ export function AdminZaloBotPage() {
         style={{ height: `${inboxHeight}px` }}
         className="bg-white rounded-[6px] border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 lg:grid-cols-12"
       >
-        {/* Danh sách hội thoại học sinh */}
-        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col min-h-0 h-full">
+        {/* Danh sách hội thoại học sinh (ẩn trên mobile khi đang mở khung chat) */}
+        <div className={`${selectedThread ? 'hidden lg:flex' : 'flex'} lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 flex-col min-h-0 h-full`}>
           <div className="p-3 border-b border-slate-100 space-y-2.5">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2197,8 +2221,8 @@ export function AdminZaloBotPage() {
           </div>
         </div>
 
-        {/* Khung chat chi tiết */}
-        <div className="lg:col-span-8 flex flex-col bg-slate-50/40 min-h-0 h-full">
+        {/* Khung chat chi tiết (ẩn trên mobile khi chưa chọn học sinh) */}
+        <div className={`${selectedThread ? 'flex' : 'hidden lg:flex'} lg:col-span-8 flex-col bg-slate-50/40 min-h-0 h-full`}>
           {!activeThreadObj ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 text-xs space-y-2">
               <Inbox className="w-8 h-8 text-slate-300" />
@@ -2206,12 +2230,101 @@ export function AdminZaloBotPage() {
             </div>
           ) : (
             <>
-              <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-sm text-slate-900">{activeThreadObj.student_name || activeThreadObj.phone}</div>
-                  <div className="text-[11px] text-slate-500">
-                    SĐT: <span className="font-mono">{activeThreadObj.phone}</span> · Qua nick{' '}
-                    <strong>{activeThreadObj.account_name}</strong>
+              <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedThread(null);
+                      setIsRenamingThread(false);
+                    }}
+                    className="lg:hidden p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0 cursor-pointer"
+                    title="Quay lại danh sách"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    {isRenamingThread ? (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const trimmed = renameValue.trim();
+                          if (!trimmed || savingRename) return;
+                          try {
+                            setSavingRename(true);
+                            const res = await zaloApi.renameInboxThread(
+                              activeThreadObj.account_id,
+                              activeThreadObj.thread_id,
+                              trimmed
+                            );
+                            setThreads((prev) =>
+                              prev.map((t) =>
+                                t.account_id === activeThreadObj.account_id && t.thread_id === activeThreadObj.thread_id
+                                  ? { ...t, student_name: trimmed }
+                                  : t
+                              )
+                            );
+                            setIsRenamingThread(false);
+                            setNotice({ type: 'success', text: res?.message || 'Đã đổi tên thành công.' });
+                          } catch (err: any) {
+                            setNotice({
+                              type: 'error',
+                              text: err?.response?.data?.detail || 'Không thể đổi tên.',
+                            });
+                          } finally {
+                            setSavingRename(false);
+                          }
+                        }}
+                        className="flex items-center gap-1.5"
+                      >
+                        <input
+                          type="text"
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          placeholder="Nhập tên mới..."
+                          autoFocus
+                          className="px-2 py-1 text-xs font-bold border border-[#0f3b7d] rounded focus:outline-none w-40 sm:w-56"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingRename || !renameValue.trim()}
+                          className="p-1 rounded bg-[#0f3b7d] text-white hover:bg-[#0c2f64] disabled:opacity-50 cursor-pointer"
+                          title="Lưu tên mới"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsRenamingThread(false)}
+                          className="p-1 rounded bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
+                          title="Hủy"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="font-bold text-sm text-slate-900 truncate">
+                          {activeThreadObj.student_name || activeThreadObj.phone}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenameValue(activeThreadObj.student_name || activeThreadObj.phone || '');
+                            setIsRenamingThread(true);
+                          }}
+                          className="p-1 rounded text-slate-400 hover:text-[#0f3b7d] hover:bg-blue-50 transition shrink-0 cursor-pointer"
+                          title="Đổi tên hiển thị & đồng bộ Zalo"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                    <div className="text-[11px] text-slate-500 truncate">
+                      SĐT: <span className="font-mono">{activeThreadObj.phone}</span> · Qua nick{' '}
+                      <strong>{activeThreadObj.account_name}</strong>
+                    </div>
                   </div>
                 </div>
               </div>

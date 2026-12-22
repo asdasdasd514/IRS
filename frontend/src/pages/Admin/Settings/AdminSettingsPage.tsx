@@ -392,9 +392,12 @@ export function AdminSettingsPage() {
                     type="email"
                     placeholder="email@domain.com"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-white border border-slate-200 focus:focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
+                    disabled
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-100 border border-slate-200 text-slate-500 cursor-not-allowed font-medium"
                   />
+                  <p className="text-[10.5px] text-slate-400">
+                    Email cố định theo tài khoản được cấp
+                  </p>
                 </div>
 
                 <div className="space-y-1.5">
@@ -418,7 +421,7 @@ export function AdminSettingsPage() {
                 <div>
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-blue-50 text-blue-700 border border-blue-200/60 uppercase tracking-wide">
                     <Shield className="w-3.5 h-3.5" />
-                    {user?.role === 'admin' ? 'Quản trị viên (Admin)' : 'Cán bộ tuyển sinh (Staff)'}
+                    {user?.role === 'admin' ? 'Quản trị viên (Admin)' : 'Cộng tác viên (CTV)'}
                   </span>
                 </div>
               </div>

@@ -388,18 +388,18 @@ export const EditTripPage: React.FC = () => {
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
       <div className="bg-white shadow-sm sticky top-0 z-10 border-b border-slate-200/80">
-        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="max-w-4xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           <button
             onClick={() => navigate(`/trips/${tripId}`)}
-            className="p-2 rounded-[5px] hover:bg-slate-100 text-slate-700 transition cursor-pointer"
+            className="p-1.5 sm:p-2 rounded-[5px] hover:bg-slate-100 text-slate-700 transition cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <h1 className="font-bold text-lg text-slate-900">Chỉnh sửa chuyến đi</h1>
+          <h1 className="font-bold text-base sm:text-lg text-slate-900 truncate">Sửa chuyến đi</h1>
           <button
             onClick={handleSave}
             disabled={updateMutation.isPending}
-            className="bg-blue-600 text-white px-4 py-2 rounded-[5px] text-xs font-bold flex items-center gap-1.5 hover:bg-blue-700 disabled:opacity-50 transition cursor-pointer shadow-xs"
+            className="bg-blue-600 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-[5px] text-xs font-bold flex items-center gap-1.5 hover:bg-blue-700 disabled:opacity-50 transition cursor-pointer shadow-xs shrink-0"
           >
             <Save className="w-4 h-4" />
             Lưu
@@ -408,32 +408,29 @@ export const EditTripPage: React.FC = () => {
       </div>
 
       {/* Content */}
-      <div className="max-w-4xl mx-auto px-4 py-6 space-y-5">
+      <div className="max-w-4xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4 sm:space-y-5">
         {/* Trip Name */}
-        <div className="bg-white rounded-[5px] shadow-sm border border-slate-200/80 p-5">
-          <h2 className="font-bold text-sm text-slate-900 mb-2">Thông tin chuyến đi</h2>
+        <div className="bg-white rounded-[5px] shadow-sm border border-slate-200/80 p-3.5 sm:p-5">
+          <h2 className="font-bold text-sm text-slate-900 mb-2">Tên chuyến đi</h2>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1.5">
-              Tên chuyến đi
-            </label>
             <input
               type="text"
               value={tripName}
               onChange={(e) => setTripName(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-[5px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-[5px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
               placeholder="Nhập tên chuyến đi..."
             />
           </div>
         </div>
 
         {/* Waypoints List */}
-        <div className="bg-white rounded-[5px] shadow-sm border border-slate-200/80 p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-bold text-sm text-slate-900">Danh sách điểm dừng ({waypoints.length})</h2>
-            <div className="flex gap-2">
+        <div className="bg-white rounded-[5px] shadow-sm border border-slate-200/80 p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+            <h2 className="font-bold text-sm text-slate-900">Điểm dừng ({waypoints.length})</h2>
+            <div className="flex gap-1.5 sm:gap-2 shrink-0">
               <button
                 onClick={() => setShowAddRestStopModal(true)}
-                className="text-amber-700 text-xs font-bold flex items-center gap-1.5 px-3 py-1.5 border border-amber-300 bg-amber-50/60 rounded-[5px] hover:bg-amber-100 transition cursor-pointer shadow-2xs"
+                className="text-amber-700 text-xs font-bold flex items-center gap-1 px-2.5 sm:px-3 py-1.5 border border-amber-300 bg-amber-50/60 rounded-[5px] hover:bg-amber-100 transition cursor-pointer shadow-2xs"
                 disabled={!location}
                 title={!location ? 'Đang lấy vị trí...' : 'Thêm điểm dừng chân'}
               >
@@ -442,7 +439,7 @@ export const EditTripPage: React.FC = () => {
               </button>
               <button
                 onClick={() => setShowAddWaypointModal(true)}
-                className="bg-blue-600 text-white text-xs font-bold flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] hover:bg-blue-700 transition cursor-pointer shadow-xs"
+                className="bg-blue-600 text-white text-xs font-bold flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-[5px] hover:bg-blue-700 transition cursor-pointer shadow-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Thêm điểm
@@ -451,8 +448,8 @@ export const EditTripPage: React.FC = () => {
           </div>
 
           {waypoints.length === 0 ? (
-            <div className="text-slate-400 text-center py-8 border border-dashed border-slate-200 rounded-[5px] text-xs">
-              Chưa có điểm dừng nào trong chuyến đi
+            <div className="text-slate-400 text-center py-6 border border-dashed border-slate-200 rounded-[5px] text-xs">
+              Chưa có điểm dừng nào
             </div>
           ) : (
             <div className="space-y-2">
@@ -463,7 +460,7 @@ export const EditTripPage: React.FC = () => {
                 return (
                   <div
                     key={waypoint.id}
-                    className="flex items-center justify-between p-3.5 border border-slate-200/90 rounded-[5px] bg-white hover:bg-slate-50/70 transition"
+                    className="flex items-center justify-between p-2.5 sm:p-3.5 border border-slate-200/90 rounded-[5px] bg-white hover:bg-slate-50/70 transition"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="w-8 h-8 bg-blue-50 text-blue-700 border border-blue-200 rounded-[5px] flex items-center justify-center font-bold text-xs shrink-0">

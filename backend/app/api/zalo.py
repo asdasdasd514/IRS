@@ -19,6 +19,7 @@ from app.services.zalo_service import (
     check_bot_account_status,
     clear_account_cooldown,
     find_zalo_user_by_phone,
+    get_inbox_unread_total,
     get_thread_messages,
     get_zalo_overview,
     get_zalo_stickers,
@@ -29,6 +30,7 @@ from app.services.zalo_service import (
     open_or_create_inbox_thread,
     publish_inbox_event,
     recall_inbox_message,
+    rename_inbox_thread,
     reply_inbox_thread,
     request_login_qr,
     reset_default_knowledge,
@@ -437,6 +439,32 @@ async def reply_inbox_thread_media_endpoint(
             file_mime=file.content_type or "",
             quote_message_id=quote_message_id,
         )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+class RenameThreadPayload(BaseModel):
+    student_name: str
+
+
+@router.get("/inbox/unread-count")
+async def get_inbox_unread_count_endpoint(
+    current_user: dict = Depends(get_current_admin_user),
+):
+    db = get_database()
+    return await get_inbox_unread_total(db)
+
+
+@router.patch("/inbox/threads/{account_id}/{thread_id}/rename")
+async def rename_inbox_thread_endpoint(
+    account_id: str,
+    thread_id: str,
+    payload: RenameThreadPayload,
+    current_user: dict = Depends(get_current_admin_user),
+):
+    db = get_database()
+    try:
+        return await rename_inbox_thread(db, account_id, thread_id, payload.student_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

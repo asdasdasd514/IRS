@@ -77,11 +77,11 @@ export const authApi = {
 
   createUser: async (userData: {
     username: string;
-    password: string;
-    email?: string;
+    password?: string;
+    email: string;
     full_name?: string;
     role?: 'admin' | 'staff';
-  }): Promise<User> => {
+  }): Promise<User & { setup_link?: string; email_sent?: boolean; email_message?: string }> => {
     const token = localStorage.getItem('token');
     const { data } = await axios.post(
       `${API_BASE_URL}/users`,
@@ -90,6 +90,21 @@ export const authApi = {
         headers: { Authorization: `Bearer ${token}` },
       }
     );
+    return data;
+  },
+
+  verifySetupToken: async (token: string): Promise<{ valid: boolean; username?: string; email?: string; full_name?: string }> => {
+    const { data } = await axios.get(`${API_BASE_URL}/auth/verify-setup-token`, {
+      params: { token },
+    });
+    return data;
+  },
+
+  setPasswordByToken: async (token: string, new_password: string): Promise<{ message: string }> => {
+    const { data } = await axios.post(`${API_BASE_URL}/auth/set-password`, {
+      token,
+      new_password,
+    });
     return data;
   },
 
@@ -115,6 +130,19 @@ export const authApi = {
     const { data } = await axios.delete(`${API_BASE_URL}/users/${userId}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    return data;
+  },
+  sendResetPasswordLink: async (
+    userId: string
+  ): Promise<{ success: boolean; email: string; setup_link: string; email_sent: boolean; email_message: string }> => {
+    const token = localStorage.getItem('token');
+    const { data } = await axios.post(
+      `${API_BASE_URL}/users/${userId}/reset-password-link`,
+      {},
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
     return data;
   },
   changePassword: async (current_password: string, new_password: string): Promise<{ success: boolean; message: string }> => {
@@ -1067,6 +1095,16 @@ export const zaloApi = {
   },
   getInboxThreads: async (limit: number = 100) => {
     const { data } = await api.get('/zalo/inbox/threads', { params: { limit } });
+    return data;
+  },
+  getInboxUnreadCount: async (): Promise<{ success: boolean; unread_total: number }> => {
+    const { data } = await api.get('/zalo/inbox/unread-count');
+    return data;
+  },
+  renameInboxThread: async (accountId: string, threadId: string, studentName: string) => {
+    const { data } = await api.patch(`/zalo/inbox/threads/${accountId}/${threadId}/rename`, {
+      student_name: studentName,
+    });
     return data;
   },
   getThreadMessages: async (accountId: string, threadId: string, limit: number = 200, markRead: boolean = true) => {

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
-import { ShieldCheck, ChevronDown, LogOut } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ShieldCheck, ChevronDown, LogOut, HelpCircle } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 
 interface HeaderProps {
@@ -11,6 +11,7 @@ interface HeaderProps {
 
 export function Header({ title, subtitle }: HeaderProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, startSplitTransition } = useAppStore();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -30,6 +31,7 @@ export function Header({ title, subtitle }: HeaderProps) {
     if (location.pathname.startsWith('/admin/logs')) return 'Nhật Ký Hệ Thống';
     if (location.pathname.startsWith('/admin/map')) return 'Bản Đồ Tuyển Sinh';
     if (location.pathname.startsWith('/reports')) return 'Báo Cáo Tuyển Sinh';
+    if (location.pathname.startsWith('/guide')) return 'Hướng Dẫn Sử Dụng';
     return userRole === 'admin' ? 'Bảng Quản Trị Hệ Thống' : 'Cổng Cán Bộ Thực Địa';
   };
 
@@ -86,6 +88,21 @@ export function Header({ title, subtitle }: HeaderProps) {
           <span>{userRole === 'admin' ? 'Quyền Quản Trị Viên' : 'Quyền Cán Bộ'}</span>
         </div>
 
+
+        {/* Nút tròn ? Hướng dẫn sử dụng (hiển thị cả trên laptop & điện thoại) */}
+        <button
+          type="button"
+          onClick={() => navigate('/guide')}
+          title="Hướng dẫn sử dụng"
+          aria-label="Hướng dẫn sử dụng"
+          className={`w-8 h-8 rounded-full border flex items-center justify-center transition cursor-pointer shrink-0 ${
+            location.pathname.startsWith('/guide')
+              ? 'bg-[#0f3b7d] text-white border-[#0f3b7d]'
+              : 'bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-[#0f3b7d] border-slate-200'
+          }`}
+        >
+          <HelpCircle className="w-4 h-4" />
+        </button>
 
         {/* Mobile: chỉ hiển thị ảnh Avatar gọn, không dropdown */}
         <div className="lg:hidden w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs uppercase shadow-xs shrink-0">

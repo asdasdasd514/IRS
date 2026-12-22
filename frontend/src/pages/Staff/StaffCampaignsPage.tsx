@@ -360,63 +360,16 @@ export function StaffCampaignsPage() {
     });
   };
 
-  // Kiểm tra cán bộ có được phân công trong chiến dịch hay không
-  const isUserAssignedToCamp = (camp: any, targetUser: any): boolean => {
-    if (!targetUser) return false;
-    const userName = String(targetUser.full_name || targetUser.name || targetUser.username || '').toLowerCase().trim();
-
-    // 1. Trưởng đoàn
-    const leaderName = String(camp.team?.leader_name || '').toLowerCase().trim();
-    if (leaderName && userName && (leaderName === userName || leaderName.includes(userName) || userName.includes(leaderName))) {
-      return true;
-    }
-
-    // 2. Thành viên đoàn (team.members)
-    if (isStaffAssigned(camp.team?.members, targetUser)) {
-      return true;
-    }
-
-    // 3. Phân công từng điểm dừng (stop_assignments)
-    if (camp.team?.stop_assignments && typeof camp.team.stop_assignments === 'object') {
-      const hasInStop = Object.values(camp.team.stop_assignments).some((list) =>
-        isStaffAssigned(list as any[], targetUser)
-      );
-      if (hasInStop) return true;
-    }
-
-    // 4. Điểm xuất phát (start_point.assigned_staff)
-    if (isStaffAssigned(camp.start_point?.assigned_staff, targetUser)) {
-      return true;
-    }
-
-    // 5. Điểm đến mục tiêu (destinations[...].assigned_staff)
-    if (Array.isArray(camp.destinations)) {
-      const hasInDest = camp.destinations.some((d: any) =>
-        isStaffAssigned(d.assigned_staff, targetUser)
-      );
-      if (hasInDest) return true;
-    }
-
-    return false;
-  };
-
-  // Lọc các chiến dịch: Ai được phân công trong chiến dịch đó thì bên tổng quan chiến dịch sẽ hiển thị chiến dịch đó
+  // Hiển thị tất cả chiến dịch đã lên lịch / đang triển khai / hoàn thành (không bắt buộc phân bổ người)
   const allocatedCampaignsForStaff = useMemo(() => {
     if (!campaigns || campaigns.length === 0) return [];
 
     return campaigns.filter((camp) => {
-      // Phải là chiến dịch có phân bổ đoàn/điểm đến hoặc có trạng thái đã phân bổ/đang chạy/hoàn thành
       const hasTeam = Boolean(camp.team && (camp.team.leader_name || camp.team.members?.length > 0 || camp.team.stop_assignments));
       const isAllocatedStatus = ['assigned', 'deployed', 'active', 'completed'].includes(camp.status);
-      if (!hasTeam && !isAllocatedStatus) return false;
-
-      // Nếu là Admin: hiển thị tất cả các chiến dịch đã phân bổ trong hệ thống
-      if (isAdmin) return true;
-
-      // Nếu là Cán bộ: CHỈ hiển thị những chiến dịch mà cán bộ đó được phân công
-      return isUserAssignedToCamp(camp, user);
+      return hasTeam || isAllocatedStatus;
     });
-  }, [campaigns, user, isAdmin]);
+  }, [campaigns]);
 
   // Số lượng chuyến đi theo từng tab
   const deployingCount = useMemo(() => {
@@ -664,14 +617,14 @@ export function StaffCampaignsPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 animate-fade-in pb-12">
+    <div className="p-3 sm:p-6 lg:p-8 space-y-3 sm:space-y-6 animate-fade-in pb-12">
       {/* 1. Header Banner & Profile Card */}
       {/* 3. Bố cục chính: Cột trái Danh sách Chiến dịch & Cột phải Bản đồ tương tác */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-start">
         {/* CỘT DANH SÁCH CHIẾN DỊCH & ĐỊA ĐIỂM (5 CỘT TRÊN DESKTOP, NẰM DƯỚI BẢN ĐỒ TRÊN MOBILE) */}
-        <div className={`${currentCampaign ? 'lg:col-span-5' : 'lg:col-span-12 w-full'} order-2 lg:order-1 space-y-4`}>
+        <div className={`${currentCampaign ? 'lg:col-span-5' : 'lg:col-span-12 w-full'} order-2 lg:order-1 space-y-2.5 sm:space-y-4`}>
           {/* TAB CHUYỂN ĐỔI: TRIỂN KHAI | HOÀN THÀNH */}
-          <div className="bg-white p-1.5 rounded-[5px] border border-slate-200/80 shadow-xs flex gap-1.5">
+          <div className="bg-white p-1 sm:p-1.5 rounded-[5px] border border-slate-200/80 shadow-xs flex gap-1 sm:gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -680,7 +633,7 @@ export function StaffCampaignsPage() {
                 setExpandedCampaignId(null);
                 setActiveStop(null);
               }}
-              className={`flex-1 py-2.5 px-3 rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+              className={`flex-1 py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
                 activeTab === 'deploying'
                   ? 'bg-[#0f3b7d] text-white shadow-xs'
                   : 'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -706,7 +659,7 @@ export function StaffCampaignsPage() {
                 setExpandedCampaignId(null);
                 setActiveStop(null);
               }}
-              className={`flex-1 py-2.5 px-3 rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+              className={`flex-1 py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-[5px] text-xs font-bold transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
                 activeTab === 'completed'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -726,8 +679,8 @@ export function StaffCampaignsPage() {
           </div>
 
           {/* Thanh tìm kiếm & Dropdown chọn chiến dịch */}
-          <div className="bg-white p-3.5 rounded-[5px] border border-slate-200/80 shadow-xs space-y-3">
-            <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+          <div className="bg-white p-2.5 sm:p-3.5 rounded-[5px] border border-slate-200/80 shadow-xs space-y-2 sm:space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
               {/* Dropdown chọn chiến dịch (Bên trái) */}
               <div className="sm:w-72 shrink-0">
                 <SearchableSelect
@@ -742,12 +695,12 @@ export function StaffCampaignsPage() {
                     }
                   }}
                   clearValue=""
-                  placeholder={`Chọn xem bản đồ (${activeTab === 'deploying' ? 'Đang triển khai' : 'Đã hoàn thành'})...`}
+                  placeholder={`Chọn bản đồ (${activeTab === 'deploying' ? 'Đang triển khai' : 'Hoàn thành'})...`}
                   searchPlaceholder="Tìm chuyến đi..."
                   options={[
                     {
                       value: '',
-                      label: `Chọn xem bản đồ (${activeTab === 'deploying' ? 'Đang triển khai' : 'Đã hoàn thành'})...`,
+                      label: `Chọn bản đồ (${activeTab === 'deploying' ? 'Đang triển khai' : 'Hoàn thành'})...`,
                     },
                     ...filteredCampaigns.map((camp) => {
                       const cId = camp.id || camp._id;
@@ -760,7 +713,7 @@ export function StaffCampaignsPage() {
                       };
                     }),
                   ]}
-                  buttonClassName="py-2 bg-blue-50/80 border-blue-200 text-[#0f3b7d] font-semibold"
+                  buttonClassName="py-1.5 sm:py-2 bg-blue-50/80 border-blue-200 text-[#0f3b7d] font-semibold"
                 />
               </div>
 
@@ -769,10 +722,10 @@ export function StaffCampaignsPage() {
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Tìm tên chiến dịch, mã chuyến, tên trường..."
+                  placeholder="Tìm chiến dịch, mã, trường..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3.5 py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition"
+                  className="w-full pl-9 pr-3 py-1.5 sm:py-2 text-xs rounded-[5px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition"
                 />
               </div>
             </div>
@@ -855,9 +808,9 @@ export function StaffCampaignsPage() {
                     {/* Header Thẻ Chiến dịch */}
                     <div
                       onClick={() => handleSelectCampaign(cId)}
-                      className="p-3.5 cursor-pointer hover:bg-slate-50/60 transition"
+                      className="p-2.5 sm:p-3.5 cursor-pointer hover:bg-slate-50/60 transition"
                     >
-                      <div className="flex items-start justify-between gap-2 mb-2">
+                      <div className="flex items-start justify-between gap-2 mb-1.5">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap mb-1">
                             {(camp.trip_code || camp.deployed_trip_id) && (
@@ -924,7 +877,7 @@ export function StaffCampaignsPage() {
                       </div>
 
                       {/* Thông số chuyến đi */}
-                      <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 pt-2 border-t border-slate-100">
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs text-slate-600 pt-1.5 border-t border-slate-100">
                         <div className="flex items-center gap-1.5 text-[11px]">
                           <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate">
@@ -941,7 +894,7 @@ export function StaffCampaignsPage() {
                         <div className="flex items-center gap-1.5 text-[11px]">
                           <Route className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span className="truncate">
-                            {destinations.length} điểm trường • {camp.estimated_distance_km ? `${camp.estimated_distance_km}km` : 'Đang tính'}
+                            {destinations.length} trường • {camp.estimated_distance_km ? `${camp.estimated_distance_km}km` : 'Đang tính'}
                           </span>
                         </div>
 
@@ -951,20 +904,6 @@ export function StaffCampaignsPage() {
                             <span className="truncate font-semibold text-slate-700">Xe: {camp.team.vehicle_plate}</span>
                           </div>
                         )}
-
-                        <div
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(cId);
-                          }}
-                          className="flex items-center gap-1.5 text-[11px] cursor-pointer hover:text-[#0f3b7d] transition"
-                          title="Bấm để xem danh sách thành viên đoàn"
-                        >
-                          <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="truncate">
-                            Đoàn: {members.length > 0 ? `${members.length} người` : 'Chưa xếp'}
-                          </span>
-                        </div>
                       </div>
                     </div>
 
@@ -976,16 +915,18 @@ export function StaffCampaignsPage() {
                           e.stopPropagation();
                           toggleExpand(cId);
                         }}
-                        className="w-full px-3.5 py-2 flex items-center justify-between text-[11px] font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 transition cursor-pointer"
+                        className="w-full px-2.5 sm:px-3.5 py-1.5 sm:py-2 flex items-center justify-between text-[11px] font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 transition cursor-pointer"
                       >
-                        <span className="flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-blue-600" />
-                          Xem thành viên đoàn & các điểm dừng ({destinations.length + (camp.start_point ? 1 : 0)})
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span className="truncate">
+                            Đoàn ({members.length > 0 ? members.length : 0}) &amp; điểm dừng ({destinations.length + (camp.start_point ? 1 : 0)})
+                          </span>
                         </span>
                         {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 text-slate-400" />
+                          <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
                         ) : (
-                          <ChevronDown className="w-4 h-4 text-slate-400" />
+                          <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
                         )}
                       </button>
 
@@ -1172,7 +1113,7 @@ export function StaffCampaignsPage() {
                     </div>
 
                     {/* Footer Thao tác Thẻ */}
-                    <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="px-2.5 sm:px-3.5 py-2 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -1183,7 +1124,7 @@ export function StaffCampaignsPage() {
                             }, 60);
                           }
                         }}
-                        className={`text-xs font-bold flex items-center gap-1.5 py-1 px-2.5 rounded-[5px] transition cursor-pointer ${
+                        className={`text-[11px] sm:text-xs font-bold flex items-center gap-1 py-1 px-2 rounded-[5px] transition cursor-pointer ${
                           isSelected
                             ? 'bg-[#0f3b7d] text-white'
                             : 'text-[#0f3b7d] hover:text-[#0c2f64] hover:bg-blue-50'
@@ -1199,7 +1140,7 @@ export function StaffCampaignsPage() {
                         <button
                           type="button"
                           onClick={() => navigate(`/reports?campaign_id=${camp.id || camp._id}`)}
-                          className="px-2.5 py-1 rounded-[5px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                          className="px-2 sm:px-2.5 py-1 rounded-[5px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] sm:text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                           title="Xem báo cáo chuyến đi và xuất file Excel"
                         >
                           <FileSpreadsheet className="w-3 h-3 text-emerald-600" />
