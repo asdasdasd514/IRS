@@ -1,6 +1,6 @@
 """
 IRS Admissions System - MCP Server (Model Context Protocol)
-Cho phép AI Agent kết nối qua HTTP (/mcp) để tra cứu dữ liệu và điều khiển hệ thống IRS.
+Cho phép AI Agent kết nối qua HTTP (/mcp) để tra cứu dữ liệu và toàn quyền điều khiển hệ thống IRS.
 """
 
 from datetime import datetime, timezone
@@ -12,14 +12,15 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from app.core.database import get_database
 from app.services.routing_service import routing_service
+from app.services.trip_service import trip_service
 
 irs_mcp = MCPServer(
     name="irs-admissions",
     title="IRS Admissions MCP Server",
     description=(
-        "Cổng MCP của Hệ thống Tuyển sinh Lưu động IRS: "
-        "tra cứu trường THPT, chiến dịch, lộ trình tối ưu Valhalla, "
-        "tiến độ check-in thực địa và phiếu khảo sát học sinh."
+        "Cổng MCP toàn quyền điều khiển Hệ thống Tuyển sinh Lưu động IRS: "
+        "quản lý trường/địa điểm, nhân sự, chiến dịch, tối ưu lộ trình Valhalla, "
+        "phân bổ chuyến đi, check-in thực địa và tra cứu phiếu khảo sát học sinh."
     ),
     version="2.0.0",
 )
@@ -35,6 +36,10 @@ def _clean_doc(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
             out[k] = v.isoformat()
     return out
 
+
+# =============================================================================
+# 1. TRƯỜNG HỌC / ĐỊA ĐIỂM (SCHOOLS / LOCATIONS)
+# =============================================================================
 
 @irs_mcp.tool()
 async def list_schools(search: str = "", limit: int = 20) -> Dict[str, Any]:
@@ -54,12 +59,131 @@ async def list_schools(search: str = "", limit: int = 20) -> Dict[str, Any]:
             "address": d.get("address"),
             "lat": d.get("lat"),
             "lng": d.get("lng"),
+            "contact_name": d.get("contact_name"),
+            "contact_phone": d.get("contact_phone"),
             "total_visits": d.get("total_visits", 0),
         }
         for d in docs
     ]
     return {"count": len(items), "schools": items}
 
+
+@irs_mcp.tool()
+async def create_school(
+    name: str,
+    address: str,
+    lat: float,
+    lng: float,
+    code: str = "",
+    contact_name: str = "",
+    contact_phone: str = "",
+    notes: str = "",
+) -> Dict[str, Any]:
+    """Thêm mới một trường THPT / địa điểm vào hệ thống IRS."""
+    if not name.strip():
+        return {"error": "Tên địa điểm không được để trống."}
+    db = get_database()
+    now = datetime.now(timezone.utc)
+    school_id = str(uuid.uuid4())
+    auto_code = code.strip() or f"SCH-{school_id[:6].upper()}"
+    doc = {
+        "id": school_id,
+        "code": auto_code,
+        "name": name.strip(),
+        "address": address.strip(),
+        "lat": float(lat),
+        "lng": float(lng),
+        "contact_name": contact_name.strip() or None,
+        "contact_phone": contact_phone.strip() or None,
+        "notes": notes.strip() or None,
+        "total_visits": 0,
+        "is_deleted": False,
+        "created_at": now,
+        "updated_at": now,
+    }
+    await db.schools.insert_one(doc)
+    return {"success": True, "school_id": school_id, "code": auto_code, "name": doc["name"]}
+
+
+@irs_mcp.tool()
+async def update_school(
+    school_id: str,
+    name: Optional[str] = None,
+    address: Optional[str] = None,
+    lat: Optional[float] = None,
+    lng: Optional[float] = None,
+    contact_name: Optional[str] = None,
+    contact_phone: Optional[str] = None,
+    notes: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Cập nhật thông tin một trường / địa điểm theo school_id."""
+    db = get_database()
+    updates: Dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    if name is not None:
+        updates["name"] = name.strip()
+    if address is not None:
+        updates["address"] = address.strip()
+    if lat is not None:
+        updates["lat"] = float(lat)
+    if lng is not None:
+        updates["lng"] = float(lng)
+    if contact_name is not None:
+        updates["contact_name"] = contact_name.strip()
+    if contact_phone is not None:
+        updates["contact_phone"] = contact_phone.strip()
+    if notes is not None:
+        updates["notes"] = notes.strip()
+
+    res = await db.schools.update_one({"id": school_id, "is_deleted": {"$ne": True}}, {"$set": updates})
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy địa điểm '{school_id}'"}
+    return {"success": True, "school_id": school_id}
+
+
+@irs_mcp.tool()
+async def delete_school(school_id: str) -> Dict[str, Any]:
+    """Xóa mềm một trường / địa điểm theo school_id."""
+    db = get_database()
+    res = await db.schools.update_one(
+        {"id": school_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_deleted": True, "updated_at": datetime.now(timezone.utc)}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy địa điểm '{school_id}'"}
+    return {"success": True, "school_id": school_id}
+
+
+# =============================================================================
+# 2. NHÂN SỰ (STAFF)
+# =============================================================================
+
+@irs_mcp.tool()
+async def list_staff(search: str = "", limit: int = 50) -> Dict[str, Any]:
+    """Liệt kê danh sách nhân sự trong hệ thống để xem hoặc phân công chuyến đi."""
+    db = get_database()
+    query: Dict[str, Any] = {"is_deleted": {"$ne": True}, "is_active": {"$ne": False}}
+    if search.strip():
+        pattern = {"$regex": search.strip(), "$options": "i"}
+        query["$or"] = [{"full_name": pattern}, {"username": pattern}, {"email": pattern}]
+    safe_limit = max(1, min(int(limit), 100))
+    docs = await db.users.find(query).sort("full_name", 1).to_list(length=safe_limit)
+    items = [
+        {
+            "id": d.get("id"),
+            "username": d.get("username"),
+            "full_name": d.get("full_name") or d.get("name") or d.get("username"),
+            "email": d.get("email"),
+            "role": d.get("role"),
+            "phone": d.get("phone"),
+        }
+        for d in docs
+    ]
+    return {"count": len(items), "staff": items}
+
+
+# =============================================================================
+# 3. CHIẾN DỊCH & LỘ TRÌNH (CAMPAIGNS & ROUTING)
+# =============================================================================
 
 @irs_mcp.tool()
 async def list_campaigns(search: str = "", status: str = "", limit: int = 20) -> Dict[str, Any]:
@@ -229,6 +353,154 @@ async def create_campaign(
 
 
 @irs_mcp.tool()
+async def update_campaign(
+    campaign_id: str,
+    name: Optional[str] = None,
+    description: Optional[str] = None,
+    status: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Cập nhật tên, mô tả hoặc trạng thái chiến dịch theo campaign_id."""
+    db = get_database()
+    updates: Dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    if name is not None:
+        updates["name"] = name.strip()
+    if description is not None:
+        updates["description"] = description.strip()
+    if status is not None:
+        updates["status"] = status.strip()
+
+    res = await db.campaigns.update_one({"id": campaign_id, "is_deleted": {"$ne": True}}, {"$set": updates})
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy chiến dịch '{campaign_id}'"}
+    return {"success": True, "campaign_id": campaign_id}
+
+
+@irs_mcp.tool()
+async def delete_campaign(campaign_id: str) -> Dict[str, Any]:
+    """Xóa mềm chiến dịch và các chuyến đi liên quan theo campaign_id."""
+    db = get_database()
+    now = datetime.now(timezone.utc)
+    res = await db.campaigns.update_one(
+        {"id": campaign_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_deleted": True, "updated_at": now}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy chiến dịch '{campaign_id}'"}
+    await db.admission_trips.update_many(
+        {"campaign_id": campaign_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_deleted": True, "updated_at": now}},
+    )
+    await db.campaign_waypoints.update_many(
+        {"campaign_id": campaign_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_deleted": True, "updated_at": now}},
+    )
+    return {"success": True, "campaign_id": campaign_id}
+
+
+# =============================================================================
+# 4. PHÂN BỔ & TRIỂN KHAI CHUYẾN ĐI (TRIPS & CHECK-IN)
+# =============================================================================
+
+@irs_mcp.tool()
+async def allocate_trip(
+    campaign_id: str,
+    start_date: str,
+    end_date: str = "",
+    staff_ids: Optional[List[str]] = None,
+    trip_name: str = "",
+) -> Dict[str, Any]:
+    """Phân công nhân sự vào chiến dịch và tạo chuyến đi triển khai thực địa (start_date định dạng YYYY-MM-DD)."""
+    db = get_database()
+    camp = await db.campaigns.find_one({"id": campaign_id, "is_deleted": {"$ne": True}})
+    if not camp:
+        return {"error": f"Không tìm thấy chiến dịch '{campaign_id}'"}
+
+    assigned_staff: List[Dict[str, Any]] = []
+    if staff_ids:
+        users = await db.users.find({"id": {"$in": staff_ids}, "is_deleted": {"$ne": True}}).to_list(length=50)
+        assigned_staff = [
+            {
+                "id": u.get("id"),
+                "name": u.get("full_name") or u.get("username"),
+                "email": u.get("email"),
+                "phone": u.get("phone"),
+            }
+            for u in users
+        ]
+
+    now = datetime.now(timezone.utc)
+    trip_id = str(uuid.uuid4())
+    trip_code = f"TRIP-{campaign_id[:6].upper()}-01"
+    resolved_name = trip_name.strip() or f"Chuyến đi: {camp.get('name')}"
+    destinations = camp.get("destinations") or []
+    start_pt = camp.get("start_point") or {}
+
+    trip_doc = {
+        "id": trip_id,
+        "trip_code": trip_code,
+        "campaign_id": campaign_id,
+        "name": resolved_name,
+        "status": "pending",
+        "start_date": start_date.strip(),
+        "end_date": (end_date.strip() or start_date.strip()),
+        "start_point": start_pt,
+        "current_lat": start_pt.get("lat"),
+        "current_lng": start_pt.get("lng"),
+        "destinations": destinations,
+        "route_geometry": camp.get("route_geometry") or "",
+        "estimated_distance_km": camp.get("estimated_distance_km") or 0,
+        "estimated_duration_minutes": camp.get("estimated_duration_minutes") or 0,
+        "team": {"staff": assigned_staff},
+        "is_deleted": False,
+        "created_at": now,
+        "updated_at": now,
+    }
+    await db.admission_trips.insert_one(trip_doc)
+
+    cw_docs = []
+    for idx, dest in enumerate(destinations):
+        cw_docs.append({
+            "id": str(uuid.uuid4()),
+            "trip_id": trip_id,
+            "campaign_id": campaign_id,
+            "school_id": dest.get("school_id") or dest.get("id"),
+            "name": dest.get("name"),
+            "address": dest.get("address"),
+            "lat": dest.get("lat"),
+            "lng": dest.get("lng"),
+            "type": "SCHOOL",
+            "visit_order": idx + 1,
+            "preferred_visit_time": dest.get("preferred_visit_time"),
+            "estimated_arrival_time": dest.get("estimated_arrival_time"),
+            "departure_time": dest.get("departure_time"),
+            "visit_duration_minutes": dest.get("visit_duration_minutes") if dest.get("visit_duration_minutes") is not None else 0,
+            "assigned_staff": assigned_staff,
+            "is_visited": False,
+            "visited_at": None,
+            "tickets": [],
+            "visit_logs": [],
+            "is_deleted": False,
+            "created_at": now,
+            "updated_at": now,
+        })
+    if cw_docs:
+        await db.campaign_waypoints.insert_many(cw_docs)
+
+    await db.campaigns.update_one(
+        {"id": campaign_id},
+        {"$set": {"status": "scheduled", "start_date": start_date.strip(), "end_date": (end_date.strip() or start_date.strip()), "assigned_staff": assigned_staff, "updated_at": now}},
+    )
+    return {
+        "success": True,
+        "trip_id": trip_id,
+        "trip_code": trip_code,
+        "name": resolved_name,
+        "assigned_staff_count": len(assigned_staff),
+        "total_stops": len(cw_docs),
+    }
+
+
+@irs_mcp.tool()
 async def list_trips(status: str = "", limit: int = 20) -> Dict[str, Any]:
     """Liệt kê các chuyến đi triển khai thực địa và tiến độ check-in."""
     db = get_database()
@@ -257,7 +529,7 @@ async def list_trips(status: str = "", limit: int = 20) -> Dict[str, Any]:
 
 @irs_mcp.tool()
 async def get_trip_status(trip_id: str) -> Dict[str, Any]:
-    """Xem chi tiết các điểm dừng và trạng thái check-in của một chuyến đi theo trip_id."""
+    """Xem chi tiết các điểm dừng (kèm waypoint_id) và trạng thái check-in của một chuyến đi."""
     db = get_database()
     trip = await db.admission_trips.find_one({"id": trip_id, "is_deleted": {"$ne": True}})
     if not trip:
@@ -265,6 +537,7 @@ async def get_trip_status(trip_id: str) -> Dict[str, Any]:
     wps = await db.campaign_waypoints.find({"trip_id": trip_id, "is_deleted": {"$ne": True}}).sort("visit_order", 1).to_list(length=200)
     stops = [
         {
+            "waypoint_id": w.get("id"),
             "order": w.get("visit_order"),
             "name": w.get("name"),
             "address": w.get("address"),
@@ -282,6 +555,63 @@ async def get_trip_status(trip_id: str) -> Dict[str, Any]:
         "stops": stops,
     }
 
+
+@irs_mcp.tool()
+async def update_trip_status(trip_id: str, status: str) -> Dict[str, Any]:
+    """Đổi trạng thái chuyến đi (pending, in_progress, completed, cancelled)."""
+    valid = {"pending", "in_progress", "completed", "cancelled"}
+    st = status.strip().lower()
+    if st not in valid:
+        return {"error": f"Trạng thái không hợp lệ. Chỉ chấp nhận: {', '.join(sorted(valid))}"}
+    db = get_database()
+    res = await db.admission_trips.update_one(
+        {"id": trip_id, "is_deleted": {"$ne": True}},
+        {"$set": {"status": st, "updated_at": datetime.now(timezone.utc)}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy chuyến đi '{trip_id}'"}
+    return {"success": True, "trip_id": trip_id, "status": st}
+
+
+@irs_mcp.tool()
+async def delete_trip(trip_id: str) -> Dict[str, Any]:
+    """Xóa mềm một chuyến đi và các điểm dừng của chuyến đi đó."""
+    db = get_database()
+    now = datetime.now(timezone.utc)
+    res = await db.admission_trips.update_one(
+        {"id": trip_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_deleted": True, "updated_at": now}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy chuyến đi '{trip_id}'"}
+    await db.campaign_waypoints.update_many(
+        {"trip_id": trip_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_deleted": True, "updated_at": now}},
+    )
+    return {"success": True, "trip_id": trip_id}
+
+
+@irs_mcp.tool()
+async def check_in_stop(trip_id: str, waypoint_id: str) -> Dict[str, Any]:
+    """Đánh dấu check-in tại một điểm dừng (waypoint_id) trong chuyến đi và tự tính lại lịch trình các điểm còn lại."""
+    db = get_database()
+    now = datetime.now(timezone.utc)
+    res = await db.campaign_waypoints.update_one(
+        {"id": waypoint_id, "trip_id": trip_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_visited": True, "visited_at": now, "updated_at": now}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy điểm dừng '{waypoint_id}' trong chuyến '{trip_id}'"}
+    try:
+        await trip_service.recalculate_trip_schedule(db, trip_id)
+    except Exception:
+        pass
+    return {"success": True, "trip_id": trip_id, "waypoint_id": waypoint_id, "visited_at": now.isoformat()}
+
+
+# =============================================================================
+# 5. KHẢO SÁT HỌC SINH (SURVEYS)
+# =============================================================================
 
 @irs_mcp.tool()
 async def query_surveys(
@@ -331,3 +661,173 @@ def build_mcp_asgi_app():
         json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
+
+
+# =============================================================================
+# 6. QUẢN LÝ TÀI KHOẢN, HOÀN TÁC CHECK-IN, THÊM KHẢO SÁT, GHI CHÚ, ZALO & LOGS
+# =============================================================================
+
+@irs_mcp.tool()
+async def toggle_user_lock(user_id: str, lock: bool) -> Dict[str, Any]:
+    """Khóa (lock=True) hoặc mở khóa (lock=False) một tài khoản người dùng theo user_id."""
+    db = get_database()
+    res = await db.users.update_one(
+        {"id": user_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_active": not bool(lock), "updated_at": datetime.now(timezone.utc)}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy tài khoản '{user_id}'"}
+    return {"success": True, "user_id": user_id, "is_active": not bool(lock)}
+
+
+@irs_mcp.tool()
+async def update_user_role(user_id: str, role: str) -> Dict[str, Any]:
+    """Đổi vai trò tài khoản ('admin' hoặc 'staff') theo user_id."""
+    r = role.strip().lower()
+    if r not in {"admin", "staff"}:
+        return {"error": "Vai trò chỉ chấp nhận 'admin' hoặc 'staff'."}
+    db = get_database()
+    res = await db.users.update_one(
+        {"id": user_id, "is_deleted": {"$ne": True}},
+        {"$set": {"role": r, "is_admin": r == "admin", "updated_at": datetime.now(timezone.utc)}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy tài khoản '{user_id}'"}
+    return {"success": True, "user_id": user_id, "role": r}
+
+
+@irs_mcp.tool()
+async def undo_check_in_stop(trip_id: str, waypoint_id: str) -> Dict[str, Any]:
+    """Hoàn tác check-in tại một điểm dừng và tính lại lịch trình các điểm còn lại."""
+    db = get_database()
+    now = datetime.now(timezone.utc)
+    res = await db.campaign_waypoints.update_one(
+        {"id": waypoint_id, "trip_id": trip_id, "is_deleted": {"$ne": True}},
+        {"$set": {"is_visited": False, "visited_at": None, "updated_at": now}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy điểm dừng '{waypoint_id}' trong chuyến '{trip_id}'"}
+    try:
+        await trip_service.recalculate_trip_schedule(db, trip_id)
+    except Exception:
+        pass
+    return {"success": True, "trip_id": trip_id, "waypoint_id": waypoint_id, "is_visited": False}
+
+
+@irs_mcp.tool()
+async def add_survey_record(
+    waypoint_id: str,
+    student_name: str,
+    phone: str,
+    grade: str = "Khối 12",
+    interested_majors: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Thêm mới một phiếu khảo sát học sinh vào điểm dừng (waypoint_id)."""
+    if not student_name.strip() or not phone.strip():
+        return {"error": "Cần nhập họ tên học sinh và số điện thoại."}
+    db = get_database()
+    now = datetime.now(timezone.utc)
+    ticket = {
+        "id": str(uuid.uuid4()),
+        "student_name": student_name.strip(),
+        "phone": phone.strip(),
+        "grade": grade.strip() or "Khối 12",
+        "interested_majors": [m.strip() for m in (interested_majors or []) if m.strip()],
+        "source": "mcp_ai",
+        "created_at": now,
+    }
+    res = await db.campaign_waypoints.update_one(
+        {"id": waypoint_id, "is_deleted": {"$ne": True}},
+        {"$push": {"tickets": ticket}, "$set": {"updated_at": now}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy điểm dừng '{waypoint_id}'"}
+    return {"success": True, "waypoint_id": waypoint_id, "ticket_id": ticket["id"], "student_name": ticket["student_name"]}
+
+
+@irs_mcp.tool()
+async def list_notes(school_id: str = "", limit: int = 20) -> Dict[str, Any]:
+    """Xem danh sách ghi chú thực địa tại các trường (tùy chọn lọc theo school_id)."""
+    db = get_database()
+    q: Dict[str, Any] = {"is_deleted": {"$ne": True}}
+    if school_id.strip():
+        q["id"] = school_id.strip()
+    schools = await db.schools.find(q).to_list(length=200)
+    notes: List[Dict[str, Any]] = []
+    safe_limit = max(1, min(int(limit), 100))
+    for s in schools:
+        for fn in (s.get("field_notes") or []):
+            notes.append({
+                "note_id": fn.get("id"),
+                "school_id": s.get("id"),
+                "school_name": s.get("name"),
+                "category": fn.get("category") or "Ghi chú",
+                "content": fn.get("content"),
+                "author_name": fn.get("author_name"),
+                "created_at": fn.get("created_at").isoformat() if isinstance(fn.get("created_at"), datetime) else fn.get("created_at"),
+            })
+            if len(notes) >= safe_limit:
+                return {"count": len(notes), "notes": notes}
+    return {"count": len(notes), "notes": notes}
+
+
+@irs_mcp.tool()
+async def create_note(
+    school_id: str,
+    content: str,
+    category: str = "Ghi chú",
+    author_name: str = "AI Assistant",
+) -> Dict[str, Any]:
+    """Tạo ghi chú thực địa mới gắn vào hồ sơ trường (school_id)."""
+    if not content.strip():
+        return {"error": "Nội dung ghi chú không được để trống."}
+    db = get_database()
+    now = datetime.now(timezone.utc)
+    note = {
+        "id": str(uuid.uuid4()),
+        "category": category.strip() or "Ghi chú",
+        "content": content.strip(),
+        "author_name": author_name.strip() or "AI Assistant",
+        "created_at": now,
+    }
+    res = await db.schools.update_one(
+        {"id": school_id, "is_deleted": {"$ne": True}},
+        {"$push": {"field_notes": note}, "$set": {"updated_at": now}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy trường '{school_id}'"}
+    return {"success": True, "school_id": school_id, "note_id": note["id"]}
+
+
+@irs_mcp.tool()
+async def get_zalo_status() -> Dict[str, Any]:
+    """Xem trạng thái tổng quan của Zalo Bot (bật/tắt, số nick hoạt động, hàng đợi tin nhắn)."""
+    from app.services.zalo_service import get_zalo_overview
+    overview = await get_zalo_overview()
+    return {"zalo": _clean_doc(overview) if isinstance(overview, dict) else overview}
+
+
+@irs_mcp.tool()
+async def toggle_zalo_bot(enabled: bool) -> Dict[str, Any]:
+    """Bật (enabled=True) hoặc tắt (enabled=False) chế độ tự động gửi tin nhắn của Zalo Bot."""
+    from app.services.zalo_service import update_zalo_config
+    res = await update_zalo_config({"enabled": bool(enabled)})
+    return {"success": True, "enabled": bool(enabled), "config": _clean_doc(res) if isinstance(res, dict) else res}
+
+
+@irs_mcp.tool()
+async def list_zalo_threads(search: str = "", limit: int = 20) -> Dict[str, Any]:
+    """Xem danh sách hộp thư học sinh trên Zalo Bot."""
+    from app.services.zalo_service import list_inbox_threads
+    res = await list_inbox_threads(search=search, limit=max(1, min(int(limit), 100)))
+    return res if isinstance(res, dict) else {"threads": res}
+
+
+@irs_mcp.tool()
+async def list_system_logs(limit: int = 20) -> Dict[str, Any]:
+    """Xem nhật ký hoạt động gần nhất của hệ thống IRS."""
+    db = get_database()
+    safe_limit = max(1, min(int(limit), 100))
+    logs = await db.system_logs.find({}).sort("created_at", -1).to_list(length=safe_limit)
+    items = [_clean_doc(l) for l in logs]
+    return {"count": len(items), "logs": items}
