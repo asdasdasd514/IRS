@@ -3069,8 +3069,8 @@ export function AdminCampaignsPage() {
 
       {isModalOpen && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-            <div className="bg-white rounded-none sm:rounded-lg max-w-5xl w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl border-0 sm:border border-slate-200 animate-slide-up overflow-hidden">
+          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
+            <div className="bg-white rounded-t-2xl sm:rounded-lg max-w-5xl w-full max-h-[88dvh] sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header: Cố định */}
             <div className="px-3.5 py-2.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
               <div className="min-w-0">
@@ -4123,7 +4123,7 @@ export function AdminCampaignsPage() {
             </div>
 
             {/* Footer: Cố định */}
-            <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/80 shrink-0 flex items-center justify-between gap-3">
+            <div className="px-4 py-2.5 sm:px-6 sm:py-4 border-t border-slate-100 bg-slate-50/80 shrink-0 flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={wizardStep === 1 ? () => {
