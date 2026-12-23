@@ -982,7 +982,7 @@ export function AdminLocationsPage() {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Mã trường / địa điểm
+                      Mã
                     </label>
                     <input
                       type="text"
