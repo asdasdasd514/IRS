@@ -833,7 +833,8 @@ export function AdminCampaignsPage() {
     schoolId: string,
     time?: string,
     duration?: number,
-    hoursInput?: string | number
+    hoursInput?: string | number,
+    extraStrings?: { duration_hours_str?: string; duration_mins_str?: string }
   ) => {
     setSelectedDestinations((prev) =>
       prev.map((item) =>
@@ -843,6 +844,7 @@ export function AdminCampaignsPage() {
               preferred_visit_time: time && time.trim() ? time.trim() : undefined,
               visit_duration_minutes: duration !== undefined ? duration : (item.visit_duration_minutes || 60),
               visit_duration_hours: hoursInput !== undefined ? hoursInput : item.visit_duration_hours,
+              ...(extraStrings || {}),
             }
           : item
       )
@@ -3322,55 +3324,93 @@ export function AdminCampaignsPage() {
                                       />
                                     </div>
 
-                                    <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-[5px] px-2 py-1">
-                                      <span className="text-[11px] text-slate-500 font-medium">Ở lại:</span>
-                                      <input
-                                        type="number"
-                                        min="0.1"
-                                        max="24"
-                                        step="0.5"
-                                        value={
-                                          destItem?.visit_duration_hours !== undefined
-                                            ? destItem.visit_duration_hours
-                                            : vDur
-                                            ? Number((vDur / 60).toFixed(2))
-                                            : 1
-                                        }
-                                        onChange={(e) => {
-                                          const valStr = e.target.value;
-                                          if (valStr === '') {
-                                            updateDestinationVisitTime(destItem.school_id, vTime, 60, '');
-                                            return;
-                                          }
-                                          const valNum = parseFloat(valStr);
-                                          if (!isNaN(valNum) && valNum > 0) {
-                                            const mins = Math.max(5, Math.round(valNum * 60));
-                                            updateDestinationVisitTime(destItem.school_id, vTime, mins, valStr);
-                                          } else {
-                                            updateDestinationVisitTime(destItem.school_id, vTime, 60, valStr);
-                                          }
-                                        }}
-                                        onBlur={(e) => {
-                                          const valNum = parseFloat(String(e.target.value));
-                                          if (isNaN(valNum) || valNum <= 0) {
-                                            updateDestinationVisitTime(destItem.school_id, vTime, 60, 1);
-                                          } else {
-                                            const cleanVal = Number(valNum.toFixed(2));
-                                            const mins = Math.max(5, Math.round(cleanVal * 60));
-                                            updateDestinationVisitTime(destItem.school_id, vTime, mins, cleanVal);
-                                          }
-                                        }}
-                                        className="w-12 text-xs font-bold text-slate-800 bg-white border border-slate-200 focus:border-[#0f3b7d] rounded px-1 py-0.5 outline-none text-center transition"
-                                        title="Nhập số giờ làm việc / tư vấn tại trường (ví dụ: 1, 1.5, 2)"
-                                        placeholder="1"
-                                      />
-                                      <span className="text-[11px] text-slate-700 font-bold">giờ</span>
-                                      {vDur > 0 && (
-                                        <span className="text-[10px] text-slate-400 font-medium whitespace-nowrap">
-                                          ({vDur}p)
-                                        </span>
-                                      )}
-                                    </div>
+                                    {(() => {
+                                      const curHours = Math.floor(vDur / 60);
+                                      const curMins = vDur % 60;
+                                      const hoursDisplay =
+                                        destItem?.duration_hours_str !== undefined
+                                          ? destItem.duration_hours_str
+                                          : String(curHours);
+                                      const minsDisplay =
+                                        destItem?.duration_mins_str !== undefined
+                                          ? destItem.duration_mins_str
+                                          : String(curMins);
+                                      return (
+                                        <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-[5px] px-2.5 py-1">
+                                          <span className="text-[11px] text-slate-500 font-medium">Ở lại:</span>
+                                          <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            aria-label="Số giờ ở lại"
+                                            value={hoursDisplay}
+                                            onChange={(e) => {
+                                              const digits = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
+                                              const h = digits === '' ? 0 : Math.min(24, parseInt(digits, 10));
+                                              const m = minsDisplay === '' ? 0 : Math.min(59, parseInt(minsDisplay, 10) || 0);
+                                              const totalMins = h * 60 + m;
+                                              updateDestinationVisitTime(
+                                                destItem.school_id,
+                                                vTime,
+                                                totalMins > 0 ? totalMins : vDur,
+                                                totalMins > 0 ? Number((totalMins / 60).toFixed(2)) : undefined,
+                                                { duration_hours_str: digits }
+                                              );
+                                            }}
+                                            onBlur={() => {
+                                              const h = hoursDisplay === '' ? 0 : Math.min(24, parseInt(hoursDisplay, 10) || 0);
+                                              const m = minsDisplay === '' ? 0 : Math.min(59, parseInt(minsDisplay, 10) || 0);
+                                              const totalMins = h * 60 + m > 0 ? h * 60 + m : 60;
+                                              updateDestinationVisitTime(
+                                                destItem.school_id,
+                                                vTime,
+                                                totalMins,
+                                                Number((totalMins / 60).toFixed(2)),
+                                                { duration_hours_str: undefined, duration_mins_str: undefined }
+                                              );
+                                            }}
+                                            className="w-12 sm:w-14 text-xs font-bold text-slate-800 bg-white border border-slate-200 focus:border-[#0f3b7d] rounded px-2 py-1 outline-none text-center transition"
+                                            placeholder="0"
+                                          />
+                                          <span className="text-[11px] text-slate-700 font-bold">giờ</span>
+                                          <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            aria-label="Số phút ở lại"
+                                            value={minsDisplay}
+                                            onChange={(e) => {
+                                              const digits = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
+                                              const clampedDigits =
+                                                digits !== '' && parseInt(digits, 10) > 59 ? '59' : digits;
+                                              const m = clampedDigits === '' ? 0 : parseInt(clampedDigits, 10);
+                                              const h = hoursDisplay === '' ? 0 : Math.min(24, parseInt(hoursDisplay, 10) || 0);
+                                              const totalMins = h * 60 + m;
+                                              updateDestinationVisitTime(
+                                                destItem.school_id,
+                                                vTime,
+                                                totalMins > 0 ? totalMins : vDur,
+                                                totalMins > 0 ? Number((totalMins / 60).toFixed(2)) : undefined,
+                                                { duration_mins_str: clampedDigits }
+                                              );
+                                            }}
+                                            onBlur={() => {
+                                              const h = hoursDisplay === '' ? 0 : Math.min(24, parseInt(hoursDisplay, 10) || 0);
+                                              const m = minsDisplay === '' ? 0 : Math.min(59, parseInt(minsDisplay, 10) || 0);
+                                              const totalMins = h * 60 + m > 0 ? h * 60 + m : 60;
+                                              updateDestinationVisitTime(
+                                                destItem.school_id,
+                                                vTime,
+                                                totalMins,
+                                                Number((totalMins / 60).toFixed(2)),
+                                                { duration_hours_str: undefined, duration_mins_str: undefined }
+                                              );
+                                            }}
+                                            className="w-12 sm:w-14 text-xs font-bold text-slate-800 bg-white border border-slate-200 focus:border-[#0f3b7d] rounded px-2 py-1 outline-none text-center transition"
+                                            placeholder="0"
+                                          />
+                                          <span className="text-[11px] text-slate-700 font-bold">phút</span>
+                                        </div>
+                                      );
+                                    })()}
 
                                     {vTime ? (
                                       <span className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-[5px] text-[11px] font-semibold">

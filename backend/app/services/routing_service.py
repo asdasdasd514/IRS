@@ -37,13 +37,46 @@ class RoutingService:
             return []
 
         # Cache key làm tròn 3 chữ số thập phân (~100m) để hấp thụ GPS jitter
-        cache_key = "osrm_source0:" + f"{round(origin[0], 3)},{round(origin[1], 3)};" + ";".join(
+        cache_key = "val_source0:" + f"{round(origin[0], 3)},{round(origin[1], 3)};" + ";".join(
             f"{round(p[0], 3)},{round(p[1], 3)}" for p in targets
         )
         cached = distance_matrix_cache.get(cache_key)
         if cached is not None:
             return cached
 
+        # 1. Ưu tiên Valhalla sources_to_targets (OSM mới nhất, chặn phà/đò)
+        try:
+            import httpx
+            val_payload = {
+                "sources": [{"lat": float(origin[0]), "lon": float(origin[1])}],
+                "targets": [{"lat": float(p[0]), "lon": float(p[1])} for p in targets],
+                "costing": "auto",
+                "costing_options": {"auto": {"use_ferry": 0.0}},
+                "units": "km",
+            }
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                v_resp = await client.post(
+                    "https://valhalla1.openstreetmap.de/sources_to_targets",
+                    json=val_payload,
+                    headers={"User-Agent": "IRS-Admissions-App/1.0"},
+                )
+                if v_resp.status_code == 200:
+                    v_data = v_resp.json()
+                    rows = v_data.get("sources_to_targets") or []
+                    if rows and isinstance(rows[0], list):
+                        dist_list = [
+                            float(cell["distance"]) * 1000.0
+                            if isinstance(cell, dict) and cell.get("distance") is not None
+                            else None
+                            for cell in rows[0]
+                        ]
+                        if any(d is not None for d in dist_list):
+                            distance_matrix_cache.set(cache_key, dist_list, ttl=600)
+                            return dist_list
+        except Exception as ve:
+            logger.debug(f"Valhalla single-source table skipped, falling back to OSRM: {ve}")
+
+        # 2. Fallback sang OSRM
         try:
             import httpx
             coords_str = f"{origin[1]},{origin[0]};" + ";".join(f"{p[1]},{p[0]}" for p in targets)
@@ -384,7 +417,7 @@ class RoutingService:
         if len(points) < 2:
             return None
         
-        cache_key = "multi_v3:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
+        cache_key = "multi_v4:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
         cached = directions_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -394,12 +427,16 @@ class RoutingService:
             import urllib.request
             import json
 
-            val_payload = json.dumps({
+            val_body: Dict[str, Any] = {
                 "locations": [{"lat": float(p[0]), "lon": float(p[1])} for p in points],
                 "costing": "auto",
                 "costing_options": {"auto": {"use_ferry": 0.0}},
                 "units": "km",
-            }).encode("utf-8")
+            }
+            if len(points) == 2:
+                val_body["alternates"] = 2
+
+            val_payload = json.dumps(val_body).encode("utf-8")
             val_req = urllib.request.Request(
                 "https://valhalla1.openstreetmap.de/route",
                 data=val_payload,
@@ -412,10 +449,26 @@ class RoutingService:
             with urllib.request.urlopen(val_req, timeout=8) as val_resp:
                 val_data = json.loads(val_resp.read().decode())
 
-            trip = val_data.get("trip") or {}
-            val_legs = trip.get("legs") or []
-            if val_legs:
-                dist_m = float((trip.get("summary") or {}).get("length", 0.0)) * 1000.0
+            candidate_trips = []
+            if isinstance(val_data.get("trip"), dict):
+                candidate_trips.append(val_data["trip"])
+            for alt in val_data.get("alternates") or []:
+                if isinstance(alt, dict) and isinstance(alt.get("trip"), dict):
+                    candidate_trips.append(alt["trip"])
+
+            # Chọn phương án ngắn nhất (đồng bộ với tiêu chí sắp xếp tuyến chính ở Triển khai)
+            best_trip = None
+            best_dist = float("inf")
+            for t in candidate_trips:
+                t_legs = t.get("legs") or []
+                t_dist = float((t.get("summary") or {}).get("length", 0.0)) * 1000.0
+                if t_legs and t_dist > 0 and t_dist < best_dist:
+                    best_dist = t_dist
+                    best_trip = t
+
+            val_legs = (best_trip or {}).get("legs") or []
+            if best_trip and val_legs:
+                dist_m = best_dist
                 all_coords: List[List[float]] = []
                 processed_legs = []
 
@@ -526,11 +579,57 @@ class RoutingService:
         if len(points) < 2:
             return None
 
-        cache_key = "osrm_table:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
+        cache_key = "val_table:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
         cached = distance_matrix_cache.get(cache_key)
         if cached is not None:
             return cached
 
+        # 1. Ưu tiên Valhalla sources_to_targets (OSM mới nhất, chặn phà/đò)
+        try:
+            import urllib.request
+            import json
+
+            locs = [{"lat": float(p[0]), "lon": float(p[1])} for p in points]
+            val_payload = json.dumps({
+                "sources": locs,
+                "targets": locs,
+                "costing": "auto",
+                "costing_options": {"auto": {"use_ferry": 0.0}},
+                "units": "km",
+            }).encode("utf-8")
+            val_req = urllib.request.Request(
+                "https://valhalla1.openstreetmap.de/sources_to_targets",
+                data=val_payload,
+                headers={"Content-Type": "application/json", "User-Agent": "IRS-Admissions-App/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(val_req, timeout=8) as val_resp:
+                val_data = json.loads(val_resp.read().decode())
+
+            rows = val_data.get("sources_to_targets") or []
+            if rows and len(rows) == len(points):
+                distances = []
+                durations = []
+                for row in rows:
+                    d_row = []
+                    t_row = []
+                    for cell in row:
+                        if isinstance(cell, dict) and cell.get("distance") is not None:
+                            dist_m = float(cell["distance"]) * 1000.0
+                            d_row.append(dist_m)
+                            t_row.append(self.calculate_vietnam_travel_duration_seconds(dist_m))
+                        else:
+                            d_row.append(None)
+                            t_row.append(None)
+                    distances.append(d_row)
+                    durations.append(t_row)
+                res = {"distances": distances, "durations": durations}
+                distance_matrix_cache.set(cache_key, res, ttl=600)
+                return res
+        except Exception as ve:
+            logger.warning(f"Valhalla table matrix skipped, falling back to OSRM: {ve}")
+
+        # 2. Fallback sang OSRM
         try:
             import urllib.request
             import json
@@ -706,11 +805,39 @@ class RoutingService:
         Lấy khoảng cách đường bộ thực tế (mét) giữa 2 điểm qua OSRM Route API.
         Dùng cho Dynamic Next-Hop khi OSRM Trip API thất bại.
         """
-        cache_key = f"osrm_dist_v2:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
+        cache_key = f"val_dist:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
         cached = distance_matrix_cache.get(cache_key)
         if cached is not None:
             return cached
 
+        # 1. Ưu tiên Valhalla
+        try:
+            import urllib.request
+            import json
+
+            val_payload = json.dumps({
+                "locations": [{"lat": float(lat1), "lon": float(lng1)}, {"lat": float(lat2), "lon": float(lng2)}],
+                "costing": "auto",
+                "costing_options": {"auto": {"use_ferry": 0.0}},
+                "units": "km",
+            }).encode("utf-8")
+            val_req = urllib.request.Request(
+                "https://valhalla1.openstreetmap.de/route",
+                data=val_payload,
+                headers={"Content-Type": "application/json", "User-Agent": "IRS-Admissions-App/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(val_req, timeout=5) as val_resp:
+                val_data = json.loads(val_resp.read().decode())
+            length_km = (val_data.get("trip") or {}).get("summary", {}).get("length")
+            if length_km is not None:
+                dist_m = float(length_km) * 1000.0
+                distance_matrix_cache.set(cache_key, dist_m, ttl=600)
+                return dist_m
+        except Exception as ve:
+            logger.debug(f"Valhalla pairwise distance skipped, falling back to OSRM: {ve}")
+
+        # 2. Fallback sang OSRM
         try:
             import urllib.request
             import json
@@ -789,7 +916,7 @@ class RoutingService:
         lat1, lng1 = p1
         lat2, lng2 = p2
 
-        cache_key = f"single_leg_v6:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
+        cache_key = f"single_leg_v7:{round(lat1, 4)},{round(lng1, 4)}->{round(lat2, 4)},{round(lng2, 4)}"
         cached = directions_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -803,6 +930,7 @@ class RoutingService:
                 "locations": [{"lat": float(lat1), "lon": float(lng1)}, {"lat": float(lat2), "lon": float(lng2)}],
                 "costing": "auto",
                 "costing_options": {"auto": {"use_ferry": 0.0}},
+                "alternates": 2,
                 "units": "km",
             }).encode("utf-8")
             val_req = urllib.request.Request(
@@ -814,10 +942,25 @@ class RoutingService:
             with urllib.request.urlopen(val_req, timeout=8) as val_resp:
                 val_data = json.loads(val_resp.read().decode())
 
-            trip = val_data.get("trip") or {}
-            legs = trip.get("legs") or []
-            if legs and legs[0].get("shape"):
-                dist_m = float((trip.get("summary") or {}).get("length", 0.0)) * 1000.0
+            candidate_trips = []
+            if isinstance(val_data.get("trip"), dict):
+                candidate_trips.append(val_data["trip"])
+            for alt in val_data.get("alternates") or []:
+                if isinstance(alt, dict) and isinstance(alt.get("trip"), dict):
+                    candidate_trips.append(alt["trip"])
+
+            best_trip = None
+            best_dist = float("inf")
+            for t in candidate_trips:
+                t_legs = t.get("legs") or []
+                t_dist = float((t.get("summary") or {}).get("length", 0.0)) * 1000.0
+                if t_legs and t_legs[0].get("shape") and t_dist > 0 and t_dist < best_dist:
+                    best_dist = t_dist
+                    best_trip = t
+
+            if best_trip:
+                legs = best_trip.get("legs") or []
+                dist_m = best_dist
                 coords = [[float(lat), float(lng)] for lat, lng in polyline.decode(legs[0]["shape"], 6)]
                 if len(coords) >= 2 and dist_m > 0:
                     dur_s = self.calculate_vietnam_travel_duration_seconds(dist_m)

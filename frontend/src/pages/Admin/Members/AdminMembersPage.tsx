@@ -8,7 +8,6 @@ import {
   UserCheck,
   Lock,
   Unlock,
-  Trash2,
   Mail,
   CheckCircle2,
   AlertCircle,
@@ -159,22 +158,6 @@ export function AdminMembersPage() {
       loadUsers();
     } catch (err: any) {
       alert(err.response?.data?.detail || 'Lỗi khi cập nhật trạng thái');
-    }
-  };
-
-  const handleDeleteUser = async (targetUser: User) => {
-    if (targetUser.id === currentUser?.id) {
-      alert('Bạn không thể tự xóa tài khoản quản trị của chính mình.');
-      return;
-    }
-    if (!window.confirm(`Bạn có chắc muốn xóa tài khoản '${targetUser.username}'?`)) {
-      return;
-    }
-    try {
-      await authApi.deleteUser(targetUser.id);
-      loadUsers();
-    } catch (err: any) {
-      alert(err.response?.data?.detail || 'Lỗi khi xóa tài khoản');
     }
   };
 
@@ -378,22 +361,13 @@ export function AdminMembersPage() {
                       Đặt lại MK
                     </button>
                     {!isCurrent && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleActive(u)}
-                          className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded text-[11px] font-bold cursor-pointer"
-                        >
-                          {u.is_active ? 'Khóa' : 'Mở khóa'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteUser(u)}
-                          className="px-2.5 py-1 bg-red-50 text-red-600 border border-red-200 rounded text-[11px] font-bold cursor-pointer"
-                        >
-                          Xóa
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(u)}
+                        className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded text-[11px] font-bold cursor-pointer"
+                      >
+                        {u.is_active ? 'Khóa' : 'Mở khóa'}
+                      </button>
                     )}
                   </div>
                 </div>
@@ -520,13 +494,6 @@ export function AdminMembersPage() {
                                 ) : (
                                   <Unlock className="w-4 h-4 text-emerald-600" />
                                 )}
-                              </button>
-                              <button
-                                onClick={() => handleDeleteUser(u)}
-                                title="Xóa tài khoản"
-                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                              >
-                                <Trash2 className="w-4 h-4" />
                               </button>
                             </>
                           )}

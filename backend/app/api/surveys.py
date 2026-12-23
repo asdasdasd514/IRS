@@ -8,6 +8,7 @@ from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any, Tuple
 
+from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException, status, Depends, Query, Header, UploadFile, File, Form
 from app.core.database import get_database
 from app.schemas.schemas import (
@@ -18,6 +19,7 @@ from app.schemas.schemas import (
     DEFAULT_MAJORS_LIST
 )
 from app.services.school_counter_service import increment_school_tickets
+from app.services.survey_ocr_service import extract_survey_entries
 from app.api.auth import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -1396,4 +1398,216 @@ async def get_all_survey_responses(
             "majors": sorted(all_majors_set)
         },
         "responses": responses
+    }
+
+
+# =========================================================================
+# 5. SCAN PHIẾU KHẢO SÁT GIẤY / TRÍCH XUẤT VĂN BẢN BẰNG AI
+# =========================================================================
+
+class PaperSurveyItemIn(BaseModel):
+    student_name: str = ""
+    phone: str = ""
+    grade: str = ""
+    interested_majors: List[str] = []
+    notes: str = ""
+
+
+class SaveScannedSurveysRequest(BaseModel):
+    trip_id: Optional[str] = None
+    campaign_id: Optional[str] = None
+    waypoint_id: str
+    items: List[PaperSurveyItemIn]
+
+
+@router.get("/surveys/scan-targets")
+async def get_survey_scan_targets(
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Trả về danh sách Chiến dịch và các Điểm trường tương ứng (trip_id + waypoint_id)
+    để chọn nơi lưu khi Scan phiếu khảo sát từ trang Khảo sát.
+    """
+    db = get_database()
+    camps = await db.campaigns.find(
+        {"is_deleted": {"$ne": True}}
+    ).sort("created_at", -1).to_list(length=200)
+
+    trips = await db.admission_trips.find(
+        {"is_deleted": {"$ne": True}}
+    ).sort("created_at", -1).to_list(length=300)
+
+    wps = await db.campaign_waypoints.find(
+        {"is_deleted": {"$ne": True}, "type": {"$ne": "REST_STOP"}}
+    ).to_list(length=1000)
+
+    trips_by_camp: Dict[str, dict] = {}
+    for t in trips:
+        cid = t.get("campaign_id")
+        if cid and cid not in trips_by_camp:
+            trips_by_camp[cid] = t
+
+    wps_by_camp: Dict[str, List[dict]] = {}
+    for w in wps:
+        cid = w.get("campaign_id")
+        if cid:
+            wps_by_camp.setdefault(cid, []).append(w)
+
+    targets = []
+    for c in camps:
+        cid = c.get("id") or str(c.get("_id"))
+        trip = trips_by_camp.get(cid)
+        trip_id = (trip or {}).get("id") or c.get("deployed_trip_id") or cid
+
+        # Ưu tiên lấy từ campaign_waypoints, fallback sang destinations của trip/campaign
+        school_options = []
+        seen_wp = set()
+        for w in wps_by_camp.get(cid, []):
+            wid = w.get("id") or w.get("school_id")
+            if not wid or wid in seen_wp:
+                continue
+            seen_wp.add(wid)
+            school_options.append({
+                "waypoint_id": wid,
+                "school_id": w.get("school_id") or wid,
+                "name": w.get("name") or "Điểm trường",
+                "trip_id": w.get("trip_id") or trip_id,
+            })
+
+        if not school_options:
+            for d in ((trip or {}).get("destinations") or c.get("destinations") or []):
+                if d.get("type") == "REST_STOP":
+                    continue
+                wid = d.get("id") or d.get("school_id")
+                if not wid or wid in seen_wp:
+                    continue
+                seen_wp.add(wid)
+                school_options.append({
+                    "waypoint_id": wid,
+                    "school_id": d.get("school_id") or wid,
+                    "name": d.get("name") or "Điểm trường",
+                    "trip_id": trip_id,
+                })
+
+        if school_options:
+            targets.append({
+                "campaign_id": cid,
+                "campaign_name": c.get("name") or "Chiến dịch",
+                "trip_id": trip_id,
+                "schools": school_options,
+            })
+
+    return {
+        "success": True,
+        "targets": targets,
+        "available_majors": list(DEFAULT_MAJORS_LIST),
+    }
+
+
+@router.post("/surveys/scan-paper")
+async def scan_paper_survey(
+    file: Optional[UploadFile] = File(None),
+    raw_text: Optional[str] = Form(None),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Nhận ảnh chụp phiếu khảo sát giấy hoặc đoạn văn bản copy/dán,
+    dùng Gemini Flash để trích xuất Tên, SĐT, Khối, Ngành quan tâm.
+    """
+    image_bytes = None
+    mime_type = "image/jpeg"
+
+    if file is not None:
+        image_bytes = await file.read()
+        if len(image_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Ảnh quá lớn (tối đa 10MB).")
+        if file.content_type:
+            mime_type = file.content_type
+
+    if not image_bytes and not (raw_text and raw_text.strip()):
+        raise HTTPException(status_code=400, detail="Vui lòng chọn ảnh hoặc dán thông tin cần trích xuất.")
+
+    try:
+        items = await extract_survey_entries(
+            image_bytes=image_bytes,
+            mime_type=mime_type,
+            raw_text=raw_text,
+            majors_list=list(DEFAULT_MAJORS_LIST),
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except RuntimeError as re_err:
+        raise HTTPException(status_code=502, detail=str(re_err))
+    except Exception as e:
+        logger.error(f"Unexpected error scanning paper survey: {e}")
+        raise HTTPException(status_code=500, detail="Không thể phân tích phiếu khảo sát.")
+
+    return {
+        "success": True,
+        "items": items,
+        "available_majors": list(DEFAULT_MAJORS_LIST),
+    }
+
+
+@router.post("/surveys/scan-paper/save")
+async def save_scanned_surveys(
+    payload: SaveScannedSurveysRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Lưu danh sách học sinh đã trích xuất & kiểm tra vào phiếu khảo sát của chuyến đi/chiến dịch.
+    """
+    db = get_database()
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Chưa có dữ liệu học sinh để lưu.")
+
+    wp, col_name = await _resolve_survey_target(
+        db,
+        trip_id=payload.trip_id,
+        waypoint_id=payload.waypoint_id,
+        campaign_id_hint=payload.campaign_id,
+    )
+    if not wp:
+        raise HTTPException(status_code=404, detail="Không tìm thấy điểm trường mục tiêu để lưu phiếu.")
+
+    staff_id = str(current_user.get("id") or current_user.get("_id") or "")
+    staff_name = current_user.get("full_name") or current_user.get("username") or "Cán bộ"
+    username = current_user.get("username") or ""
+    effective_trip_id = payload.trip_id or wp.get("trip_id") or payload.campaign_id or ""
+
+    saved_ids: List[str] = []
+    for item in payload.items:
+        clean_name = (item.student_name or "").strip()
+        clean_phone = clean_phone_number(item.phone or "")
+        if not clean_name and not clean_phone:
+            continue
+        if not clean_name:
+            clean_name = f"Học sinh ({clean_phone})"
+
+        tid = await _persist_survey_ticket(
+            db=db,
+            wp=wp,
+            col_name=col_name,
+            trip_id=effective_trip_id,
+            waypoint_id=payload.waypoint_id,
+            student_name=clean_name,
+            phone=clean_phone,
+            grade=item.grade or "",
+            interested_majors=[m.strip() for m in (item.interested_majors or []) if m.strip()],
+            notes=item.notes or "",
+            source="PAPER_SCAN",
+            collected_by_staff_id=staff_id or None,
+            collected_by_staff_name=staff_name,
+            collected_by_username=username,
+        )
+        saved_ids.append(tid)
+
+    if not saved_ids:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập ít nhất Tên hoặc Số điện thoại.")
+
+    return {
+        "success": True,
+        "saved_count": len(saved_ids),
+        "ticket_ids": saved_ids,
+        "message": f"Đã lưu {len(saved_ids)} phiếu khảo sát thành công.",
     }

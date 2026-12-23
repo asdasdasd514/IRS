@@ -1,10 +1,11 @@
 import React, { useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, RefreshCw, MapPin, Menu, Utensils, Search, X, QrCode, StickyNote, Pencil, History, BarChart3, PlusCircle } from 'lucide-react';
+import { ArrowLeft, RefreshCw, LocateFixed, Menu, Utensils, Search, X, QrCode, StickyNote, Pencil, History, BarChart3, PlusCircle, Camera } from 'lucide-react';
 import polyline from '@mapbox/polyline';
 
 import { MapView, BottomSheet, WaypointInfoModal, TripAuditHistoryModal, QuickNoteModal } from '../../components';
+import { PaperSurveyScanModal } from '../../components/PaperSurveyScanModal';
 import { Portal } from '../../components/common/Portal';
 import { tripApi, ticketApi, reportApi } from '../../services/api';
 import { useAppStore } from '../../store/useAppStore';
@@ -43,6 +44,7 @@ export const TripMapPage: React.FC = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showQuickNoteModal, setShowQuickNoteModal] = useState(false);
+  const [showPaperScanModal, setShowPaperScanModal] = useState(false);
   const [showCreateNextTripModal, setShowCreateNextTripModal] = useState(false);
   const [checkInModalData, setCheckInModalData] = useState<{
     waypoint: Waypoint;
@@ -65,6 +67,7 @@ export const TripMapPage: React.FC = () => {
   const [showVisitedSheet, setShowVisitedSheet] = useState(false);
   const [waypointTickets, setWaypointTickets] = useState<Record<string, number>>({});
   const [centerTrigger, setCenterTrigger] = useState(0);
+  const [followGps, setFollowGps] = useState(false);
 
   // Nearby places (temp markers)
   const [nearbyPlaces, setNearbyPlaces] = useState<Array<{
@@ -581,10 +584,16 @@ export const TripMapPage: React.FC = () => {
     });
   }, [tripId, isTripCompleted, geoLocation, displayWaypoints, checkInMutation, checkInModalData]);
 
-  // Center on current location
+  // Center & Toggle Bám theo GPS
   const handleCenterLocation = useCallback(() => {
     refreshLocation();
-    setCenterTrigger((prev) => prev + 1);
+    setFollowGps((prev) => {
+      const next = !prev;
+      if (next) {
+        setCenterTrigger((c) => c + 1);
+      }
+      return next;
+    });
   }, [refreshLocation]);
 
   // Tìm kiếm quán/chỗ bán đồ ăn theo từ khóa bám sát dọc theo tuyến đường (cách đường <= 250m)
@@ -880,6 +889,8 @@ export const TripMapPage: React.FC = () => {
           onCompleteRestStop={isTripCompleted ? undefined : handleCompleteRestStop}
           onRemoveRestStop={isTripCompleted ? undefined : handleRemoveRestStop}
           centerTrigger={centerTrigger}
+          followGps={followGps}
+          onUserDrag={() => setFollowGps(false)}
           nearbyPlaces={isTripCompleted ? [] : nearbyPlaces}
           onAddPlaceToRoute={isTripCompleted ? undefined : handleAddPlaceToRoute}
         />
@@ -1108,13 +1119,17 @@ export const TripMapPage: React.FC = () => {
             </button>
           )}
 
-          {/* Center on location */}
+          {/* Toggle Bám theo GPS */}
           <button
             onClick={handleCenterLocation}
-            className="bg-white p-2.5 sm:p-3 rounded-full shadow-lg hover:bg-gray-50 active:bg-gray-100"
-            title="Về vị trí của tôi"
+            className={`p-2.5 sm:p-3 rounded-full shadow-lg transition-all cursor-pointer ${
+              followGps
+                ? 'bg-[#0f3b7d] text-white ring-4 ring-blue-200'
+                : 'bg-white hover:bg-gray-50 active:bg-gray-100 text-slate-700'
+            }`}
+            title={followGps ? 'Đang bám theo GPS (bấm để tắt)' : 'Bám theo vị trí GPS'}
           >
-            <MapPin className="w-4 h-4 sm:w-5 sm:h-5 text-slate-700" />
+            <LocateFixed className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
 
           {/* Các nút thao tác thực địa (Ẩn hoàn toàn khi chuyến đi đã hoàn thành) */}
@@ -1127,6 +1142,15 @@ export const TripMapPage: React.FC = () => {
                 title="Mã QR khảo sát"
               >
                 <QrCode className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+
+              {/* Scan Paper Survey Button */}
+              <button
+                onClick={() => setShowPaperScanModal(true)}
+                className="bg-white p-2.5 sm:p-3 rounded-full shadow-lg hover:bg-blue-50 active:bg-blue-100 text-[#0f3b7d] transition cursor-pointer"
+                title="Scan phiếu khảo sát giấy"
+              >
+                <Camera className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
 
               {/* Quick Field Note Button */}
@@ -1542,6 +1566,36 @@ export const TripMapPage: React.FC = () => {
         </div>
         </Portal>
       )}
+      {/* Modal Scan phiếu khảo sát giấy */}
+      {(() => {
+        const schoolWps = (trip?.waypoints || (trip as any)?.destinations || []).filter((w: Waypoint) => w.type !== 'REST_STOP');
+        const activeWp =
+          (nextHop?.waypoint?.type !== 'REST_STOP' ? nextHop?.waypoint : null) ||
+          schoolWps.find((w: Waypoint) => !w.is_visited) ||
+          schoolWps[0];
+        return (
+          <PaperSurveyScanModal
+            isOpen={showPaperScanModal}
+            onClose={() => setShowPaperScanModal(false)}
+            fixedTarget={
+              tripId && activeWp
+                ? {
+                    tripId,
+                    waypointId: activeWp.id,
+                    schoolName: activeWp.name,
+                    campaignId: (trip as any)?.campaign_id,
+                    campaignName: trip?.name,
+                  }
+                : null
+            }
+            onSaved={(count) => {
+              queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
+              setAddSuccessToast(`Đã lưu ${count} phiếu khảo sát!`);
+              setTimeout(() => setAddSuccessToast(null), 3500);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

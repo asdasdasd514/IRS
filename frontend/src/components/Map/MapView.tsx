@@ -133,14 +133,38 @@ function AutoFitBounds({ locations }: { locations: Location[] }) {
   return null;
 }
 
-// Điều hướng êm dịu khi người dùng chủ động bấm "Về vị trí của tôi"
-function PanToLocation({ location, trigger }: { location: Location | null; trigger?: number }) {
+// Điều hướng êm dịu khi người dùng chủ động bấm "Về vị trí của tôi" hoặc bật "Bám theo GPS"
+function PanToLocation({
+  location,
+  trigger,
+  followGps = false,
+  onUserDrag,
+}: {
+  location: Location | null;
+  trigger?: number;
+  followGps?: boolean;
+  onUserDrag?: () => void;
+}) {
   const map = useMap();
+
   useEffect(() => {
-    if (trigger && location && map.getContainer()) {
-      map.flyTo([location.lat, location.lng], 15, { animate: true, duration: 0.8 });
-    }
-  }, [trigger, location, map]);
+    if (!trigger || !location || !map.getContainer()) return;
+    map.flyTo([location.lat, location.lng], Math.max(map.getZoom(), 15), { animate: true, duration: 0.7 });
+  }, [trigger, map]);
+
+  useEffect(() => {
+    if (!followGps || !location || !map.getContainer()) return;
+    map.panTo([location.lat, location.lng], { animate: true, duration: 0.5 });
+  }, [followGps, location?.lat, location?.lng, map]);
+
+  useEffect(() => {
+    if (!followGps || !onUserDrag) return;
+    const handleDragStart = () => onUserDrag();
+    map.on('dragstart', handleDragStart);
+    return () => {
+      map.off('dragstart', handleDragStart);
+    };
+  }, [followGps, onUserDrag, map]);
 
   return null;
 }
@@ -159,9 +183,11 @@ export function MapView({
   onCompleteRestStop,
   onRemoveRestStop,
   centerTrigger,
+  followGps = false,
+  onUserDrag,
   nearbyPlaces = [],
   onAddPlaceToRoute,
-}: MapViewProps & { centerTrigger?: number }) {
+}: MapViewProps & { centerTrigger?: number; followGps?: boolean; onUserDrag?: () => void }) {
   const center: [number, number] = currentLocation
     ? [currentLocation.lat, currentLocation.lng]
     : [10.8231, 106.6297]; // Default: Ho Chi Minh City
@@ -194,7 +220,12 @@ export function MapView({
       />
 
       <AutoFitBounds locations={allLocations} />
-      <PanToLocation location={currentLocation} trigger={centerTrigger} />
+      <PanToLocation
+        location={currentLocation}
+        trigger={centerTrigger}
+        followGps={followGps}
+        onUserDrag={onUserDrag}
+      />
 
       {/* Current location */}
       {currentLocation && (

@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  Camera,
 } from 'lucide-react';
 import { surveyApi } from '../../../services/api';
 import { AnimatedCounter } from '../../../components/common/AnimatedCounter';
@@ -22,11 +23,13 @@ import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../../utils/goo
 import { Portal } from '../../../components/common/Portal';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
 import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
+import { PaperSurveyScanModal } from '../../../components/PaperSurveyScanModal';
 import { formatDateTime } from '../../../utils/formatters';
 
 export function AdminSurveysPage() {
   const googleConnected = useGoogleConnected();
   const [exportingSheet, setExportingSheet] = useState(false);
+  const [showScanModal, setShowScanModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<{
     summary: {
@@ -187,14 +190,14 @@ export function AdminSurveysPage() {
   return (
     <div className="space-y-6 pb-8">
       {/* Top Header */}
-      <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5">
+      <div className="bg-white px-3 py-3 sm:px-5 sm:py-4 rounded-xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d] text-white flex items-center justify-center shadow-xs shrink-0">
               <ClipboardCheck className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+              <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug truncate">
                 <span className="sm:hidden">Quản lý Khảo sát</span>
                 <span className="hidden sm:inline">Quản lý Phiếu Khảo Sát</span>
               </h1>
@@ -203,15 +206,36 @@ export function AdminSurveysPage() {
               </p>
             </div>
           </div>
-        </div>
 
-        {/* Action buttons */}
-        <div className="flex items-center gap-2 shrink-0">
+          {/* Nút làm mới trên mobile đặt cùng hàng tiêu đề */}
           <button
             type="button"
             onClick={() => fetchSurveys(false)}
             disabled={loading}
-            className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs cursor-pointer"
+            className="sm:hidden p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs cursor-pointer shrink-0"
+            title="Làm mới dữ liệu"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#0f3b7d]' : ''}`} />
+          </button>
+        </div>
+
+        {/* Action buttons */}
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowScanModal(true)}
+            className="px-3 py-2 rounded-lg bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
+            title="Scan phiếu khảo sát giấy hoặc dán thông tin"
+          >
+            <Camera className="w-4 h-4" />
+            <span>Scan phiếu</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fetchSurveys(false)}
+            disabled={loading}
+            className="hidden sm:inline-flex p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shadow-xs cursor-pointer"
             title="Làm mới dữ liệu"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#0f3b7d]' : ''}`} />
@@ -221,7 +245,7 @@ export function AdminSurveysPage() {
             type="button"
             onClick={handleExport}
             disabled={data.responses.length === 0 || exportingSheet}
-            className="px-3 py-2 sm:px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition shadow-xs cursor-pointer"
+            className="px-3 py-2 sm:px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>
@@ -822,6 +846,11 @@ export function AdminSurveysPage() {
         </div>
         </Portal>
       )}
+      <PaperSurveyScanModal
+        isOpen={showScanModal}
+        onClose={() => setShowScanModal(false)}
+        onSaved={() => fetchSurveys(false)}
+      />
     </div>
   );
 }

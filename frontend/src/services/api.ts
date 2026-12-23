@@ -741,6 +741,60 @@ export const logApi = {
 
 // Survey & Lead Collection API
 export const surveyApi = {
+  // Scan phiếu khảo sát giấy / trích xuất văn bản bằng AI
+  getScanTargets: async (): Promise<{
+    success: boolean;
+    targets: Array<{
+      campaign_id: string;
+      campaign_name: string;
+      trip_id: string;
+      schools: Array<{ waypoint_id: string; school_id: string; name: string; trip_id: string }>;
+    }>;
+    available_majors: string[];
+  }> => {
+    const { data } = await api.get('/surveys/scan-targets');
+    return data;
+  },
+  scanPaperSurvey: async (payload: { file?: File; rawText?: string }): Promise<{
+    success: boolean;
+    items: Array<{
+      student_name: string;
+      phone: string;
+      grade: string;
+      interested_majors: string[];
+      notes?: string;
+    }>;
+    available_majors: string[];
+  }> => {
+    const formData = new FormData();
+    if (payload.file) {
+      formData.append('file', payload.file);
+    }
+    if (payload.rawText && payload.rawText.trim()) {
+      formData.append('raw_text', payload.rawText.trim());
+    }
+    const { data } = await api.post('/surveys/scan-paper', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 45000,
+    });
+    return data;
+  },
+  saveScannedSurveys: async (payload: {
+    trip_id?: string;
+    campaign_id?: string;
+    waypoint_id: string;
+    items: Array<{
+      student_name: string;
+      phone: string;
+      grade?: string;
+      interested_majors?: string[];
+      notes?: string;
+    }>;
+  }): Promise<{ success: boolean; saved_count: number; message?: string }> => {
+    const { data } = await api.post('/surveys/scan-paper/save', payload);
+    return data;
+  },
+
   // Public APIs for student survey form
   getPublicSurveyInfo: async (tripId: string, waypointId: string): Promise<any> => {
     const { data } = await api.get(`/surveys/public/${tripId}/${waypointId}`);
