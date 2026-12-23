@@ -85,7 +85,7 @@ export function LoginPage() {
 
       {/* Hộp đăng nhập: Khi đã nạp trước đó sẽ đứng tĩnh 100% không chạy lại transition để chống nhấp sáng */}
       <div
-        className={`w-full max-w-md bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl shadow-[#061836]/40 border border-white/25 p-8 sm:p-10 relative z-10 ${
+        className={`w-full max-w-[350px] sm:max-w-[400px] bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl shadow-[#061836]/40 border border-white/25 p-5 sm:p-7 relative z-10 ${
           isPreloadCompleted
             ? 'blur-0 opacity-100 pointer-events-auto animate-fade-in-up'
             : isLoaded
@@ -94,32 +94,32 @@ export function LoginPage() {
         }`}
       >
         {/* Brand Header with Floating Logo */}
-        <div className="flex flex-col items-center justify-center text-center mb-6">
+        <div className="flex flex-col items-center justify-center text-center mb-4 sm:mb-5">
           <div className="animate-float-slow">
             <BrandLogo
-              size="2xl"
+              size="lg"
               layout="vertical"
               textColor="text-slate-900"
               subtextColor="text-slate-500"
-              className="mb-1"
+              className="mb-0.5"
             />
           </div>
         </div>
 
         {/* Error Alert */}
         {error && (
-          <div className="mb-6 p-3.5 bg-red-50 border border-red-200/80 rounded-xl flex items-start gap-2.5 text-red-700 text-sm animate-slide-up">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-500" />
+          <div className="mb-4 p-3 bg-red-50 border border-red-200/80 rounded-xl flex items-start gap-2.5 text-red-700 text-xs sm:text-sm animate-slide-up">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-4">
           {/* Username or Email Input */}
           <div>
             <label
               htmlFor="usernameOrEmail"
-              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2"
+              className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5"
             >
               Tài khoản hoặc Email
             </label>
@@ -144,7 +144,7 @@ export function LoginPage() {
           <div>
             <label
               htmlFor="password"
-              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2"
+              className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5"
             >
               Mật khẩu
             </label>
@@ -180,7 +180,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 bg-gradient-to-r from-[#0f3b7d] via-[#1552ad] to-[#1d6ae5] hover:from-[#0c2f64] hover:via-[#124696] hover:to-[#1552ad] active:scale-[0.98] text-white font-bold py-3 px-4 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-[#0f3b7d]/30 btn-shimmer disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full mt-1 bg-gradient-to-r from-[#0f3b7d] via-[#1552ad] to-[#1d6ae5] hover:from-[#0c2f64] hover:via-[#124696] hover:to-[#1552ad] active:scale-[0.98] text-white font-bold text-sm py-2.5 px-4 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-[#0f3b7d]/30 btn-shimmer disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {loading ? (
               <>

@@ -73,22 +73,22 @@ export function SplitShutterTransition({
       <div className="absolute -bottom-36 -right-36 w-[460px] h-[460px] rounded-full bg-blue-300/20 blur-3xl pointer-events-none" />
 
       {/* Hộp đăng nhập hoàn chỉnh y chang trang thật */}
-      <div className="w-full max-w-md bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl shadow-[#061836]/40 border border-white/25 p-8 sm:p-10 relative z-10">
+      <div className="w-full max-w-[350px] sm:max-w-[400px] bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl shadow-[#061836]/40 border border-white/25 p-5 sm:p-7 relative z-10">
         {/* Brand Header */}
-        <div className="flex flex-col items-center justify-center text-center mb-6">
+        <div className="flex flex-col items-center justify-center text-center mb-4 sm:mb-5">
           <BrandLogo
-            size="2xl"
+            size="lg"
             layout="vertical"
             textColor="text-slate-900"
             subtextColor="text-slate-500"
-            className="mb-1"
+            className="mb-0.5"
           />
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-3.5 sm:space-y-4">
           {/* Username Input y chang */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
               Tài khoản hoặc Email
             </label>
             <div className="relative">
@@ -103,7 +103,7 @@ export function SplitShutterTransition({
 
           {/* Password Input y chang */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
               Mật khẩu
             </label>
             <div className="relative">
@@ -120,7 +120,7 @@ export function SplitShutterTransition({
           </div>
 
           {/* Submit Button y chang */}
-          <div className="w-full mt-2 bg-gradient-to-r from-[#0f3b7d] via-[#1552ad] to-[#1d6ae5] text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-[#0f3b7d]/30">
+          <div className="w-full mt-1 bg-gradient-to-r from-[#0f3b7d] via-[#1552ad] to-[#1d6ae5] text-white font-bold text-sm py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-[#0f3b7d]/30">
             <LogIn className="w-4 h-4" />
             <span>Đăng nhập hệ thống</span>
           </div>
