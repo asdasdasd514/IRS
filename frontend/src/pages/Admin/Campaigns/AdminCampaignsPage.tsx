@@ -3069,15 +3069,16 @@ export function AdminCampaignsPage() {
 
       {isModalOpen && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-2 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-            <div className="bg-white rounded-lg max-w-5xl w-full h-[96dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
+          <div className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
+            <div className="bg-white rounded-none sm:rounded-lg max-w-5xl w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl border-0 sm:border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header: Cố định */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
-              <div>
-                <h3 className="text-lg font-black text-slate-900">
+            <div className="px-3.5 py-2.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-black text-slate-900 truncate">
                   {editingCampaignId ? `Chỉnh sửa chiến dịch - ${stepTitles[wizardStep - 1]}` : stepTitles[wizardStep - 1]}
+                  <span className="sm:hidden ml-1.5 text-xs font-semibold text-slate-400">({wizardStep}/4)</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                   Bước {wizardStep}/4 - {editingCampaignId ? 'Cập nhật thông tin chiến dịch tuyển sinh' : 'Thiết lập thông tin chiến dịch tuyển sinh'}
                 </p>
               </div>
@@ -3087,14 +3088,14 @@ export function AdminCampaignsPage() {
                   setIsModalOpen(false);
                   resetWizard();
                 }}
-                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 text-sm font-semibold transition cursor-pointer"
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0"
               >
                 ✕ Đóng
               </button>
             </div>
 
             {/* Stepper: Căn giữa, hiển thị đầy đủ tên bước, cân đối và thẩm mỹ */}
-            <div className="px-3 sm:px-6 py-3 border-b border-slate-100 bg-slate-50/80 shrink-0">
+            <div className="px-3 sm:px-6 py-2 sm:py-3 border-b border-slate-100 bg-slate-50/80 shrink-0">
               <div className="max-w-xl mx-auto flex items-center justify-between">
                 {[
                   { step: 1, title: 'Thông tin', shortTitle: 'Thông tin' },
@@ -3158,7 +3159,7 @@ export function AdminCampaignsPage() {
 
             {/* Body: Cuộn mượt bên trong modal, không bao giờ tràn màn hình */}
             <div
-              className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
+              className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4"
               onFocusCapture={(e) => {
                 const el = e.target as HTMLElement | null;
                 if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {

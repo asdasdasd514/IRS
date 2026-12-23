@@ -10,6 +10,7 @@ import {
   AlertCircle,
   Loader2,
   Save,
+  ChevronDown,
 } from 'lucide-react';
 import { Portal } from './common/Portal';
 import { SearchableSelect } from './common/SearchableSelect';
@@ -95,6 +96,7 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
   const [rawText, setRawText] = useState('');
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [scanProgress, setScanProgress] = useState<{ current: number; total: number } | null>(null);
+  const [expandedRowIdx, setExpandedRowIdx] = useState<number | null>(null);
 
   const [targets, setTargets] = useState<
     Array<{
@@ -252,7 +254,10 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
   };
 
   const handleAddEmptyRow = () => {
-    setRows((prev) => [...prev, { student_name: '', phone: '', grade: 'Khối 12', majorsText: '' }]);
+    setRows((prev) => {
+      setExpandedRowIdx(prev.length);
+      return [...prev, { student_name: '', phone: '', grade: 'Khối 12', majorsText: '' }];
+    });
   };
 
   const handleUpdateRow = (idx: number, field: keyof ScannedSurveyRow, val: string) => {
@@ -315,11 +320,11 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
   return (
     <Portal>
       <div
-        className="fixed inset-0 z-[10000] bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        className="fixed inset-0 z-[10000] bg-slate-900/55 backdrop-blur-xs flex items-start sm:items-center justify-center p-0 sm:p-4"
         onClick={onClose}
       >
         <div
-          className="bg-white w-full sm:max-w-3xl sm:rounded-2xl rounded-t-2xl max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+          className="bg-white w-full sm:max-w-3xl rounded-none sm:rounded-2xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl border-0 sm:border border-slate-200 overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header gọn nhẹ */}
@@ -347,7 +352,15 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-3.5 bg-slate-50/40">
+          <div
+            className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-3 bg-slate-50/40"
+            onFocusCapture={(e) => {
+              const el = e.target as HTMLElement | null;
+              if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+                setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 250);
+              }
+            }}
+          >
             {/* Chọn Chiến dịch & Điểm trường nếu mở từ trang Khảo sát */}
             {!fixedTarget && (
               <div className="bg-white rounded-xl border border-slate-200/90 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -593,55 +606,93 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
                     </table>
                   </div>
 
-                  {/* Giao diện Thẻ tối giản trên Điện thoại */}
-                  <div className="md:hidden space-y-2">
-                    {rows.map((row, idx) => (
-                      <div key={idx} className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] font-bold text-[#0f3b7d] w-5 shrink-0">#{idx + 1}</span>
-                          <input
-                            type="text"
-                            value={row.student_name}
-                            onChange={(e) => handleUpdateRow(idx, 'student_name', e.target.value)}
-                            placeholder="Họ và tên"
-                            className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveRow(idx)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer shrink-0"
-                            title="Xóa"
+                  {/* Giao diện Thẻ thu gọn trên Điện thoại (chỉ mở khi bấm vào) */}
+                  <div className="md:hidden space-y-1.5">
+                    {rows.map((row, idx) => {
+                      const isExpanded = expandedRowIdx === idx;
+                      const summaryParts = [row.phone.trim(), row.grade.trim(), row.majorsText.trim()].filter(Boolean);
+                      return (
+                        <div
+                          key={idx}
+                          className={`rounded-xl border transition ${
+                            isExpanded
+                              ? 'bg-white border-[#0f3b7d]/40 p-2.5 space-y-1.5 shadow-2xs'
+                              : 'bg-slate-50/80 border-slate-200/80 px-2.5 py-2'
+                          }`}
+                        >
+                          <div
+                            onClick={() => setExpandedRowIdx((prev) => (prev === idx ? null : idx))}
+                            className="flex items-center justify-between gap-2 cursor-pointer select-none"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[11px] font-bold text-[#0f3b7d] w-5 shrink-0">#{idx + 1}</span>
+                              <div className="min-w-0">
+                                <p className={`text-xs font-bold truncate ${row.student_name.trim() ? 'text-slate-900' : 'text-slate-400 italic'}`}>
+                                  {row.student_name.trim() || 'Chưa có tên (bấm để nhập)'}
+                                </p>
+                                {!isExpanded && summaryParts.length > 0 && (
+                                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                    {summaryParts.join(' · ')}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <ChevronDown
+                                className={`w-4 h-4 text-slate-400 transition-transform ${isExpanded ? 'rotate-180 text-[#0f3b7d]' : ''}`}
+                              />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (expandedRowIdx === idx) setExpandedRowIdx(null);
+                                  handleRemoveRow(idx);
+                                }}
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer shrink-0"
+                                title="Xóa"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
+                              <input
+                                type="text"
+                                value={row.student_name}
+                                onChange={(e) => handleUpdateRow(idx, 'student_name', e.target.value)}
+                                placeholder="Họ và tên"
+                                className="w-full px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
+                              />
+                              <div className="grid grid-cols-5 gap-1.5">
+                                <input
+                                  type="tel"
+                                  value={row.phone}
+                                  onChange={(e) => handleUpdateRow(idx, 'phone', e.target.value)}
+                                  placeholder="SĐT"
+                                  className="col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
+                                />
+                                <input
+                                  type="text"
+                                  value={row.grade}
+                                  onChange={(e) => handleUpdateRow(idx, 'grade', e.target.value)}
+                                  placeholder="Khối"
+                                  className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
+                                />
+                              </div>
+                              <input
+                                type="text"
+                                value={row.majorsText}
+                                onChange={(e) => handleUpdateRow(idx, 'majorsText', e.target.value)}
+                                placeholder="Ngành quan tâm (cách nhau dấu phẩy)"
+                                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
+                              />
+                            </div>
+                          )}
                         </div>
-                        <div className="grid grid-cols-5 gap-1.5 pl-6">
-                          <input
-                            type="tel"
-                            value={row.phone}
-                            onChange={(e) => handleUpdateRow(idx, 'phone', e.target.value)}
-                            placeholder="SĐT"
-                            className="col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
-                          />
-                          <input
-                            type="text"
-                            value={row.grade}
-                            onChange={(e) => handleUpdateRow(idx, 'grade', e.target.value)}
-                            placeholder="Khối"
-                            className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
-                          />
-                        </div>
-                        <div className="pl-6">
-                          <input
-                            type="text"
-                            value={row.majorsText}
-                            onChange={(e) => handleUpdateRow(idx, 'majorsText', e.target.value)}
-                            placeholder="Ngành quan tâm (cách nhau dấu phẩy)"
-                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </>
               )}
