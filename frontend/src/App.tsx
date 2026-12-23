@@ -3,18 +3,22 @@ import React, { Suspense, lazy, useEffect } from 'react';
 
 class RouteErrorBoundary extends React.Component<
   { children: React.ReactNode },
-  { hasError: boolean }
+  { hasError: boolean; isChunkError: boolean }
 > {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, isChunkError: false };
   }
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error: any) {
+    const msg = String(error?.message || error || '');
+    const isChunkErr =
+      /Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed/i.test(msg);
+    return { hasError: true, isChunkError: isChunkErr };
   }
 
   componentDidCatch(error: any) {
+    console.error('RouteErrorBoundary caught error:', error);
     const msg = String(error?.message || error || '');
     const isChunkErr =
       /Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed/i.test(msg);
@@ -28,7 +32,11 @@ class RouteErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4 text-center space-y-3">
-          <p className="text-sm font-bold text-slate-800">Trang vừa được cập nhật phiên bản mới</p>
+          <p className="text-sm font-bold text-slate-800">
+            {this.state.isChunkError
+              ? 'Trang vừa được cập nhật phiên bản mới'
+              : 'Đã xảy ra lỗi hiển thị tạm thời'}
+          </p>
           <button
             type="button"
             onClick={() => window.location.reload()}

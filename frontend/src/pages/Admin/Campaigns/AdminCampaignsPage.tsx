@@ -4359,7 +4359,6 @@ export function AdminCampaignsPage() {
                                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                                 <input
                                   type="text"
-                                  autoFocus
                                   value={campaignDropdownSearch}
                                   onChange={(e) => setCampaignDropdownSearch(e.target.value)}
                                   placeholder="Tìm kiếm chiến dịch..."
@@ -4800,18 +4799,20 @@ export function AdminCampaignsPage() {
                       </div>
                     </div>
 
-                    {/* 4. Bản đồ trực quan tuyến đường (Không tele khi bấm điểm dừng) */}
-                    <div className={`bg-white rounded-[5px] border border-slate-200/80 p-3 shadow-xs ${mobileAllocTab !== 'map' ? 'hidden lg:block' : ''}`}>
-                      <div className="h-[300px] sm:h-[380px] w-full rounded-[5px] overflow-hidden border border-slate-100">
-                        <CampaignRouteMap
-                          startPoint={selectedAllocationCampaign.start_point}
-                          destinations={selectedAllocationCampaign.destinations || []}
-                          routeGeometry={selectedAllocationCampaign.route_geometry}
-                          activeSchool={undefined}
-                          onSelectSchool={undefined}
-                        />
+                    {/* 4. Bản đồ trực quan tuyến đường (Chỉ mount khi đang hiển thị để tránh lỗi Leaflet 0x0 trên mobile) */}
+                    {(mobileAllocTab === 'map' || typeof window === 'undefined' || window.innerWidth >= 1024) && (
+                      <div className={`bg-white rounded-[5px] border border-slate-200/80 p-3 shadow-xs ${mobileAllocTab !== 'map' ? 'hidden lg:block' : ''}`}>
+                        <div className="h-[300px] sm:h-[380px] w-full rounded-[5px] overflow-hidden border border-slate-100">
+                          <CampaignRouteMap
+                            startPoint={selectedAllocationCampaign.start_point}
+                            destinations={selectedAllocationCampaign.destinations || []}
+                            routeGeometry={selectedAllocationCampaign.route_geometry}
+                            activeSchool={undefined}
+                            onSelectSchool={undefined}
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
 
                   {/* CỘT PHẢI: KHUNG CỘT NHÂN SỰ HỆ THỐNG (lg:col-span-4) */}

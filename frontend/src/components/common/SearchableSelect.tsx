@@ -104,7 +104,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
       return;
     }
     updatePosition();
-    if (showSearch) {
+    if (showSearch && window.innerWidth >= 768 && !('ontouchstart' in window)) {
       setTimeout(() => searchInputRef.current?.focus(), 20);
     }
 

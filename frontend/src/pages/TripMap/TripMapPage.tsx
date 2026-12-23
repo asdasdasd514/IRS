@@ -994,7 +994,6 @@ export const TripMapPage: React.FC = () => {
                   onChange={(e) => setFoodQuery(e.target.value)}
                   placeholder="Tìm quán phở, cơm, cà phê..."
                   className="w-full pl-9 pr-7 py-1.5 sm:py-2 text-xs md:text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent bg-slate-50 focus:bg-white"
-                  autoFocus
                 />
                 {foodQuery && (
                   <button
