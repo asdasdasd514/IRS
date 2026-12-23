@@ -455,6 +455,21 @@ export function AdminCampaignsPage() {
   const [campaignSearch, setCampaignSearch] = useState('');
   const [mobileStep2Tab, setMobileStep2Tab] = useState<'pick' | 'selected'>('pick');
   const [expandedDestId, setExpandedDestId] = useState<string | null>(null);
+  const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const checkViewport = () => {
+      const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      setIsMobileKeyboardOpen(window.innerWidth < 640 && h < 540);
+    };
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
+    window.visualViewport?.addEventListener('resize', checkViewport);
+    return () => {
+      window.removeEventListener('resize', checkViewport);
+      window.visualViewport?.removeEventListener('resize', checkViewport);
+    };
+  }, []);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
       const saved = localStorage.getItem('irs_campaign_view_mode');
@@ -3069,8 +3084,14 @@ export function AdminCampaignsPage() {
 
       {isModalOpen && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-            <div className={`bg-white rounded-lg max-w-5xl w-full ${wizardStep === 2 ? 'h-[85dvh]' : 'max-h-[88dvh]'} sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden`}>
+          <div className={`fixed inset-0 z-[9999] flex items-center justify-center ${isMobileKeyboardOpen ? 'p-1.5' : 'p-2.5 sm:p-4'} bg-slate-900/50 backdrop-blur-xs`}>
+            <div className={`bg-white rounded-lg max-w-5xl w-full ${
+              isMobileKeyboardOpen
+                ? 'h-[96dvh]'
+                : wizardStep === 2
+                ? 'h-[82dvh]'
+                : 'max-h-[88dvh]'
+            } sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden`}>
             {/* Header: Cố định */}
             <div className="px-3.5 py-2.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
               <div className="min-w-0">
@@ -3094,8 +3115,8 @@ export function AdminCampaignsPage() {
               </button>
             </div>
 
-            {/* Stepper: Căn giữa, hiển thị đầy đủ tên bước, cân đối và thẩm mỹ */}
-            <div className="px-3 sm:px-6 py-2 sm:py-3 border-b border-slate-100 bg-slate-50/80 shrink-0">
+            {/* Stepper: Căn giữa, ẩn khi bàn phím mobile mở để nhường chỗ cho danh sách kết quả */}
+            <div className={`px-3 sm:px-6 py-2 sm:py-3 border-b border-slate-100 bg-slate-50/80 shrink-0 ${isMobileKeyboardOpen ? 'hidden sm:block' : ''}`}>
               <div className="max-w-xl mx-auto flex items-center justify-between">
                 {[
                   { step: 1, title: 'Thông tin', shortTitle: 'Thông tin' },
@@ -3198,8 +3219,8 @@ export function AdminCampaignsPage() {
               )}
 
               {wizardStep === 2 && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="h-full lg:h-auto flex flex-col lg:block space-y-2.5 sm:space-y-3 min-h-0">
+                  <div className="flex items-center justify-between gap-2 shrink-0">
                     <p className="text-xs text-slate-500">
                       Đã chọn: <strong className="text-blue-700 whitespace-nowrap">{selectedDestinations.length} trường</strong>
                     </p>
@@ -3218,7 +3239,7 @@ export function AdminCampaignsPage() {
                   </div>
 
                   {selectedDestinations.length > 0 && (
-                    <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-[6px] border border-slate-200/80">
+                    <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-[6px] border border-slate-200/80 shrink-0">
                       <button
                         type="button"
                         onClick={() => setMobileStep2Tab('pick')}
@@ -3244,10 +3265,10 @@ export function AdminCampaignsPage() {
                     </div>
                   )}
 
-                  <div className={selectedDestinations.length > 0 ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : 'space-y-3'}>
+                  <div className={selectedDestinations.length > 0 ? 'flex-1 min-h-0 lg:flex-none grid grid-cols-1 lg:grid-cols-12 gap-4 lg:items-start' : 'flex-1 min-h-0 lg:flex-none flex flex-col lg:block space-y-2.5 lg:space-y-3'}>
                     {/* Cột trái (hoặc toàn màn hình khi chưa chọn): Danh sách trường */}
-                    <div className={selectedDestinations.length > 0 ? `lg:col-span-5 space-y-2.5 ${mobileStep2Tab === 'pick' ? 'block' : 'hidden lg:block'}` : 'space-y-3'}>
-                      <div className="relative">
+                    <div className={selectedDestinations.length > 0 ? `h-full lg:h-auto flex flex-col lg:block lg:col-span-5 space-y-2.5 min-h-0 ${mobileStep2Tab === 'pick' ? 'flex' : 'hidden lg:block'}` : 'h-full lg:h-auto flex flex-col lg:block space-y-2.5 min-h-0'}>
+                      <div className="relative shrink-0">
                         <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                         <input
                           type="text"
@@ -3258,7 +3279,7 @@ export function AdminCampaignsPage() {
                         />
                       </div>
 
-                      <div className="h-[calc(85dvh-250px)] sm:h-[380px] overflow-y-auto space-y-2 pr-1 border border-slate-100 rounded-[5px] p-1.5 bg-slate-50/30">
+                      <div className="flex-1 min-h-0 lg:flex-none lg:h-[380px] overflow-y-auto space-y-2 pr-1 border border-slate-100 rounded-[5px] p-1.5 bg-slate-50/30">
                         {filteredSchools.length === 0 ? (
                           <div className="h-full flex flex-col items-center justify-center rounded-[5px] border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
                             <Building2 className="w-8 h-8 text-slate-300 mb-2" />
@@ -3312,7 +3333,7 @@ export function AdminCampaignsPage() {
 
                     {/* Cột phải: Danh sách trường đã chọn để nhập giờ ghé thăm */}
                     {selectedDestinations.length > 0 && (
-                      <div className={`lg:col-span-7 space-y-2 ${mobileStep2Tab === 'selected' ? 'block' : 'hidden lg:block'}`}>
+                      <div className={`h-full lg:h-auto flex-col lg:block lg:col-span-7 space-y-2 min-h-0 ${mobileStep2Tab === 'selected' ? 'flex' : 'hidden lg:block'}`}>
                         <div className="hidden lg:flex items-center justify-between px-1 py-1.5 border-b border-slate-100">
                           <span className="text-xs font-bold text-[#0f3b7d] flex items-center gap-1.5">
                             <Clock className="w-3.5 h-3.5" />
@@ -3320,11 +3341,11 @@ export function AdminCampaignsPage() {
                           </span>
                           <span className="text-[11px] text-slate-400">Để trống giờ = tự động tối ưu</span>
                         </div>
-                        <p className="lg:hidden text-[11px] text-slate-400 px-1">
+                        <p className="lg:hidden text-[11px] text-slate-400 px-1 shrink-0">
                           Để trống giờ = tự động tối ưu
                         </p>
 
-                        <div className="h-[calc(85dvh-250px)] sm:h-[380px] overflow-y-auto space-y-2 pr-1 border border-blue-100 rounded-[5px] p-2 bg-blue-50/20">
+                        <div className="flex-1 min-h-0 lg:flex-none lg:h-[380px] overflow-y-auto space-y-2 pr-1 border border-blue-100 rounded-[5px] p-2 bg-blue-50/20">
                           {selectedDestinations.map((destItem, idx) => {
                             const vTime = destItem.preferred_visit_time || '';
                             const vDur = destItem.visit_duration_minutes !== undefined ? Number(destItem.visit_duration_minutes) : 0;
@@ -4122,8 +4143,8 @@ export function AdminCampaignsPage() {
               )}
             </div>
 
-            {/* Footer: Cố định */}
-            <div className="px-4 py-2.5 sm:px-6 sm:py-4 border-t border-slate-100 bg-slate-50/80 shrink-0 flex items-center justify-between gap-3">
+            {/* Footer: Cố định (ẩn khi bàn phím mobile mở để nhường chỗ cho danh sách kết quả) */}
+            <div className={`px-4 py-2.5 sm:px-6 sm:py-4 border-t border-slate-100 bg-slate-50/80 shrink-0 items-center justify-between gap-3 ${isMobileKeyboardOpen ? 'hidden sm:flex' : 'flex'}`}>
               <button
                 type="button"
                 onClick={wizardStep === 1 ? () => {
