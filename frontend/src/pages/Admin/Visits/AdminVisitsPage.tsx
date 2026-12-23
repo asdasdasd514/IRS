@@ -5,7 +5,6 @@ import {
   Search,
   Route,
   Clock,
-  UserCheck,
   Users,
   X,
   Eye,
@@ -99,6 +98,17 @@ export const AdminVisitsPage: React.FC = () => {
     total_images: 0,
   };
 
+  const getStaffSummary = (visit: any): string => {
+    const rawParts = [
+      ...(visit?.leader_name ? [String(visit.leader_name)] : []),
+      ...(visit?.members_names ? String(visit.members_names).split(/[,;|]+/) : []),
+    ]
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const unique = Array.from(new Set(rawParts));
+    return unique.join(', ');
+  };
+
   return (
     <div className="space-y-6 animate-fade-in pb-12">
       {/* Top Header */}
@@ -138,17 +148,17 @@ export const AdminVisitsPage: React.FC = () => {
       </div>
 
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {/* Card 1: Tổng lượt ghé */}
-        <div className="bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs flex items-center gap-2.5 sm:gap-4">
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-blue-50 text-[#0f3b7d] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-lg border border-slate-200/80 p-2.5 sm:p-5 shadow-xs flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
+          <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-lg bg-blue-50 text-[#0f3b7d] flex items-center justify-center shrink-0">
             <History className="w-4 h-4 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
-              Tổng lượt ghé
+            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
+              Lượt ghé
             </span>
-            <div className="text-lg sm:text-2xl font-black text-slate-900 mt-0.5">
+            <div className="text-base sm:text-2xl font-black text-slate-900 mt-0.5">
               {stats.total_visits.toLocaleString('vi-VN')}
             </div>
             <span className="hidden sm:block text-[11px] text-slate-500">Check-in thực tế các chuyến đi</span>
@@ -156,15 +166,15 @@ export const AdminVisitsPage: React.FC = () => {
         </div>
 
         {/* Card 2: Điểm trường đã tới */}
-        <div className="bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs flex items-center gap-2.5 sm:gap-4">
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-lg border border-slate-200/80 p-2.5 sm:p-5 shadow-xs flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
+          <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-lg bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
             <Building2 className="w-4 h-4 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
+            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
               Điểm trường
             </span>
-            <div className="text-lg sm:text-2xl font-black text-slate-900 mt-0.5">
+            <div className="text-base sm:text-2xl font-black text-slate-900 mt-0.5">
               {stats.total_schools.toLocaleString('vi-VN')}
             </div>
             <span className="hidden sm:block text-[11px] text-slate-500">Đã cập nhật tự động lượt đến</span>
@@ -172,15 +182,16 @@ export const AdminVisitsPage: React.FC = () => {
         </div>
 
         {/* Card 3: Chuyến đi đã triển khai */}
-        <div className="col-span-2 sm:col-span-1 bg-white rounded-lg border border-slate-200/80 p-3 sm:p-5 shadow-xs flex items-center gap-2.5 sm:gap-4">
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-lg border border-slate-200/80 p-2.5 sm:p-5 shadow-xs flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-4 text-center sm:text-left">
+          <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <Route className="w-4 h-4 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
-              Chuyến đi đã triển khai
+            <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-slate-400 block truncate">
+              <span className="sm:hidden">Chuyến đi</span>
+              <span className="hidden sm:inline">Chuyến đi đã triển khai</span>
             </span>
-            <div className="text-lg sm:text-2xl font-black text-slate-900 mt-0.5">
+            <div className="text-base sm:text-2xl font-black text-slate-900 mt-0.5">
               {stats.total_trips.toLocaleString('vi-VN')}
             </div>
             <span className="hidden sm:block text-[11px] text-slate-500">Đoàn tuyển sinh các khu vực</span>
@@ -303,34 +314,32 @@ export const AdminVisitsPage: React.FC = () => {
                 title: visit.school_name || 'Điểm trường',
                 subtitle: `${formatDateTime(visit.visit_date) || 'Chưa có'} • ${visit.trip_code || visit.trip_name || 'Chuyến đi'}`,
               })}
-              renderDetails={(visit: any) => (
-                <div className="space-y-1.5">
-                  {visit.school_address && (
-                    <div>
-                      <span className="text-slate-500">Địa chỉ:</span> {visit.school_address}
-                    </div>
-                  )}
-                  {visit.leader_name && (
-                    <div>
-                      <span className="text-slate-500">Đoàn:</span> {visit.leader_name}
-                    </div>
-                  )}
-                  {visit.visit_content && (
-                    <div>
-                      <span className="text-slate-500">Nội dung:</span> {visit.visit_content}
-                    </div>
-                  )}
-                  <div className="flex items-center gap-2 pt-1">
+              renderDetails={(visit: any) => {
+                const staffStr = getStaffSummary(visit);
+                return (
+                  <div className="space-y-2 text-xs">
+                    {staffStr && (
+                      <div className="flex items-center gap-1.5 text-slate-700">
+                        <Users className="w-3.5 h-3.5 text-[#0f3b7d] shrink-0" />
+                        <span className="font-medium truncate">{staffStr}</span>
+                      </div>
+                    )}
+                    {visit.visit_content && (
+                      <p className="text-slate-600 line-clamp-2 leading-relaxed">
+                        {visit.visit_content}
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={() => setSelectedVisitDetail(visit)}
-                      className="px-2.5 py-1 bg-[#0f3b7d] text-white rounded text-[11px] font-bold cursor-pointer"
+                      className="w-full py-2 bg-[#0f3b7d] text-white rounded-[5px] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      Xem chi tiết
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Xem chi tiết</span>
                     </button>
                   </div>
-                </div>
-              )}
+                );
+              }}
             />
           )}
         </div>
@@ -405,21 +414,17 @@ export const AdminVisitsPage: React.FC = () => {
                     </td>
 
                     <td className="py-3 px-3 text-slate-600 text-xs">
-                      {visit.leader_name && (
-                        <div className="flex items-center gap-1 font-medium text-[11px] text-slate-800">
-                          <UserCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                          <span>Trưởng đoàn: <strong>{visit.leader_name}</strong></span>
-                        </div>
-                      )}
-                      {visit.members_names && (
-                        <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-0.5">
-                          <Users className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                          <span className="truncate max-w-xs">{visit.members_names}</span>
-                        </div>
-                      )}
-                      {!visit.leader_name && !visit.members_names && (
-                        <span className="text-slate-400 italic text-[11px]">Đoàn công tác tuyển sinh</span>
-                      )}
+                      {(() => {
+                        const staffStr = getStaffSummary(visit);
+                        return staffStr ? (
+                          <div className="flex items-start gap-1.5 text-[11px] text-slate-700 font-medium">
+                            <Users className="w-3.5 h-3.5 text-[#0f3b7d] shrink-0 mt-0.5" />
+                            <span className="line-clamp-2 max-w-[190px]">{staffStr}</span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 italic text-[11px]">Đoàn công tác</span>
+                        );
+                      })()}
                     </td>
 
                     <td className="py-3 px-3 max-w-xs">
@@ -460,20 +465,20 @@ export const AdminVisitsPage: React.FC = () => {
             onClick={() => setSelectedVisitDetail(null)}
           >
             <div
-              className="bg-white rounded-lg shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col border border-slate-200"
+              className="bg-white rounded-xl shadow-2xl max-w-xl w-full max-h-[88dvh] overflow-hidden flex flex-col border border-slate-200"
               onClick={(e) => e.stopPropagation()}
             >
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 bg-white border-b border-slate-100 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
-                  <History className="w-5 h-5" />
+            <div className="px-4 py-3 sm:px-5 sm:py-4 bg-white border-b border-slate-100 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
+                  <History className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
                     Chi Tiết Lượt Tham Quan
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium">
+                  <p className="text-[11px] text-slate-500 font-medium truncate">
                     {selectedVisitDetail.school_name}
                   </p>
                 </div>
@@ -481,59 +486,64 @@ export const AdminVisitsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedVisitDetail(null)}
-                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg cursor-pointer transition hover:bg-slate-100"
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg cursor-pointer transition hover:bg-slate-100 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 sm:p-6 overflow-y-auto space-y-5 text-xs text-slate-700">
-              {/* Thẻ 1: Thông tin chuyến thăm */}
-              <div className="bg-slate-50 rounded-[5px] border border-slate-200/80 p-4 space-y-3">
-                <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b border-slate-200">
-                  <div className="flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-[#0f3b7d]" />
-                    <span className="font-bold text-sm text-slate-900">
-                      {selectedVisitDetail.school_name}
-                    </span>
-                  </div>
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-xs text-slate-700 bg-slate-50/40">
+              <div className="bg-white rounded-lg border border-slate-200/80 p-3.5 sm:p-4 space-y-3 shadow-2xs">
+                <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100">
+                  <Building2 className="w-4 h-4 text-[#0f3b7d] shrink-0" />
+                  <span className="font-bold text-sm text-slate-900">
+                    {selectedVisitDetail.school_name}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <span className="text-slate-400 font-semibold block text-[11px]">ĐỊA CHỈ TRƯỜNG</span>
+                  <div className="bg-slate-50/80 p-2.5 rounded-[5px] border border-slate-100">
+                    <span className="text-slate-400 font-bold block text-[10px] uppercase mb-0.5">Địa chỉ</span>
                     <span className="text-slate-700 font-medium">{selectedVisitDetail.school_address || 'Chưa có thông tin'}</span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 font-semibold block text-[11px]">THỜI GIAN GHÉ THĂM</span>
-                    <span className="text-slate-700 font-medium flex items-center gap-1 mt-0.5">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <div className="bg-slate-50/80 p-2.5 rounded-[5px] border border-slate-100">
+                    <span className="text-slate-400 font-bold block text-[10px] uppercase mb-0.5">Thời gian ghé thăm</span>
+                    <span className="text-slate-800 font-bold flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-[#0f3b7d]" />
                       <span>{formatDateTime(selectedVisitDetail.visit_date) || 'Chưa có thông tin'}</span>
                     </span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 font-semibold block text-[11px]">CHIẾN DỊCH</span>
+                  <div className="bg-slate-50/80 p-2.5 rounded-[5px] border border-slate-100">
+                    <span className="text-slate-400 font-bold block text-[10px] uppercase mb-0.5">Chiến dịch</span>
                     <span className="text-slate-700 font-medium">{selectedVisitDetail.campaign_name || 'Chiến dịch tuyển sinh'}</span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 font-semibold block text-[11px]">CHUYẾN ĐI / ĐỢT</span>
+                  <div className="bg-slate-50/80 p-2.5 rounded-[5px] border border-slate-100">
+                    <span className="text-slate-400 font-bold block text-[10px] uppercase mb-0.5">Chuyến đi / Đợt</span>
                     <span className="text-[#0f3b7d] font-bold">{selectedVisitDetail.trip_name || selectedVisitDetail.trip_code || 'Chuyến đi'}</span>
                   </div>
-                  <div className="sm:col-span-2">
-                    <span className="text-slate-400 font-semibold block text-[11px]">ĐOÀN CÔNG TÁC</span>
-                    <div className="text-slate-700 mt-0.5">
-                      <strong>Trưởng đoàn:</strong> {selectedVisitDetail.leader_name || 'Chưa phân công'}
-                      {selectedVisitDetail.members_names && (
-                        <span> | <strong>Thành viên:</strong> {selectedVisitDetail.members_names}</span>
-                      )}
+                  <div className="sm:col-span-2 bg-slate-50/80 p-2.5 rounded-[5px] border border-slate-100">
+                    <span className="text-slate-400 font-bold block text-[10px] uppercase mb-1">Đoàn công tác</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(getStaffSummary(selectedVisitDetail)
+                        ? getStaffSummary(selectedVisitDetail).split(', ')
+                        : ['Đoàn công tác tuyển sinh']
+                      ).map((name, sIdx) => (
+                        <span
+                          key={sIdx}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-[#0f3b7d] border border-blue-200 text-[11px] font-semibold"
+                        >
+                          <Users className="w-3 h-3" />
+                          {name}
+                        </span>
+                      ))}
                     </div>
                   </div>
                 </div>
 
-                <div className="pt-2.5 border-t border-slate-200">
-                  <span className="text-slate-400 font-semibold block text-[11px]">NỘI DUNG GHI NHẬN</span>
-                  <p className="mt-1 text-slate-800 leading-relaxed font-normal whitespace-pre-wrap bg-white p-2.5 rounded-[5px] border border-slate-200">
+                <div className="pt-1">
+                  <span className="text-slate-400 font-bold block text-[10px] uppercase mb-1">Nội dung ghi nhận</span>
+                  <p className="text-slate-800 leading-relaxed whitespace-pre-wrap bg-slate-50 p-2.5 rounded-[5px] border border-slate-200/80">
                     {selectedVisitDetail.visit_content}
                   </p>
                 </div>
