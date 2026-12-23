@@ -145,7 +145,7 @@ class TripService:
                 "type": wp_dict.get("type", "SCHOOL"),
                 "visit_order": i + 1,
                 "preferred_visit_time": wp_dict.get("preferred_visit_time") or wp_dict.get("preferred_time"),
-                "visit_duration_minutes": wp_dict.get("visit_duration_minutes", 60),
+                "visit_duration_minutes": wp_dict.get("visit_duration_minutes") if wp_dict.get("visit_duration_minutes") is not None else 0,
                 "contact_name": wp_dict.get("contact_name"),
                 "contact_phone": wp_dict.get("contact_phone"),
                 "contact_email": wp_dict.get("contact_email"),
@@ -228,7 +228,7 @@ class TripService:
                     "preferred_visit_time": dest.get("preferred_visit_time"),
                     "estimated_arrival_time": dest.get("estimated_arrival_time"),
                     "departure_time": dest.get("departure_time"),
-                    "visit_duration_minutes": dest.get("visit_duration_minutes") or 60,
+                    "visit_duration_minutes": dest.get("visit_duration_minutes") if dest.get("visit_duration_minutes") is not None else 0,
                     "notes": dest.get("notes") or "",
                     "visit_logs": [],
                     "tickets": [],
@@ -488,7 +488,7 @@ class TripService:
                     "preferred_visit_time": dest.get("preferred_visit_time"),
                     "estimated_arrival_time": dest.get("estimated_arrival_time"),
                     "departure_time": dest.get("departure_time"),
-                    "visit_duration_minutes": dest.get("visit_duration_minutes") or 60,
+                    "visit_duration_minutes": dest.get("visit_duration_minutes") if dest.get("visit_duration_minutes") is not None else 0,
                     "notes": dest.get("notes") or "",
                     "visit_logs": [],
                     "tickets": [],
@@ -747,13 +747,15 @@ class TripService:
                 dist_m = routing_service._haversine(curr_lat, curr_lng, w_lat, w_lng) * 1.25
                 dur_s = routing_service.calculate_vietnam_travel_duration_seconds(dist_m)
             travel_mins = max(1, round(dur_s / 60)) if dist_m > 50 else 0
-            stay_mins = int(wp.get("visit_duration_minutes") or (20 if str(wp.get("type", "")).upper() == "REST_STOP" else 60))
+            stay_mins = int(wp["visit_duration_minutes"]) if wp.get("visit_duration_minutes") is not None else (20 if str(wp.get("type", "")).upper() == "REST_STOP" else 0)
 
             if wp.get("is_visited") and wp.get("visited_at"):
                 try:
                     vt = wp["visited_at"]
                     if isinstance(vt, str):
                         vt = datetime.fromisoformat(vt.replace("Z", "+00:00"))
+                    if vt.tzinfo is None:
+                        vt = vt.replace(tzinfo=timezone.utc)
                     vn_vt = vt.astimezone(timezone(timedelta(hours=7)))
                     arr_mins = vn_vt.hour * 60 + vn_vt.minute
                 except Exception:
@@ -774,7 +776,7 @@ class TripService:
                 dep_mins = arr_mins + stay_mins
 
             arr_str = fmt_hhmm(arr_mins)
-            dep_str = fmt_hhmm(dep_mins)
+            dep_str = fmt_hhmm(dep_mins) if stay_mins > 0 else None
             await db.campaign_waypoints.update_one(
                 {"_id": wp["_id"]},
                 {"$set": {"estimated_arrival_time": arr_str, "departure_time": dep_str, "updated_at": now}},
@@ -852,6 +854,12 @@ class TripService:
         # Xóa cache next-hop để tính toán điểm đến tiếp theo ngay lập tức
         api_response_cache.clear_prefix(f"nexthop:{trip_id}")
 
+        # Cập nhật lại giờ dự kiến cho các điểm dừng còn lại dựa trên giờ check-in thực tế
+        try:
+            await self.recalculate_trip_schedule(db, trip_id)
+        except Exception as sched_err:
+            logger.warning(f"Error recalculating schedule after check_in: {sched_err}")
+
         # Ghi nhật ký hệ thống: Check-in thực địa
         try:
             await log_trip_activity(
@@ -912,6 +920,11 @@ class TripService:
             await decrement_school_visit(db, school_id)
 
         api_response_cache.clear_prefix(f"nexthop:{trip_id}")
+
+        try:
+            await self.recalculate_trip_schedule(db, trip_id)
+        except Exception as sched_err:
+            logger.warning(f"Error recalculating schedule after undo_check_in: {sched_err}")
 
         # Ghi nhật ký hệ thống: Hoàn tác check-in
         try:

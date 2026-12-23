@@ -12,6 +12,7 @@ import {
   ArrowUpDown,
   Utensils,
   FileSpreadsheet,
+  Flag,
 } from 'lucide-react';
 import type { NextHopCandidate, Waypoint, Location } from '../../types';
 import { calculateDistance } from '../../utils';
@@ -182,17 +183,31 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       const isRestStop = wp.type === 'REST_STOP';
       const isFinalDestination = wp.id === finalWaypointId && !isRec && !wp.is_visited;
 
-      const arrTime = (wp as any).preferred_visit_time || (wp as any).estimated_arrival_time;
-      const depTime = (wp as any).departure_time;
-      let timeText = arrTime && depTime
+      const fixedTime = (wp as any).preferred_visit_time;
+      const arrTime = fixedTime || (wp as any).estimated_arrival_time;
+      const vDur = (wp as any).visit_duration_minutes;
+      const isFlexibleDur = vDur === 0;
+      const depTime = isFlexibleDur ? '' : (wp as any).departure_time;
+      let liveEtaText = '';
+      if (isRec && recommended?.duration_seconds) {
+        const etaDate = new Date(Date.now() + recommended.duration_seconds * 1000);
+        const etaHHMM = etaDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
+        liveEtaText = `Dự kiến đến ${etaHHMM} (${recommended.duration_text})`;
+      }
+      let timeText = !fixedTime && liveEtaText
+        ? liveEtaText
+        : arrTime && depTime
         ? `Đến ${arrTime} · Rời ${depTime}`
         : arrTime
-        ? `Đến ${arrTime}`
+        ? (isFlexibleDur ? `Dự kiến đến ${arrTime}` : `Đến ${arrTime}`)
         : (isRec && recommended?.duration_text ? `Đến sau ${recommended.duration_text}` : 'Theo thứ tự chặng');
 
       if (wp.is_visited) {
-        timeText = wp.visited_at
-          ? `Đã ghé: ${new Date(wp.visited_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+        const visitedDate = wp.visited_at
+          ? new Date(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(String(wp.visited_at).trim()) ? wp.visited_at : `${wp.visited_at}Z`)
+          : null;
+        timeText = visitedDate && !isNaN(visitedDate.getTime())
+          ? `Đã ghé: ${visitedDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })}`
           : 'Đã hoàn tất check-in';
       }
 
@@ -200,7 +215,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         isStart: false,
         id: wp.id,
         name: wp.name,
-        timeText: isFinalDestination ? `Điểm kết thúc • ${timeText}` : timeText,
+        timeText,
         arrTime: arrTime || '',
         depTime: depTime || '',
         isRec,
@@ -328,12 +343,27 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                     <span className="sm:hidden text-slate-400 font-semibold">
                       · Còn {totalUnvisitedSchools}
                     </span>
-                    {((recommended.waypoint as any).preferred_visit_time || (recommended.waypoint as any).estimated_arrival_time) && (
-                      <span className="hidden sm:inline-block text-indigo-700 font-bold bg-indigo-50 px-1.5 py-0.5 rounded text-[11px]">
-                        Đến {(recommended.waypoint as any).preferred_visit_time || (recommended.waypoint as any).estimated_arrival_time}
-                        {(recommended.waypoint as any).departure_time ? ` · Rời ${(recommended.waypoint as any).departure_time}` : ''}
-                      </span>
-                    )}
+                    {(() => {
+                      const wpAny = recommended.waypoint as any;
+                      const fixedTime = wpAny.preferred_visit_time;
+                      const isFlexible = wpAny.visit_duration_minutes === 0;
+                      const depTime = isFlexible ? '' : wpAny.departure_time;
+                      let label = '';
+                      if (!fixedTime && recommended.duration_seconds) {
+                        const etaDate = new Date(Date.now() + recommended.duration_seconds * 1000);
+                        const etaHHMM = etaDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
+                        label = `Dự kiến ${etaHHMM}`;
+                      } else if (fixedTime || wpAny.estimated_arrival_time) {
+                        const arr = fixedTime || wpAny.estimated_arrival_time;
+                        label = `${fixedTime ? 'Đến' : 'Dự kiến'} ${arr}${depTime ? ` · Rời ${depTime}` : ''}`;
+                      }
+                      if (!label) return null;
+                      return (
+                        <span className="hidden sm:inline-block text-indigo-700 font-bold bg-indigo-50 px-1.5 py-0.5 rounded text-[11px]">
+                          {label}
+                        </span>
+                      );
+                    })()}
                     {recommended.waypoint.address && (
                       <span className="text-slate-400 text-[11px] truncate max-w-[140px] hidden sm:inline" title={recommended.waypoint.address}>
                         {recommended.waypoint.address}
@@ -554,24 +584,26 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       {/* 2. EXPANDED VIEW - TIMELINE LỘ TRÌNH (ĐI TRƯỚC Ở DƯỚI, TIẾP THEO Ở TRÊN) */}
       {/* ========================================================================= */}
       {!isLoading && isExpanded && !showVisitedSheet && (
-        <div className="p-3.5 sm:p-5 pt-2.5 overflow-y-auto flex-1 relative bg-white">
-          {/* Đường kẻ dọc xám liên tục kết nối các chặng (Chạy dọc từ trên xuống dưới) */}
-          <div className={`absolute left-[25px] sm:left-[31px] top-6 bottom-7 w-[2px] z-0 ${
-            isBottomUp
-              ? 'bg-gradient-to-t from-slate-200 via-blue-200 to-[#0F3A66]'
-              : 'bg-slate-200'
-          }`} />
+        <div className="p-3.5 sm:p-5 pt-2.5 overflow-y-auto flex-1 bg-white">
+          <div className="flex flex-col">
+            {timelineNodes.map((node, idx) => {
+              const isFirstRow = idx === 0;
+              const isLastRow = idx === timelineNodes.length - 1;
 
-          <div className="space-y-3 sm:space-y-4 relative z-10">
-            {timelineNodes.map((node) => {
               if (node.isLunchBreak) {
                 return (
-                  <div key={node.id} className="flex items-center gap-3 py-0.5">
-                    <div className="w-6 h-6 rounded-full border-2 border-amber-400 bg-amber-50 text-amber-600 flex items-center justify-center ring-4 ring-white text-[11px] shrink-0">
-                      ☕
+                  <div key={node.id} className="flex items-stretch gap-3">
+                    <div className="flex flex-col items-center w-6 shrink-0">
+                      <div className={`w-[2px] h-2.5 ${isFirstRow ? 'bg-transparent' : 'bg-slate-200'}`} />
+                      <div className="w-6 h-6 rounded-full border-2 border-amber-400 bg-amber-50 text-amber-600 flex items-center justify-center text-[11px] shrink-0">
+                        ☕
+                      </div>
+                      {!isLastRow && <div className="w-[2px] flex-1 bg-slate-200 min-h-[10px]" />}
                     </div>
-                    <div className="px-2.5 py-1 rounded-[5px] bg-amber-50/90 border border-amber-200 text-[11px] font-semibold text-amber-800">
-                      {node.timeText}
+                    <div className="flex-1 min-w-0 mb-2.5 sm:mb-3 flex items-center">
+                      <div className="px-2.5 py-1 rounded-[5px] bg-amber-50/90 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                        {node.timeText}
+                      </div>
                     </div>
                   </div>
                 );
@@ -579,40 +611,34 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
               // 1. Render Icon cho từng loại điểm
               let nodeIcon = (
-                // Vòng tròn xám nhạt trung gian (Khớp THPT Phú Mỹ trong Hình 2)
-                <div className="w-6 h-6 rounded-full border-[3.5px] border-[#CBD5E1] bg-white ring-4 ring-white shadow-xs shrink-0 mt-0.5" />
+                <div className="w-6 h-6 rounded-full border-[3.5px] border-[#CBD5E1] bg-white shadow-xs shrink-0" />
               );
 
               if (node.isStart) {
-                // Điểm xuất phát: Vòng tròn rỗng viền xanh navy đậm (Khớp hình 2)
                 nodeIcon = (
-                  <div className="w-6 h-6 rounded-full border-[3.5px] border-[#0F3A66] bg-white ring-4 ring-white shadow-xs shrink-0 mt-0.5" />
+                  <div className="w-6 h-6 rounded-full border-[3.5px] border-[#0F3A66] bg-white shadow-xs shrink-0" />
                 );
               } else if (node.isLast && !node.isRec && !node.isVisited) {
-                // Điểm kết thúc: Hình tròn xanh đậm chứa ghim định vị (Khớp THPT Vũng Tàu trong Hình 2)
                 nodeIcon = (
-                  <div className="w-6 h-6 rounded-full bg-[#0F3A66] text-white flex items-center justify-center ring-4 ring-white shadow-xs shrink-0 mt-0.5">
-                    <MapPin className="w-3.5 h-3.5" />
+                  <div className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center ring-4 ring-rose-50 shadow-xs shrink-0">
+                    <Flag className="w-3.5 h-3.5" />
                   </div>
                 );
               } else if (node.isRec) {
-                // ĐIỂM TIẾP THEO / ĐIỂM ĂN UỐNG (NỔI BẬT RÕ NÉT)
                 nodeIcon = (
-                  <div className="w-6 h-6 rounded-full bg-[#0f3b7d] text-white flex items-center justify-center ring-4 ring-blue-100 shadow-sm shrink-0 mt-0.5">
+                  <div className="w-6 h-6 rounded-full bg-[#0f3b7d] text-white flex items-center justify-center ring-4 ring-blue-100 shadow-sm shrink-0">
                     <Navigation className="w-3 h-3" />
                   </div>
                 );
               } else if (node.isVisited) {
-                // Đã check-in: Màu xanh lá có dấu check
                 nodeIcon = (
-                  <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-4 ring-white shadow-xs text-xs font-bold shrink-0 mt-0.5">
+                  <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-xs text-xs font-bold shrink-0">
                     ✓
                   </div>
                 );
               } else if (node.isRestStop) {
-                // Quán ăn chưa tới lượt: Viền cam biểu tượng thìa dĩa
                 nodeIcon = (
-                  <div className="w-6 h-6 rounded-full border-[2.5px] border-orange-500 bg-orange-50 text-orange-600 flex items-center justify-center ring-4 ring-white shadow-xs text-[11px] shrink-0 mt-0.5">
+                  <div className="w-6 h-6 rounded-full border-[2.5px] border-orange-500 bg-orange-50 text-orange-600 flex items-center justify-center shadow-xs text-[11px] shrink-0">
                     🍽️
                   </div>
                 );
@@ -622,15 +648,27 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 <div
                   key={node.id}
                   ref={node.isRec ? recommendedRef : undefined}
-                  className={`flex items-start gap-3 p-2.5 sm:p-3 rounded-xl transition ${
-                    node.isRec
-                      ? 'bg-[#f4f8ff] border border-blue-300 shadow-sm'
-                      : 'hover:bg-slate-50'
-                  }`}
+                  className="flex items-stretch gap-3"
                 >
-                  {nodeIcon}
+                  {/* Cột trục dọc & icon: luôn thẳng hàng tuyệt đối và không cắt ngang thẻ */}
+                  <div className="flex flex-col items-center w-6 shrink-0">
+                    <div className={`w-[2px] h-3 ${isFirstRow ? 'bg-transparent' : 'bg-slate-200'}`} />
+                    {nodeIcon}
+                    {!isLastRow && <div className="w-[2px] flex-1 bg-slate-200 min-h-[12px]" />}
+                  </div>
 
-                  <div className="flex-1 min-w-0">
+                  {/* Thẻ nội dung bên phải */}
+                  <div
+                    className={`flex-1 min-w-0 p-2.5 sm:p-3 rounded-xl transition ${
+                      isLastRow ? '' : 'mb-2.5 sm:mb-3'
+                    } ${
+                      node.isRec
+                        ? 'bg-[#f4f8ff] border border-blue-300 shadow-sm'
+                        : node.isLast && !node.isVisited
+                        ? 'bg-rose-50/60 border border-rose-200'
+                        : 'hover:bg-slate-50 border border-transparent'
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <h4 className={`font-bold text-sm leading-snug truncate ${
                         node.isRec
@@ -647,6 +685,16 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                       {node.isRec && (
                         <span className="shrink-0 px-2 py-0.5 rounded-md bg-[#0f3b7d] text-white font-bold text-[10px]">
                           {node.isRestStop ? 'Điểm ăn uống' : 'Tiếp theo'}
+                        </span>
+                      )}
+                      {node.isLast && !node.isRec && !node.isVisited && (
+                        <span className="shrink-0 px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 font-bold text-[10px] border border-rose-200">
+                          Điểm cuối
+                        </span>
+                      )}
+                      {node.isStart && (
+                        <span className="shrink-0 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold text-[10px] border border-slate-200">
+                          Xuất phát
                         </span>
                       )}
                       {node.isRestStop && !node.isRec && (

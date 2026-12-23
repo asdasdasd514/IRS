@@ -579,7 +579,7 @@ class RoutingService:
         if len(points) < 2:
             return None
 
-        cache_key = "val_table:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
+        cache_key = "val_table_v2:" + ";".join(f"{round(p[0], 4)},{round(p[1], 4)}" for p in points)
         cached = distance_matrix_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -610,17 +610,22 @@ class RoutingService:
             if rows and len(rows) == len(points):
                 distances = []
                 durations = []
-                for row in rows:
+                for r_idx, row in enumerate(rows):
                     d_row = []
                     t_row = []
-                    for cell in row:
+                    for c_idx, cell in enumerate(row):
                         if isinstance(cell, dict) and cell.get("distance") is not None:
                             dist_m = float(cell["distance"]) * 1000.0
-                            d_row.append(dist_m)
-                            t_row.append(self.calculate_vietnam_travel_duration_seconds(dist_m))
+                        elif r_idx == c_idx:
+                            dist_m = 0.0
                         else:
-                            d_row.append(None)
-                            t_row.append(None)
+                            # Nếu Valhalla không nối được cặp này trong matrix -> ước lượng Haversine * 1.3 để không bao giờ trả None
+                            dist_m = self._haversine(
+                                points[r_idx][0], points[r_idx][1],
+                                points[c_idx][0], points[c_idx][1],
+                            ) * 1.3
+                        d_row.append(dist_m)
+                        t_row.append(self.calculate_vietnam_travel_duration_seconds(dist_m))
                     distances.append(d_row)
                     durations.append(t_row)
                 res = {"distances": distances, "durations": durations}
@@ -690,9 +695,9 @@ class RoutingService:
 
             for perm in itertools.permutations(range(1, n + 1)):
                 # Tính tổng quãng đường đường bộ thực tế: Start -> perm[0] -> perm[1] -> ...
-                total_dist = dist_matrix[0][perm[0]]
+                total_dist = float(dist_matrix[0][perm[0]] or 0.0)
                 for i in range(len(perm) - 1):
-                    total_dist += dist_matrix[perm[i]][perm[i + 1]]
+                    total_dist += float(dist_matrix[perm[i]][perm[i + 1]] or 0.0)
 
                 # Tie-breaker nhẹ theo priority: nếu quãng đường bằng nhau, ưu tiên thứ tự priority
                 priority_penalty = 0.0
@@ -1374,7 +1379,7 @@ class RoutingService:
 
                     for flex_cand in flex_pool:
                         f_lat, f_lng = flex_cand.get("lat", 0.0), flex_cand.get("lng", 0.0)
-                        f_stay = int(flex_cand.get("visit_duration_minutes") or 60)
+                        f_stay = int(flex_cand["visit_duration_minutes"]) if flex_cand.get("visit_duration_minutes") is not None else 0
 
                         for pos in range(len(curr_route) + 1):
                             prev_lat = start_point["lat"] if pos == 0 else curr_route[pos - 1].get("lat", 0.0)
@@ -1404,7 +1409,7 @@ class RoutingService:
                                         prev_item = curr_route[pos - 1]
                                         prev_time = get_dest_time_minutes(prev_item)
                                         if prev_time is not None:
-                                            prev_stay = int(prev_item.get("visit_duration_minutes") or 60)
+                                            prev_stay = int(prev_item["visit_duration_minutes"]) if prev_item.get("visit_duration_minutes") is not None else 0
                                             prev_dep = prev_time + prev_stay
                                             if prev_dep + t_prev_f + f_stay + t_f_next > next_time:
                                                 continue
@@ -1551,7 +1556,7 @@ class RoutingService:
 
         for idx, dest in enumerate(ordered):
             leg_dist, leg_dur, leg_geom, leg_dist_txt, leg_dur_txt = computed_legs[idx]
-            stay_mins = int(dest.get("visit_duration_minutes") or 60)
+            stay_mins = int(dest["visit_duration_minutes"]) if dest.get("visit_duration_minutes") is not None else 0
             travel_mins = max(1, round(leg_dur / 60))
             earliest_arrival = current_time_cursor + travel_mins
             user_set_time = get_dest_time_minutes(dest)
@@ -1588,7 +1593,7 @@ class RoutingService:
             dest["order"] = idx + 1
             dest["visit_duration_minutes"] = stay_mins
             dest["estimated_arrival_time"] = format_clock(arrival_mins)
-            dest["departure_time"] = format_clock(departure_mins)
+            dest["departure_time"] = format_clock(departure_mins) if stay_mins > 0 else None
             dest["start_departure_time"] = start_departure_str
             dest["is_schedule_conflict"] = is_conflict
             dest["overflow_next_day"] = departure_mins >= 24 * 60

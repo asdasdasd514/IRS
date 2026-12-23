@@ -49,13 +49,14 @@ async def preview_campaign_route_direct(
     start_point = payload.start_point or {}
     origin_lat = start_point.get("lat")
     origin_lng = start_point.get("lng")
+    origin_address = start_point.get("address")
     if origin_lat is None or origin_lng is None:
         origin_lat = destinations[0].get("lat")
         origin_lng = destinations[0].get("lng")
         origin_name = destinations[0].get("name", "Điểm xuất phát")
+        origin_address = origin_address or destinations[0].get("address")
     else:
         origin_name = start_point.get("name", "Điểm xuất phát")
-        origin_address = start_point.get("address")
 
     st_pt = {
         "lat": float(origin_lat),
@@ -456,7 +457,7 @@ async def preview_optimized_route(
                 "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time"),
                 "estimated_arrival_time": d.get("estimated_arrival_time"),
                 "departure_time": d.get("departure_time"),
-                "visit_duration_minutes": d.get("visit_duration_minutes", 60),
+                "visit_duration_minutes": d.get("visit_duration_minutes") if d.get("visit_duration_minutes") is not None else 0,
                 "school_id": d.get("school_id"),
                 "waypoint_id": d.get("waypoint_id") or d.get("id"),
                 "name": d.get("name"),
@@ -639,7 +640,7 @@ async def allocate_campaign(
                             "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time") or match_cw.get("preferred_visit_time"),
                             "estimated_arrival_time": d.get("estimated_arrival_time") or match_cw.get("estimated_arrival_time"),
                             "departure_time": d.get("departure_time") or match_cw.get("departure_time"),
-                            "visit_duration_minutes": d.get("visit_duration_minutes") or match_cw.get("visit_duration_minutes") or 60,
+                            "visit_duration_minutes": d.get("visit_duration_minutes") if d.get("visit_duration_minutes") is not None else (match_cw.get("visit_duration_minutes") if match_cw.get("visit_duration_minutes") is not None else 0),
                             "updated_at": now
                         }}
                     )
@@ -880,7 +881,7 @@ async def deploy_campaign_route(
             "preferred_visit_time": dest.get("preferred_visit_time") or dest.get("preferred_time"),
             "estimated_arrival_time": dest.get("estimated_arrival_time"),
             "departure_time": dest.get("departure_time"),
-            "visit_duration_minutes": dest.get("visit_duration_minutes", 60),
+            "visit_duration_minutes": dest.get("visit_duration_minutes") if dest.get("visit_duration_minutes") is not None else 0,
             "is_visited": False,
             "visited_at": None,
             "notes": dest.get("notes"),
@@ -918,7 +919,7 @@ async def deploy_campaign_route(
                 "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time"),
                 "estimated_arrival_time": d.get("estimated_arrival_time"),
                 "departure_time": d.get("departure_time"),
-                "visit_duration_minutes": d.get("visit_duration_minutes", 60),
+                "visit_duration_minutes": d.get("visit_duration_minutes") if d.get("visit_duration_minutes") is not None else 0,
                 "school_id": d.get("school_id"),
                 "waypoint_id": d.get("waypoint_id") or d.get("id"),
                 "name": d.get("name"),
