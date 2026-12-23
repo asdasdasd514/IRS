@@ -2782,8 +2782,8 @@ export function AdminCampaignsPage() {
       {/* ========================================================================= */}
       {selectedCampaignForView && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/75 backdrop-blur-sm">
-            <div className="bg-white rounded-lg max-w-6xl w-full max-h-[94vh] sm:max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
+          <div className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-2 sm:p-4 bg-slate-900/75 backdrop-blur-sm">
+            <div className="bg-white rounded-lg max-w-6xl w-full max-h-[96dvh] sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header Modal */}
             <div className="px-3.5 sm:px-6 py-3 sm:py-3.5 border-b border-slate-100 flex items-center justify-between gap-2.5 bg-slate-50/80 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -3069,8 +3069,8 @@ export function AdminCampaignsPage() {
 
       {isModalOpen && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-            <div className="bg-white rounded-lg max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
+          <div className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-2 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
+            <div className="bg-white rounded-lg max-w-5xl w-full h-[96dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header: Cố định */}
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
               <div>
@@ -3157,9 +3157,17 @@ export function AdminCampaignsPage() {
             </div>
 
             {/* Body: Cuộn mượt bên trong modal, không bao giờ tràn màn hình */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div
+              className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
+              onFocusCapture={(e) => {
+                const el = e.target as HTMLElement | null;
+                if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+                  setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 250);
+                }
+              }}
+            >
               {wizardStep === 1 && (
-                <div className="space-y-4 min-h-[380px] flex flex-col justify-center">
+                <div className="space-y-4 sm:min-h-[340px] flex flex-col sm:justify-center">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 uppercase mb-1.5">
                       Tên chiến dịch *
@@ -4200,8 +4208,8 @@ export function AdminCampaignsPage() {
       {/* ========================================================================= */}
       {isAllocationModalOpen && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs">
-            <div className="bg-white rounded-lg max-w-7xl w-full max-h-[94vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
+          <div className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-2 sm:p-5 bg-slate-900/60 backdrop-blur-xs">
+            <div className="bg-white rounded-lg max-w-7xl w-full h-[96dvh] sm:h-auto sm:max-h-[94dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header Modal */}
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 shrink-0">
               <div className="flex items-center gap-3">
@@ -5021,8 +5029,8 @@ export function AdminCampaignsPage() {
       {/* ========================================================================= */}
       {viewingAllocatedTrip && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs">
-            <div className="bg-white rounded-lg max-w-6xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
+          <div className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-2 sm:p-5 bg-slate-900/60 backdrop-blur-xs">
+            <div className="bg-white rounded-lg max-w-6xl w-full max-h-[96dvh] sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header */}
             <div className="px-3.5 sm:px-6 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/80 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
