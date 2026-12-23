@@ -55,6 +55,7 @@ async def list_schools(search: str = "", limit: int = 20) -> Dict[str, Any]:
         {
             "id": d.get("id"),
             "code": d.get("code"),
+            "location_type": d.get("location_type") or "school",
             "name": d.get("name"),
             "address": d.get("address"),
             "lat": d.get("lat"),
@@ -75,20 +76,23 @@ async def create_school(
     lat: float,
     lng: float,
     code: str = "",
+    location_type: str = "school",
     contact_name: str = "",
     contact_phone: str = "",
     notes: str = "",
 ) -> Dict[str, Any]:
-    """Thêm mới một trường THPT / địa điểm vào hệ thống IRS."""
+    """Thêm mới một trường THPT / địa điểm vào hệ thống IRS (location_type: 'school' hoặc 'other')."""
     if not name.strip():
         return {"error": "Tên địa điểm không được để trống."}
     db = get_database()
     now = datetime.now(timezone.utc)
     school_id = str(uuid.uuid4())
     auto_code = code.strip() or f"SCH-{school_id[:6].upper()}"
+    loc_type = "other" if location_type.strip().lower() == "other" else "school"
     doc = {
         "id": school_id,
         "code": auto_code,
+        "location_type": loc_type,
         "name": name.strip(),
         "address": address.strip(),
         "lat": float(lat),
@@ -108,6 +112,7 @@ async def create_school(
 @irs_mcp.tool()
 async def update_school(
     school_id: str,
+    location_type: Optional[str] = None,
     name: Optional[str] = None,
     address: Optional[str] = None,
     lat: Optional[float] = None,
@@ -119,6 +124,8 @@ async def update_school(
     """Cập nhật thông tin một trường / địa điểm theo school_id."""
     db = get_database()
     updates: Dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    if location_type is not None:
+        updates["location_type"] = "other" if location_type.strip().lower() == "other" else "school"
     if name is not None:
         updates["name"] = name.strip()
     if address is not None:

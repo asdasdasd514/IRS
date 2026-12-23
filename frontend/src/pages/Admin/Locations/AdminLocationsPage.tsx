@@ -34,6 +34,7 @@ export function AdminLocationsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSchool, setEditingSchool] = useState<any | null>(null);
   const [selectedSchoolForDetail, setSelectedSchoolForDetail] = useState<any | null>(null);
+  const [locationTypeFilter, setLocationTypeFilter] = useState<'all' | 'school' | 'other'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
       const saved = localStorage.getItem('irs_location_view_mode');
@@ -54,6 +55,7 @@ export function AdminLocationsPage() {
 
   // Form State
   const [formData, setFormData] = useState({
+    location_type: 'school' as 'school' | 'other',
     name: '',
     code: '',
     address: '',
@@ -208,6 +210,7 @@ export function AdminLocationsPage() {
   const handleOpenCreateModal = () => {
     setEditingSchool(null);
     setFormData({
+      location_type: 'school',
       name: '',
       code: '',
       address: '',
@@ -227,9 +230,17 @@ export function AdminLocationsPage() {
     setIsModalOpen(true);
   };
 
+  const getLocationType = (s: any): 'school' | 'other' => {
+    if (s?.location_type === 'other' || s?.location_type === 'school') return s.location_type;
+    const nm = String(s?.name || '').toLowerCase();
+    if (/khách sạn|nhà hàng|quán|hotel|resort|điểm tập kết|điểm xuất phát/.test(nm)) return 'other';
+    return 'school';
+  };
+
   const handleOpenEditModal = (school: any) => {
     setEditingSchool(school);
     setFormData({
+      location_type: getLocationType(school),
       name: school.name || '',
       code: school.code || '',
       address: school.address || '',
@@ -262,6 +273,7 @@ export function AdminLocationsPage() {
     }
 
     const payload = {
+      location_type: formData.location_type,
       name: formData.name.trim(),
       code: formData.code.trim() || undefined,
       address: formData.address.trim() || undefined,
@@ -288,6 +300,7 @@ export function AdminLocationsPage() {
       setIsModalOpen(false);
       setEditingSchool(null);
       setFormData({
+        location_type: 'school',
         name: '',
         code: '',
         address: '',
@@ -334,6 +347,9 @@ export function AdminLocationsPage() {
   }, [searchTerm]);
 
   const filteredSchools = schools.filter((s) => {
+    if (locationTypeFilter !== 'all' && getLocationType(s) !== locationTypeFilter) {
+      return false;
+    }
     const term = searchTerm.toLowerCase();
     return (
       s.name?.toLowerCase().includes(term) ||
@@ -388,46 +404,76 @@ export function AdminLocationsPage() {
 
 
       {/* Search & Filter Bar with View Mode Toggle */}
-      <div className="bg-white rounded-[5px] border border-slate-200/80 p-3 sm:p-4 shadow-xs flex items-center justify-between gap-3">
-        <div className="relative flex-1">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-            <Search className="w-4 h-4" />
+      <div className="bg-white rounded-[5px] border border-slate-200/80 p-3 sm:p-4 shadow-xs space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="relative flex-1">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <Search className="w-4 h-4" />
+            </div>
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="Tìm theo tên trường, địa điểm, mã, địa chỉ..."
+              className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
+            />
           </div>
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tìm theo tên trường, mã, địa chỉ, hiệu trưởng..."
-            className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
-          />
+
+          {/* Nút chuyển đổi giao diện: Lưới hoặc Danh sách */}
+          <div className="flex items-center bg-slate-100 p-1 rounded-[5px] border border-slate-200/80 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleSetViewMode('grid')}
+              title="Hiển thị dạng lưới"
+              className={`p-2 rounded-[5px] transition cursor-pointer ${
+                viewMode === 'grid'
+                  ? 'bg-white text-[#0f3b7d] shadow-xs'
+                  : 'text-slate-400 hover:text-slate-700'
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetViewMode('list')}
+              title="Hiển thị dạng danh sách"
+              className={`p-2 rounded-[5px] transition cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-white text-[#0f3b7d] shadow-xs'
+                  : 'text-slate-400 hover:text-slate-700'
+              }`}
+            >
+              <List className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Nút chuyển đổi giao diện: Lưới hoặc Danh sách (chỉ hiển thị icon không cần chữ) */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-[5px] border border-slate-200/80 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleSetViewMode('grid')}
-            title="Hiển thị dạng lưới"
-            className={`p-2 rounded-[5px] transition cursor-pointer ${
-              viewMode === 'grid'
-                ? 'bg-white text-[#0f3b7d] shadow-xs'
-                : 'text-slate-400 hover:text-slate-700'
-            }`}
-          >
-            <LayoutGrid className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSetViewMode('list')}
-            title="Hiển thị dạng danh sách"
-            className={`p-2 rounded-[5px] transition cursor-pointer ${
-              viewMode === 'list'
-                ? 'bg-white text-[#0f3b7d] shadow-xs'
-                : 'text-slate-400 hover:text-slate-700'
-            }`}
-          >
-            <List className="w-4 h-4" />
-          </button>
+        {/* Bộ lọc phân loại Trường học / Địa điểm khác */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {[
+            { id: 'all', label: `Tất cả (${schools.length})` },
+            { id: 'school', label: `Trường học (${schools.filter((s) => getLocationType(s) === 'school').length})` },
+            { id: 'other', label: `Địa điểm khác (${schools.filter((s) => getLocationType(s) === 'other').length})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setLocationTypeFilter(tab.id as 'all' | 'school' | 'other');
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-[5px] text-xs font-semibold transition cursor-pointer border ${
+                locationTypeFilter === tab.id
+                  ? 'bg-[#0f3b7d] text-white border-[#0f3b7d] shadow-2xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -962,9 +1008,35 @@ export function AdminLocationsPage() {
 
               {/* KHỐI 2: THÔNG TIN TRƯỜNG HỌC / ĐỊA ĐIỂM */}
               <div className="space-y-3 pt-2">
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                  Thông tin hồ sơ trường / địa điểm
-                </h4>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                    Thông tin hồ sơ trường / địa điểm
+                  </h4>
+                  <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-[5px] border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, location_type: 'school' })}
+                      className={`px-2.5 py-1 rounded-[4px] text-[11px] font-bold transition cursor-pointer ${
+                        formData.location_type === 'school'
+                          ? 'bg-[#0f3b7d] text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Trường học
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, location_type: 'other' })}
+                      className={`px-2.5 py-1 rounded-[4px] text-[11px] font-bold transition cursor-pointer ${
+                        formData.location_type === 'other'
+                          ? 'bg-[#0f3b7d] text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Địa điểm khác
+                    </button>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
@@ -1005,89 +1077,93 @@ export function AdminLocationsPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Hiệu trưởng
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.principal_name}
-                      onChange={(e) => setFormData({ ...formData, principal_name: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
-                      placeholder="Họ tên Hiệu trưởng"
-                    />
-                  </div>
+                {formData.location_type === 'school' && (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Hiệu trưởng
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.principal_name}
+                          onChange={(e) => setFormData({ ...formData, principal_name: e.target.value })}
+                          className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
+                          placeholder="Họ tên Hiệu trưởng"
+                        />
+                      </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Phó hiệu trưởng
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.vice_principal_name}
-                      onChange={(e) => setFormData({ ...formData, vice_principal_name: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
-                      placeholder="Họ tên Phó hiệu trưởng"
-                    />
-                  </div>
-                </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Phó hiệu trưởng
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.vice_principal_name}
+                          onChange={(e) => setFormData({ ...formData, vice_principal_name: e.target.value })}
+                          className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
+                          placeholder="Họ tên Phó hiệu trưởng"
+                        />
+                      </div>
+                    </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Số điện thoại liên hệ (Contract_Phone)
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.contact_phone}
-                      onChange={(e) => setFormData({ ...formData, contact_phone: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
-                      placeholder="Nhập số điện thoại..."
-                    />
-                  </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Số điện thoại liên hệ
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.contact_phone}
+                          onChange={(e) => setFormData({ ...formData, contact_phone: e.target.value })}
+                          className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
+                          placeholder="Nhập số điện thoại..."
+                        />
+                      </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
-                      <Mail className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Email liên hệ (Contract_Email)</span>
-                    </label>
-                    <input
-                      type="email"
-                      value={formData.contact_email}
-                      onChange={(e) => setFormData({ ...formData, contact_email: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none font-mono"
-                      placeholder="c3.truong@dongnai.edu.vn"
-                    />
-                  </div>
-                </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                          <Mail className="w-3.5 h-3.5 text-slate-400" />
+                          <span>Email liên hệ</span>
+                        </label>
+                        <input
+                          type="email"
+                          value={formData.contact_email}
+                          onChange={(e) => setFormData({ ...formData, contact_email: e.target.value })}
+                          className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none font-mono"
+                          placeholder="c3.truong@dongnai.edu.vn"
+                        />
+                      </div>
+                    </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Website trường
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.website}
-                      onChange={(e) => setFormData({ ...formData, website: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
-                      placeholder="https://..."
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Facebook trường
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.facebook}
-                      onChange={(e) => setFormData({ ...formData, facebook: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
-                      placeholder="https://facebook.com/..."
-                    />
-                  </div>
-                </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Website trường
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.website}
+                          onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                          className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
+                          placeholder="https://..."
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Facebook trường
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.facebook}
+                          onChange={(e) => setFormData({ ...formData, facebook: e.target.value })}
+                          className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-[5px] focus:bg-white outline-none"
+                          placeholder="https://facebook.com/..."
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Action Buttons */}

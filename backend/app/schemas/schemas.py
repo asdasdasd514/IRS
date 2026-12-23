@@ -185,6 +185,7 @@ class SchoolBoard(BaseModel):
 class SchoolBase(BaseModel):
     id: Optional[str] = None
     code: Optional[str] = None # Mã trường (ví dụ: BK-HN, THPT-CT-01)
+    location_type: Optional[str] = "school" # "school" | "other"
     name: str
     address: Optional[str] = None
     lat: float
@@ -220,6 +221,7 @@ class SchoolCreate(SchoolBase):
 
 class SchoolUpdate(BaseModel):
     code: Optional[str] = None
+    location_type: Optional[str] = None
     name: Optional[str] = None
     address: Optional[str] = None
     lat: Optional[float] = None

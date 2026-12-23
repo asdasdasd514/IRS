@@ -46,6 +46,9 @@ export const PublicSurveyPage: React.FC = () => {
   const [formValues, setFormValues] = useState<Record<string, any>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [majorSearch, setMajorSearch] = useState('');
+  const [otherMajorEnabled, setOtherMajorEnabled] = useState<Record<string, boolean>>({});
+  const [otherMajorText, setOtherMajorText] = useState<Record<string, string>>({});
 
   // 1. Fetch thông tin trường và cấu hình form (ưu tiên form riêng của trường nếu có)
   const {
@@ -231,19 +234,37 @@ export const PublicSurveyPage: React.FC = () => {
         }
       }
 
-      let majors: string[] = Array.isArray(formValues['majors']) ? formValues['majors'] : [];
-      if (majors.length === 0) {
-        const majorsQ = activeQuestions.find(
-          (q) =>
-            q.title.toLowerCase().includes('ngành') ||
-            q.title.toLowerCase().includes('major') ||
-            q.id.toLowerCase().includes('major')
-        );
-        if (majorsQ && formValues[majorsQ.id]) {
-          const rawM = formValues[majorsQ.id];
-          majors = Array.isArray(rawM) ? rawM : [String(rawM)];
-        }
+      let majors: string[] = Array.isArray(formValues['majors']) ? [...formValues['majors']] : [];
+      const majorsQ = activeQuestions.find(
+        (q) =>
+          q.id === 'majors' ||
+          q.title.toLowerCase().includes('ngành') ||
+          q.title.toLowerCase().includes('major') ||
+          q.id.toLowerCase().includes('major')
+      );
+      if (majors.length === 0 && majorsQ && formValues[majorsQ.id]) {
+        const rawM = formValues[majorsQ.id];
+        majors = Array.isArray(rawM) ? [...rawM] : [String(rawM)];
       }
+      // Gộp thêm ngành tự nhập nếu người dùng chọn "Ngành khác"
+      Object.entries(otherMajorEnabled).forEach(([qId, enabled]) => {
+        if (enabled && otherMajorText[qId]?.trim()) {
+          const customList = otherMajorText[qId]
+            .split(/[,;/]+/)
+            .map((m) => m.trim())
+            .filter(Boolean);
+          customList.forEach((m) => {
+            if (!majors.includes(m)) majors.push(m);
+          });
+          if (answersMap[qId] !== undefined) {
+            const curAns = Array.isArray(answersMap[qId]) ? [...answersMap[qId]] : [];
+            customList.forEach((m) => {
+              if (!curAns.includes(m)) curAns.push(m);
+            });
+            answersMap[qId] = curAns;
+          }
+        }
+      });
 
       return surveyApi.submitPublicSurvey({
         trip_id: tripId!,
@@ -572,37 +593,106 @@ export const PublicSurveyPage: React.FC = () => {
                 )}
 
                 {/* 4. Hộp kiểm nhiều đáp án (Checkbox) */}
-                {q.type === 'checkbox' && (
-                  <div className="space-y-2">
-                    {(q.options || []).map((opt, optIdx) => {
-                      const selectedList: string[] = Array.isArray(currentVal) ? currentVal : [];
-                      const isChecked = selectedList.includes(opt);
-                      return (
-                        <button
-                          key={optIdx}
-                          type="button"
-                          onClick={() => handleToggleCheckboxOption(q.id, opt)}
-                          className={`w-full text-left p-3 rounded-[5px] border text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
-                            isChecked
-                              ? 'bg-blue-50/80 border-[#0f3b7d] text-[#0f3b7d] shadow-2xs'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                          }`}
-                        >
-                          <span className="leading-snug">{opt}</span>
-                          <span
-                            className={`w-4 h-4 rounded-[3px] flex items-center justify-center text-[10px] shrink-0 border ml-2 ${
+                {q.type === 'checkbox' && (() => {
+                  const isMajorQ =
+                    q.id === 'majors' ||
+                    q.title.toLowerCase().includes('ngành') ||
+                    q.title.toLowerCase().includes('major') ||
+                    q.id.toLowerCase().includes('major');
+                  const allOpts = q.options || [];
+                  const qSearch = majorSearch.trim().toLowerCase();
+                  const visibleOpts =
+                    isMajorQ && qSearch
+                      ? allOpts.filter((o) => o.toLowerCase().includes(qSearch))
+                      : allOpts;
+                  const isOtherOn = !!otherMajorEnabled[q.id];
+
+                  return (
+                    <div className="space-y-2">
+                      {isMajorQ && allOpts.length > 6 && (
+                        <input
+                          type="text"
+                          value={majorSearch}
+                          onChange={(e) => setMajorSearch(e.target.value)}
+                          placeholder="Tìm nhanh tên ngành..."
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-[5px] text-xs text-slate-800 focus:outline-none focus:border-[#0f3b7d]"
+                        />
+                      )}
+
+                      {visibleOpts.map((opt, optIdx) => {
+                        const selectedList: string[] = Array.isArray(currentVal) ? currentVal : [];
+                        const isChecked = selectedList.includes(opt);
+                        return (
+                          <button
+                            key={optIdx}
+                            type="button"
+                            onClick={() => handleToggleCheckboxOption(q.id, opt)}
+                            className={`w-full text-left p-3 rounded-[5px] border text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
                               isChecked
-                                ? 'bg-[#0f3b7d] border-[#0f3b7d] text-white'
-                                : 'border-slate-300 bg-white'
+                                ? 'bg-blue-50/80 border-[#0f3b7d] text-[#0f3b7d] shadow-2xs'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                             }`}
                           >
-                            {isChecked && <Check className="w-3 h-3 text-white stroke-[3]" />}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                            <span className="leading-snug">{opt}</span>
+                            <span
+                              className={`w-4 h-4 rounded-[3px] flex items-center justify-center text-[10px] shrink-0 border ml-2 ${
+                                isChecked
+                                  ? 'bg-[#0f3b7d] border-[#0f3b7d] text-white'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {isChecked && <Check className="w-3 h-3 text-white stroke-[3]" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                      {isMajorQ && (
+                        <div className="space-y-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOtherMajorEnabled((prev) => ({
+                                ...prev,
+                                [q.id]: !prev[q.id],
+                              }))
+                            }
+                            className={`w-full text-left p-3 rounded-[5px] border text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
+                              isOtherOn
+                                ? 'bg-blue-50/80 border-[#0f3b7d] text-[#0f3b7d] shadow-2xs'
+                                : 'bg-slate-50 border-dashed border-slate-300 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span className="leading-snug">Ngành khác</span>
+                            <span
+                              className={`w-4 h-4 rounded-[3px] flex items-center justify-center text-[10px] shrink-0 border ml-2 ${
+                                isOtherOn
+                                  ? 'bg-[#0f3b7d] border-[#0f3b7d] text-white'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {isOtherOn && <Check className="w-3 h-3 text-white stroke-[3]" />}
+                            </span>
+                          </button>
+                          {isOtherOn && (
+                            <input
+                              type="text"
+                              value={otherMajorText[q.id] || ''}
+                              onChange={(e) =>
+                                setOtherMajorText((prev) => ({
+                                  ...prev,
+                                  [q.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Nhập tên ngành bạn quan tâm (cách nhau dấu phẩy)..."
+                              className="w-full px-3.5 py-2.5 bg-white border border-[#0f3b7d]/50 rounded-[5px] text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d]"
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* 5. Menu thả xuống (Dropdown) */}
                 {q.type === 'dropdown' && (

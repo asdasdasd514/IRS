@@ -3,30 +3,24 @@ import { useQuery } from '@tanstack/react-query';
 import {
   History,
   Search,
-  Trash2,
   Route,
   Clock,
   UserCheck,
   Users,
-  CheckCircle2,
   X,
   Eye,
   Navigation,
   RefreshCw,
   Building2,
-  StickyNote,
   Filter,
 } from 'lucide-react';
 import { visitApi, campaignApi, schoolApi } from '../../../services/api';
 import { formatDateTime } from '../../../utils/formatters';
 import { Portal } from '../../../components/common/Portal';
 import { SearchableSelect } from '../../../components/common/SearchableSelect';
-import { useAppStore } from '../../../store/useAppStore';
 import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 
 export const AdminVisitsPage: React.FC = () => {
-  const user = useAppStore((state) => state.user);
-  const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
   // Filter states
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSchoolId, setSelectedSchoolId] = useState('');
@@ -36,9 +30,6 @@ export const AdminVisitsPage: React.FC = () => {
 
   // Detail Modal state
   const [selectedVisitDetail, setSelectedVisitDetail] = useState<any | null>(null);
-
-  // Toast
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Queries
   const { data: schools = [] } = useQuery({
@@ -108,38 +99,8 @@ export const AdminVisitsPage: React.FC = () => {
     total_images: 0,
   };
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
-
-  // Delete Visit
-  const handleDeleteVisit = async (visitId: string, isCheckin?: boolean) => {
-    const confirmMsg = isCheckin
-      ? 'Ẩn dòng check-in này khỏi Lịch sử tham quan? (Trạng thái đã check-in trên bản đồ vẫn được giữ nguyên)'
-      : 'Bạn có chắc chắn muốn xóa lịch sử tham quan này?';
-    if (!window.confirm(confirmMsg)) return;
-    try {
-      await visitApi.deleteVisit(visitId);
-      showToast(isCheckin ? 'Đã ẩn dòng check-in khỏi lịch sử!' : 'Đã xóa lịch sử thành công!');
-      refetch();
-      refetchGlobalStats();
-    } catch (err) {
-      console.error('Error deleting visit:', err);
-      alert('Không thể xóa bản ghi này hoặc bản ghi không tồn tại');
-    }
-  };
-
   return (
     <div className="space-y-6 animate-fade-in pb-12">
-      {/* Toast thông báo */}
-      {toastMessage && (
-        <div className="fixed top-20 right-6 z-[9999] bg-emerald-600 text-white px-4 py-2.5 rounded-lg shadow-xl text-xs font-bold flex items-center gap-2 animate-bounce">
-          <CheckCircle2 className="w-4 h-4 text-white" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
       {/* Top Header */}
       <div className="bg-white px-3 py-2.5 sm:px-5 sm:py-4 rounded-lg border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-4">
         <div className="min-w-0">
@@ -367,15 +328,6 @@ export const AdminVisitsPage: React.FC = () => {
                     >
                       Xem chi tiết
                     </button>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteVisit(visit.id, visit.is_checkin)}
-                        className="px-2.5 py-1 bg-red-50 text-red-600 border border-red-200 rounded text-[11px] font-bold cursor-pointer"
-                      >
-                        Xóa
-                      </button>
-                    )}
                   </div>
                 </div>
               )}
@@ -490,20 +442,6 @@ export const AdminVisitsPage: React.FC = () => {
                           <Eye className="w-3.5 h-3.5" />
                           <span>Xem</span>
                         </button>
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteVisit(visit.id, visit.is_checkin)}
-                            className="p-1.5 rounded-[5px] text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                            title={
-                              visit.is_checkin
-                                ? 'Ẩn dòng check-in khỏi lịch sử tham quan'
-                                : 'Xóa nhật ký tham quan'
-                            }
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -533,7 +471,7 @@ export const AdminVisitsPage: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                    Chi Tiết Lượt Tham Quan & Tư Liệu
+                    Chi Tiết Lượt Tham Quan
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">
                     {selectedVisitDetail.school_name}
@@ -599,45 +537,6 @@ export const AdminVisitsPage: React.FC = () => {
                     {selectedVisitDetail.visit_content}
                   </p>
                 </div>
-              </div>
-
-              {/* Thẻ 2: Ghi chú & Đánh giá thực địa tại trường trong chiến dịch */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-xs uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                    <StickyNote className="w-4 h-4 text-[#0f3b7d]" />
-                    <span>Ghi chú & Đánh giá thực địa tại trường</span>
-                    <span className="text-slate-400 font-normal">({selectedVisitDetail.school_notes?.length || 0} ghi chú)</span>
-                  </h4>
-                </div>
-
-                {selectedVisitDetail.school_notes && selectedVisitDetail.school_notes.length > 0 ? (
-                  <div className="space-y-2">
-                    {selectedVisitDetail.school_notes.map((note: any, nIdx: number) => (
-                      <div
-                        key={note.id || nIdx}
-                        className="p-3 bg-white rounded-[5px] border border-slate-200/80 shadow-2xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
-                          <span className="font-bold text-slate-800">
-                            {note.category || '📝 Ghi chú'}
-                          </span>
-                          <span className="text-slate-400">
-                            {note.created_at ? new Date(note.created_at).toLocaleDateString('vi-VN') : ''}
-                            {note.author_name ? ` • Bởi ${note.author_name}` : ''}
-                          </span>
-                        </div>
-                        <p className="text-slate-700 leading-relaxed font-normal text-xs whitespace-pre-wrap">
-                          {note.content}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="p-4 bg-slate-50 rounded-[5px] border border-slate-200 text-center text-slate-400 text-xs">
-                    Chưa có ghi chú hoặc đánh giá thực địa bổ sung nào cho trường này trong chiến dịch.
-                  </div>
-                )}
               </div>
             </div>
 
