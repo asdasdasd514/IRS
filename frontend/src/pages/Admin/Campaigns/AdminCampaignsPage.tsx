@@ -455,8 +455,6 @@ export function AdminCampaignsPage() {
   const [campaignSearch, setCampaignSearch] = useState('');
   const [mobileStep2Tab, setMobileStep2Tab] = useState<'pick' | 'selected'>('pick');
   const [expandedDestId, setExpandedDestId] = useState<string | null>(null);
-  const [isWizardInputFocused, setIsWizardInputFocused] = useState(false);
-  const wizardBlurTimerRef = useRef<number | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     try {
       const saved = localStorage.getItem('irs_campaign_view_mode');
@@ -3071,32 +3069,8 @@ export function AdminCampaignsPage() {
 
       {isModalOpen && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-            <div
-              className={`bg-white rounded-t-2xl sm:rounded-lg max-w-5xl w-full ${
-                isWizardInputFocused ? 'max-h-[96dvh]' : 'max-h-[88dvh]'
-              } sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden`}
-              onFocusCapture={(e) => {
-                const el = e.target as HTMLInputElement | HTMLTextAreaElement | null;
-                if (!el) return;
-                const isTextInput =
-                  el.tagName === 'TEXTAREA' ||
-                  (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes(el.type) && !el.readOnly);
-                if (isTextInput) {
-                  if (wizardBlurTimerRef.current) {
-                    window.clearTimeout(wizardBlurTimerRef.current);
-                    wizardBlurTimerRef.current = null;
-                  }
-                  setIsWizardInputFocused(true);
-                }
-              }}
-              onBlurCapture={() => {
-                if (wizardBlurTimerRef.current) window.clearTimeout(wizardBlurTimerRef.current);
-                wizardBlurTimerRef.current = window.setTimeout(() => {
-                  setIsWizardInputFocused(false);
-                }, 120);
-              }}
-            >
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
+            <div className={`bg-white rounded-lg max-w-5xl w-full ${wizardStep === 2 ? 'h-[85dvh]' : 'max-h-[88dvh]'} sm:h-auto sm:max-h-[92dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden`}>
             {/* Header: Cố định */}
             <div className="px-3.5 py-2.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
               <div className="min-w-0">
@@ -3120,8 +3094,8 @@ export function AdminCampaignsPage() {
               </button>
             </div>
 
-            {/* Stepper: Căn giữa, ẩn tạm trên mobile khi đang mở bàn phím để nhường chỗ cho danh sách kết quả */}
-            <div className={`px-3 sm:px-6 py-2 sm:py-3 border-b border-slate-100 bg-slate-50/80 shrink-0 ${isWizardInputFocused ? 'hidden sm:block' : ''}`}>
+            {/* Stepper: Căn giữa, hiển thị đầy đủ tên bước, cân đối và thẩm mỹ */}
+            <div className="px-3 sm:px-6 py-2 sm:py-3 border-b border-slate-100 bg-slate-50/80 shrink-0">
               <div className="max-w-xl mx-auto flex items-center justify-between">
                 {[
                   { step: 1, title: 'Thông tin', shortTitle: 'Thông tin' },
@@ -3284,7 +3258,7 @@ export function AdminCampaignsPage() {
                         />
                       </div>
 
-                      <div className="max-h-[44dvh] lg:h-[380px] lg:max-h-none overflow-y-auto space-y-2 pr-1 border border-slate-100 rounded-[5px] p-1.5 bg-slate-50/30">
+                      <div className="h-[calc(85dvh-250px)] sm:h-[380px] overflow-y-auto space-y-2 pr-1 border border-slate-100 rounded-[5px] p-1.5 bg-slate-50/30">
                         {filteredSchools.length === 0 ? (
                           <div className="h-full flex flex-col items-center justify-center rounded-[5px] border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
                             <Building2 className="w-8 h-8 text-slate-300 mb-2" />
@@ -3350,7 +3324,7 @@ export function AdminCampaignsPage() {
                           Để trống giờ = tự động tối ưu
                         </p>
 
-                        <div className="max-h-[44dvh] lg:h-[380px] lg:max-h-none overflow-y-auto space-y-2 pr-1 border border-blue-100 rounded-[5px] p-2 bg-blue-50/20">
+                        <div className="h-[calc(85dvh-250px)] sm:h-[380px] overflow-y-auto space-y-2 pr-1 border border-blue-100 rounded-[5px] p-2 bg-blue-50/20">
                           {selectedDestinations.map((destItem, idx) => {
                             const vTime = destItem.preferred_visit_time || '';
                             const vDur = destItem.visit_duration_minutes !== undefined ? Number(destItem.visit_duration_minutes) : 0;
@@ -4148,8 +4122,8 @@ export function AdminCampaignsPage() {
               )}
             </div>
 
-            {/* Footer: Cố định (ẩn tạm trên mobile khi đang gõ để thấy rõ kết quả tìm kiếm) */}
-            <div className={`px-4 py-2.5 sm:px-6 sm:py-4 border-t border-slate-100 bg-slate-50/80 shrink-0 items-center justify-between gap-3 ${isWizardInputFocused ? 'hidden sm:flex' : 'flex'}`}>
+            {/* Footer: Cố định */}
+            <div className="px-4 py-2.5 sm:px-6 sm:py-4 border-t border-slate-100 bg-slate-50/80 shrink-0 flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={wizardStep === 1 ? () => {
