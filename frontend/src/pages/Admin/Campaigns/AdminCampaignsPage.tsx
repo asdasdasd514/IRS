@@ -454,6 +454,7 @@ export function AdminCampaignsPage() {
   const [savingAssignment, setSavingAssignment] = useState(false);
   const [campaignSearch, setCampaignSearch] = useState('');
   const [mobileStep2Tab, setMobileStep2Tab] = useState<'pick' | 'selected'>('pick');
+  const [mobileAllocTab, setMobileAllocTab] = useState<'info' | 'staff' | 'map'>('info');
   const [expandedDestId, setExpandedDestId] = useState<string | null>(null);
   const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
 
@@ -4230,19 +4231,19 @@ export function AdminCampaignsPage() {
       {/* ========================================================================= */}
       {isAllocationModalOpen && (
         <Portal>
-          <div className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-2 sm:p-5 bg-slate-900/60 backdrop-blur-xs">
-            <div className="bg-white rounded-lg max-w-7xl w-full h-[96dvh] sm:h-auto sm:max-h-[94dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-5 bg-slate-900/60 backdrop-blur-xs">
+            <div className="bg-white rounded-lg max-w-7xl w-full h-[90dvh] sm:h-auto sm:max-h-[94dvh] flex flex-col shadow-2xl border border-slate-200 animate-slide-up overflow-hidden">
             {/* Header Modal */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-[#0f3b7d]/10 text-[#0f3b7d] flex items-center justify-center font-bold shrink-0">
-                  <UserPlus className="w-5 h-5" />
+            <div className="px-3.5 py-2.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#0f3b7d]/10 text-[#0f3b7d] flex items-center justify-center font-bold shrink-0">
+                  <UserPlus className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-slate-900">
-                    Phân Bổ Nhân Sự & Lịch Trình Tuyến Đi
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-lg font-black text-slate-900 truncate">
+                    Phân Bổ Nhân Sự &amp; Lịch Trình
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                     Chọn chiến dịch, thiết lập thời gian bắt đầu - kết thúc và phân công đoàn công tác
                   </p>
                 </div>
@@ -4254,19 +4255,54 @@ export function AdminCampaignsPage() {
                   setIsAllocationModalOpen(false);
                   setIsAutoAllocating(false);
                 }}
-                className="p-2 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
+                className="p-1.5 sm:p-2 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* 3 Tab gọn trên Mobile */}
+            {selectedAllocationCampaign && (
+              <div className="lg:hidden px-3 pt-2.5 pb-1.5 border-b border-slate-100 bg-white shrink-0">
+                <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-[6px] border border-slate-200/80">
+                  <button
+                    type="button"
+                    onClick={() => setMobileAllocTab('info')}
+                    className={`py-1.5 px-1.5 rounded-[5px] text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                      mobileAllocTab === 'info' ? 'bg-white text-[#0f3b7d] shadow-2xs' : 'text-slate-600'
+                    }`}
+                  >
+                    1. Thông tin
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileAllocTab('staff')}
+                    className={`py-1.5 px-1.5 rounded-[5px] text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                      mobileAllocTab === 'staff' ? 'bg-white text-[#0f3b7d] shadow-2xs' : 'text-slate-600'
+                    }`}
+                  >
+                    2. Phân công ({totalAssignedStaffCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileAllocTab('map')}
+                    className={`py-1.5 px-1.5 rounded-[5px] text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                      mobileAllocTab === 'map' ? 'bg-white text-[#0f3b7d] shadow-2xs' : 'text-slate-600'
+                    }`}
+                  >
+                    3. Bản đồ
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 space-y-3.5 sm:space-y-5">
               {/* THANH CHỌN CHIẾN DỊCH & THỜI GIAN ĐI (START DATE - END DATE) */}
-              <div className="bg-slate-50/80 border border-slate-200/90 rounded-[5px] p-4 shadow-2xs">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+              <div className={`bg-slate-50/80 border border-slate-200/90 rounded-[5px] p-3 sm:p-4 shadow-2xs ${selectedAllocationCampaign && mobileAllocTab !== 'info' ? 'hidden lg:block' : ''}`}>
+                <div className="grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-4 items-center">
                   {/* Dropdown Chọn chiến dịch */}
-                  <div className="lg:col-span-6">
+                  <div className="col-span-2 lg:col-span-6">
                     <label className="text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
                       <Compass className="w-3.5 h-3.5 text-[#0f3b7d]" />
                       <span>Chiến dịch tuyển sinh (*)</span>
@@ -4385,10 +4421,10 @@ export function AdminCampaignsPage() {
                   </div>
 
                   {/* Ngày bắt đầu */}
-                  <div className="lg:col-span-3">
-                    <label className="text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Ngày bắt đầu (*)</span>
+                  <div className="col-span-1 lg:col-span-3">
+                    <label className="text-[11px] sm:text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span className="truncate">Bắt đầu (*)</span>
                     </label>
                     <DatePicker
                       value={allocationStartDate}
@@ -4400,34 +4436,34 @@ export function AdminCampaignsPage() {
                           setAllocationEndDate(val);
                         }
                       }}
-                      placeholder="Chọn ngày bắt đầu"
+                      placeholder="Ngày bắt đầu"
                       clearable={false}
                       className="w-full"
-                      inputClassName="h-10 px-3 bg-white border-slate-200 shadow-2xs"
+                      inputClassName="h-9 sm:h-10 px-2.5 sm:px-3 bg-white border-slate-200 shadow-2xs text-xs"
                     />
                   </div>
 
                   {/* Ngày kết thúc */}
-                  <div className="lg:col-span-3">
-                    <label className="text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Ngày kết thúc</span>
+                  <div className="col-span-1 lg:col-span-3">
+                    <label className="text-[11px] sm:text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span className="truncate">Kết thúc</span>
                     </label>
                     <DatePicker
                       value={allocationEndDate}
                       min={allocationStartDate || (!editingTripId ? new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }) : undefined)}
                       onChange={setAllocationEndDate}
-                      placeholder="Chọn ngày kết thúc"
+                      placeholder="Ngày kết thúc"
                       className="w-full"
-                      inputClassName="h-10 px-3 bg-white border-slate-200 shadow-2xs"
+                      inputClassName="h-9 sm:h-10 px-2.5 sm:px-3 bg-white border-slate-200 shadow-2xs text-xs"
                     />
                   </div>
 
                   {/* Tên riêng cho chuyến đi khi phân công (không đổi tên chiến dịch gốc) */}
-                  <div className="lg:col-span-12 pt-1">
-                    <label className="text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center justify-between gap-2">
-                      <span>Tên chuyến đi / Tên phân công</span>
-                      <span className="text-[11px] font-medium normal-case text-slate-500">
+                  <div className="col-span-2 lg:col-span-12 pt-0.5">
+                    <label className="text-[11px] sm:text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center justify-between gap-2">
+                      <span>Tên chuyến đi / phân công</span>
+                      <span className="hidden sm:inline text-[11px] font-medium normal-case text-slate-500">
                         Chỉ đổi tên chuyến này, giữ nguyên tên chiến dịch gốc
                       </span>
                     </label>
@@ -4436,7 +4472,7 @@ export function AdminCampaignsPage() {
                       value={allocationTripName}
                       onChange={(e) => setAllocationTripName(e.target.value)}
                       placeholder="Nhập tên chuyến đi..."
-                      className="w-full h-10 px-3.5 bg-white border border-slate-200 rounded-[5px] text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15 transition shadow-2xs"
+                      className="w-full h-9 sm:h-10 px-3 bg-white border border-slate-200 rounded-[5px] text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15 transition shadow-2xs"
                     />
                   </div>
                 </div>
@@ -4454,9 +4490,9 @@ export function AdminCampaignsPage() {
                 /* NỘI DUNG 2 CỘT: TRÁI = THÔNG TIN + PHÂN CÔNG + LỘ TRÌNH + BẢN ĐỒ | PHẢI = CỘT STAFF */
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                   {/* CỘT TRÁI (lg:col-span-8) */}
-                  <div className="lg:col-span-8 space-y-5">
-                    {/* 1. Tóm tắt thông tin chiến dịch */}
-                    <div className="bg-white rounded-[5px] border border-slate-200/80 p-5 shadow-xs">
+                  <div className={`lg:col-span-8 space-y-4 sm:space-y-5 ${mobileAllocTab === 'info' || mobileAllocTab === 'map' || mobileAllocTab === 'staff' ? 'block' : ''}`}>
+                    {/* 1. Tóm tắt thông tin chiến dịch & điểm dừng */}
+                    <div className={`bg-white rounded-[5px] border border-slate-200/80 p-3.5 sm:p-5 shadow-xs ${mobileAllocTab === 'map' ? 'hidden lg:block' : ''}`}>
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
                         <div>
                           <h4 className="text-base font-bold text-slate-900">
@@ -4765,8 +4801,8 @@ export function AdminCampaignsPage() {
                     </div>
 
                     {/* 4. Bản đồ trực quan tuyến đường (Không tele khi bấm điểm dừng) */}
-                    <div className="bg-white rounded-[5px] border border-slate-200/80 p-3 shadow-xs">
-                      <div className="h-[380px] w-full rounded-[5px] overflow-hidden border border-slate-100">
+                    <div className={`bg-white rounded-[5px] border border-slate-200/80 p-3 shadow-xs ${mobileAllocTab !== 'map' ? 'hidden lg:block' : ''}`}>
+                      <div className="h-[300px] sm:h-[380px] w-full rounded-[5px] overflow-hidden border border-slate-100">
                         <CampaignRouteMap
                           startPoint={selectedAllocationCampaign.start_point}
                           destinations={selectedAllocationCampaign.destinations || []}
@@ -4779,7 +4815,7 @@ export function AdminCampaignsPage() {
                   </div>
 
                   {/* CỘT PHẢI: KHUNG CỘT NHÂN SỰ HỆ THỐNG (lg:col-span-4) */}
-                  <div className="lg:col-span-4 bg-white rounded-[5px] border border-slate-200/80 p-4 shadow-xs space-y-3 sticky top-4">
+                  <div className={`lg:col-span-4 bg-white rounded-[5px] border border-slate-200/80 p-3.5 sm:p-4 shadow-xs space-y-3 lg:sticky lg:top-4 ${mobileAllocTab !== 'staff' ? 'hidden lg:block' : ''}`}>
                     <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
                       <div className="flex items-center gap-2">
                         <Users className="w-4 h-4 text-[#0f3b7d]" />
@@ -4916,19 +4952,20 @@ export function AdminCampaignsPage() {
             </div>
 
             {/* Footer Modal */}
-            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+            <div className="px-3.5 py-2.5 sm:px-6 sm:py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setIsAllocationModalOpen(false);
                   setIsAutoAllocating(false);
                 }}
-                className="px-4 py-2 rounded-[5px] border border-slate-300 text-slate-600 text-xs font-semibold hover:bg-slate-100 transition cursor-pointer"
+                className="h-9 px-3 sm:px-4 rounded-[5px] border border-slate-300 text-slate-600 text-xs font-semibold hover:bg-slate-100 transition cursor-pointer shrink-0"
               >
-                Hủy bỏ
+                <span className="sm:hidden">Hủy</span>
+                <span className="hidden sm:inline">Hủy bỏ</span>
               </button>
 
-              <div className="flex items-center gap-2.5 flex-wrap justify-end w-full sm:w-auto">
+              <div className="flex items-center gap-2 justify-end">
                 {isAutoAllocating ? (
                   <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                     {/* Khung S 1 2: Nền trắng, viền xanh, kích thước nhỏ gọn tinh tế */}
@@ -5034,8 +5071,9 @@ export function AdminCampaignsPage() {
                     </>
                   ) : (
                     <>
-                      <Check className="w-4 h-4" />
-                      <span>Lưu & Phân bổ chuyến đi</span>
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span className="sm:hidden">Lưu &amp; Phân bổ</span>
+                      <span className="hidden sm:inline">Lưu &amp; Phân bổ chuyến đi</span>
                     </>
                   )}
                 </button>
