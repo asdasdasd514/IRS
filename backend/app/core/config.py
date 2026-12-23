@@ -26,6 +26,9 @@ class Settings(BaseSettings):
 
     # Gemini AI (for Paper Survey OCR & Text Extraction)
     GEMINI_API_KEY: str = ""
+
+    # MCP Server Auth Key (Optional; if set, requires Bearer token on /mcp)
+    MCP_API_KEY: str = ""
     
     # CORS
     FRONTEND_URL: str = "http://localhost:5173"

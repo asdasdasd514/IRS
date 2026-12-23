@@ -15,6 +15,9 @@ import uvicorn
 from app.core.config import settings
 from app.core.database import connect_to_mongo, close_mongo_connection
 from app.api.router import api_router
+from app.mcp_server import irs_mcp, build_mcp_asgi_app
+
+mcp_asgi_app = build_mcp_asgi_app()
 
 
 @asynccontextmanager
@@ -29,7 +32,8 @@ async def lifespan(app: FastAPI):
         logging.warning(f"Could not sync school counters on startup: {e}")
     from app.services.zalo_service import start_zalo_worker, stop_zalo_worker
     start_zalo_worker()
-    yield
+    async with irs_mcp.session_manager.run():
+        yield
     stop_zalo_worker()
     await close_mongo_connection()
 
@@ -50,6 +54,22 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def mcp_auth_middleware(request: Request, call_next):
+    """Bảo vệ cổng /mcp bằng MCP_API_KEY nếu được cấu hình trong biến môi trường."""
+    if settings.MCP_API_KEY and request.url.path.startswith("/mcp"):
+        auth_header = request.headers.get("authorization", "")
+        api_key_header = request.headers.get("x-api-key", "")
+        token = ""
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+        elif api_key_header:
+            token = api_key_header.strip()
+        if token != settings.MCP_API_KEY:
+            return JSONResponse(status_code=401, content={"detail": "Invalid or missing MCP API key"})
+    return await call_next(request)
 
 
 @app.exception_handler(RequestValidationError)
@@ -89,6 +109,7 @@ app.include_router(api_router)
 UPLOAD_DIR = Path(settings.UPLOAD_DIR)
 UPLOAD_DIR.mkdir(exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+app.mount("/mcp", mcp_asgi_app)
 
 
 @app.get("/")
