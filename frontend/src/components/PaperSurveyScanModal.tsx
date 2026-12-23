@@ -114,7 +114,18 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
   const [rows, setRows] = useState<ScannedSurveyRow[]>([]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setPreviewUrls((prev) => {
+        prev.forEach((u) => URL.revokeObjectURL(u));
+        return [];
+      });
+      setRows([]);
+      setRawText('');
+      setErrorMsg(null);
+      setScanProgress(null);
+      setMode('image');
+      return;
+    }
     setErrorMsg(null);
 
     if (!fixedTarget) {

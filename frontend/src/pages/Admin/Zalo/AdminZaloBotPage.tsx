@@ -818,7 +818,8 @@ export function AdminZaloBotPage() {
     if (inboxAccountFilter !== 'all' && t.account_id !== inboxAccountFilter) return false;
     if (!inboxSearch.trim()) return true;
     const q = inboxSearch.trim().toLowerCase();
-    return `${t.student_name || ''} ${t.phone || ''} ${t.last_message || ''}`.toLowerCase().includes(q);
+    const majorsStr = Array.isArray(t.interested_majors) ? t.interested_majors.join(' ') : '';
+    return `${t.student_name || ''} ${t.phone || ''} ${t.last_message || ''} ${majorsStr}`.toLowerCase().includes(q);
   });
   const activeThreadObj = selectedThread
     ? threads.find((t) => t.account_id === selectedThread.account_id && t.thread_id === selectedThread.thread_id)
@@ -2209,6 +2210,23 @@ export function AdminZaloBotPage() {
                         )}
                       </div>
                       <div className="text-[11px] text-slate-500 truncate mt-0.5">{t.last_message}</div>
+                      {Array.isArray(t.interested_majors) && t.interested_majors.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {t.interested_majors.slice(0, 2).map((m: string, idx: number) => (
+                            <span
+                              key={idx}
+                              className="px-1.5 py-0.2 rounded bg-blue-50 text-[#0f3b7d] border border-blue-200/80 text-[9px] font-semibold truncate max-w-[140px]"
+                            >
+                              {m}
+                            </span>
+                          ))}
+                          {t.interested_majors.length > 2 && (
+                            <span className="text-[9px] font-semibold text-slate-400">
+                              +{t.interested_majors.length - 2}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1">
                         <span>{t.phone}</span>
                         <span className="truncate max-w-[110px]">Nick: {t.account_name}</span>
@@ -2325,6 +2343,19 @@ export function AdminZaloBotPage() {
                       SĐT: <span className="font-mono">{activeThreadObj.phone}</span> · Qua nick{' '}
                       <strong>{activeThreadObj.account_name}</strong>
                     </div>
+                    {Array.isArray(activeThreadObj.interested_majors) && activeThreadObj.interested_majors.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        <span className="text-[10px] font-semibold text-slate-500">Quan tâm:</span>
+                        {activeThreadObj.interested_majors.map((m: string, idx: number) => (
+                          <span
+                            key={idx}
+                            className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0f3b7d] border border-blue-200 text-[10px] font-bold"
+                          >
+                            {m}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

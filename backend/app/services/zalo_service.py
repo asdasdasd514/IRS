@@ -648,14 +648,87 @@ async def send_via_bot(
     return {"success": False, **fail_doc}
 
 
+async def sync_survey_student_to_inbox(
+    db,
+    student_name: str,
+    phone: str,
+    interested_majors: Optional[List[str]] = None,
+) -> None:
+    """
+    Luôn lưu học sinh từ khảo sát (Tên, SĐT, Ngành quan tâm) vào hộp thư Zalo (`zalo_threads`)
+    kể cả khi chế độ tự động gửi tin nhắn đang TẮT.
+    """
+    norm_phone = normalize_vn_phone(phone)
+    if len(norm_phone) < 9:
+        return
+
+    clean_name = (student_name or "").strip() or norm_phone
+    majors_list = [str(m).strip() for m in (interested_majors or []) if str(m).strip()]
+    now_dt = datetime.now(timezone.utc)
+
+    # Nếu đã có thread của SĐT này -> cập nhật Tên & Ngành quan tâm
+    existing = await db.zalo_threads.find_one({"phone": norm_phone})
+    if existing:
+        upd: Dict[str, Any] = {"from_survey": True}
+        if clean_name and clean_name != norm_phone:
+            upd["student_name"] = clean_name
+        if majors_list:
+            upd["interested_majors"] = majors_list
+        if not existing.get("last_message_at"):
+            upd["last_message_at"] = now_dt
+        await db.zalo_threads.update_one({"_id": existing["_id"]}, {"$set": upd})
+        publish_inbox_event({"type": "thread_updated", "account_id": existing.get("account_id", ""), "thread_id": existing.get("thread_id", "")})
+        return
+
+    # Chưa có -> tạo mới trên tài khoản bot đang kết nối (hoặc 'pending' nếu bot đang tắt)
+    account_id = "pending"
+    account_uid = ""
+    account_name = "Chờ kết nối"
+    try:
+        bot_res = await fetch_bot_accounts()
+        connected = [a for a in bot_res.get("accounts", []) if a.get("status") == "connected"]
+        if connected:
+            acc = connected[0]
+            account_id = acc["account_id"]
+            account_uid = str(acc.get("uid") or "")
+            account_name = acc.get("display_name") or account_id
+    except Exception:
+        pass
+
+    thread_id = f"phone:{norm_phone}"
+    doc = {
+        "account_id": account_id,
+        "account_uid": account_uid,
+        "account_name": account_name,
+        "thread_id": thread_id,
+        "student_name": clean_name,
+        "phone": norm_phone,
+        "interested_majors": majors_list,
+        "from_survey": True,
+        "avatar": "",
+        "last_message": "",
+        "last_message_at": now_dt,
+        "unread_count": 0,
+    }
+    await db.zalo_threads.insert_one(doc)
+    publish_inbox_event({"type": "thread_updated", "account_id": account_id, "thread_id": thread_id})
+
+
 async def enqueue_survey_zalo_message(
     db,
     student_name: str,
     phone: str,
     campaign_id: str = "",
     source: str = "survey",
+    interested_majors: Optional[List[str]] = None,
 ) -> None:
     try:
+        await sync_survey_student_to_inbox(
+            db=db,
+            student_name=student_name,
+            phone=phone,
+            interested_majors=interested_majors,
+        )
         cfg = await get_zalo_config(db)
         if not cfg.get("enabled"):
             return
@@ -899,7 +972,7 @@ async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str,
 
 async def list_inbox_threads(db, limit: int = 100) -> Dict[str, Any]:
     docs = await db.zalo_threads.find(
-        {"$or": [{"last_message": {"$nin": ["", None]}}, {"unread_count": {"$gt": 0}}]},
+        {"$or": [{"last_message": {"$nin": ["", None]}}, {"unread_count": {"$gt": 0}}, {"from_survey": True}]},
         {"_id": 0},
     ).sort("last_message_at", -1).to_list(length=limit)
     unread_total = 0
@@ -996,7 +1069,17 @@ async def reply_inbox_thread(
     if not bot_res.get("service_online"):
         raise ValueError("Dịch vụ zalo-bot chưa chạy. Hãy khởi động `zalo-bot` trước khi gửi tin.")
     connected = [a for a in bot_res.get("accounts", []) if a.get("status") == "connected"]
-    if not any(a["account_id"] == account_id for a in connected) and acc_uid:
+    if account_id == "pending" and connected:
+        matched = connected[0]
+        send_account_id = matched["account_id"]
+        acc_name = matched.get("display_name") or send_account_id
+        acc_uid = str(matched.get("uid") or "")
+        if thread:
+            await db.zalo_threads.update_one(
+                {"_id": thread["_id"]},
+                {"$set": {"account_id": send_account_id, "account_name": acc_name, "account_uid": acc_uid}},
+            )
+    elif not any(a["account_id"] == account_id for a in connected) and acc_uid:
         matched = next((a for a in connected if str(a.get("uid") or "") == acc_uid), None)
         if matched:
             send_account_id = matched["account_id"]
@@ -1010,7 +1093,7 @@ async def reply_inbox_thread(
     send_payload: Dict[str, Any] = {
         "account_id": send_account_id,
         "phone": phone,
-        "recipient_uid": thread_id,
+        "recipient_uid": "" if str(thread_id).startswith("phone:") else thread_id,
         "message": text,
     }
     if sticker and sticker.get("id"):

@@ -633,9 +633,19 @@ export function AdminSurveysPage() {
                       {/* Thời gian */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="text-slate-700 font-medium">{item.created_at || '--'}</div>
-                        <span className="inline-block px-1.5 py-0.2 rounded-[5px] bg-emerald-50 text-emerald-700 font-bold text-[9px] mt-0.5">
-                          QR Online
-                        </span>
+                        {item.source === 'PAPER_SCAN' ? (
+                          <span className="inline-block px-1.5 py-0.2 rounded-[5px] bg-blue-50 text-[#0f3b7d] font-bold text-[9px] mt-0.5">
+                            Scan phiếu
+                          </span>
+                        ) : item.source === 'GOOGLE_FORM' ? (
+                          <span className="inline-block px-1.5 py-0.2 rounded-[5px] bg-amber-50 text-amber-700 font-bold text-[9px] mt-0.5">
+                            Google Form
+                          </span>
+                        ) : (
+                          <span className="inline-block px-1.5 py-0.2 rounded-[5px] bg-emerald-50 text-emerald-700 font-bold text-[9px] mt-0.5">
+                            QR Online
+                          </span>
+                        )}
                       </td>
 
                       {/* Chi tiết */}

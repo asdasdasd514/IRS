@@ -285,6 +285,7 @@ async def _persist_survey_ticket(
             phone=phone,
             campaign_id=str(wp.get("campaign_id") or trip_id or ""),
             source=source or "qr_survey",
+            interested_majors=interested_majors or [],
         )
     except Exception as ze:
         logger.warning(f"Zalo enqueue skipped: {ze}")
