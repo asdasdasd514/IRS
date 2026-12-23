@@ -373,7 +373,7 @@ export function AdminLocationsPage() {
           className="bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold py-2 px-3 sm:px-4 rounded-lg transition duration-200 flex items-center justify-center gap-1.5 text-xs sm:text-sm shadow-xs shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>Thêm trường</span>
+          <span>Thêm địa điểm</span>
         </button>
       </div>
 
@@ -960,16 +960,16 @@ export function AdminLocationsPage() {
                 </div>
               </div>
 
-              {/* KHỐI 2: THÔNG TIN TRƯỜNG HỌC */}
+              {/* KHỐI 2: THÔNG TIN TRƯỜNG HỌC / ĐỊA ĐIỂM */}
               <div className="space-y-3 pt-2">
                 <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                  Thông tin hồ sơ trường
+                  Thông tin hồ sơ trường / địa điểm
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Tên trường *
+                      Tên trường / địa điểm *
                     </label>
                     <input
                       type="text"
@@ -982,7 +982,7 @@ export function AdminLocationsPage() {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Mã trường (Code)
+                      Mã trường / địa điểm
                     </label>
                     <input
                       type="text"
