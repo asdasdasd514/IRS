@@ -69,8 +69,9 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
 
   if (!isOpen || !waypoint || isRestStop) return null;
 
-  // Chỉ SCHOOL mới có tab Tickets
-  const showTicketsTab = waypoint.type === 'SCHOOL';
+  // Chỉ SCHOOL (không phải Địa điểm khác) mới có tab Phiếu
+  const isOtherLocation = (waypoint as any).location_type === 'other';
+  const showTicketsTab = waypoint.type === 'SCHOOL' && !isOtherLocation;
 
   return (
     <Portal>

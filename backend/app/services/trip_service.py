@@ -1006,15 +1006,23 @@ class TripService:
         new_trip_code = f"TRIP-{camp_code_prefix}-{count + 1:02d}"
         new_trip_id = str(uuid.uuid4())
 
-        # Lấy danh sách điểm dừng gốc từ old_trip
-        # Chỉ giữ các điểm trường SCHOOL (bỏ REST_STOP cũ của ngày trước) và reset is_visited = False
-        original_dests = old_trip.get("destinations", [])
+        # Ưu tiên lấy danh sách điểm dừng thực tế từ campaign_waypoints (đã sắp xếp theo visit_order, loại bỏ điểm đã xóa)
+        # Fallback về old_trip.destinations nếu chưa có campaign_waypoints
+        old_wps = await db.campaign_waypoints.find(
+            {"trip_id": trip_id, "is_deleted": {"$ne": True}}
+        ).sort("visit_order", 1).to_list(length=1000)
+        original_dests = old_wps if old_wps else old_trip.get("destinations", [])
+
+        # Chỉ giữ các điểm dừng chính (bỏ REST_STOP cũ của ngày trước) và reset is_visited = False
         new_dests = []
         for d in original_dests:
-            if d.get("type") == "REST_STOP":
+            if str(d.get("type") or "").upper() == "REST_STOP":
                 continue
             d_copy = dict(d)
+            d_copy.pop("_id", None)
+            orig_school_id = d.get("school_id") or d.get("id")
             d_copy["id"] = str(uuid.uuid4())
+            d_copy["school_id"] = orig_school_id
             d_copy["is_visited"] = False
             d_copy["visited"] = False
             d_copy["visited_at"] = None
@@ -1060,11 +1068,14 @@ class TripService:
                 "lat": float(dest.get("lat", 0.0)),
                 "lng": float(dest.get("lng", 0.0)),
                 "address": dest.get("address") or "",
-                "type": "SCHOOL",
+                "type": dest.get("type") or "SCHOOL",
+                "location_type": dest.get("location_type"),
                 "visit_order": i + 1,
                 "is_visited": False,
                 "visited": False,
                 "visited_at": None,
+                "preferred_visit_time": dest.get("preferred_visit_time"),
+                "visit_duration_minutes": dest.get("visit_duration_minutes") if dest.get("visit_duration_minutes") is not None else 0,
                 "notes": dest.get("notes") or "",
                 "visit_logs": [],
                 "tickets": [],

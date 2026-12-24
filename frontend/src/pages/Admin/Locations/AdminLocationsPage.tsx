@@ -501,9 +501,15 @@ export function AdminLocationsPage() {
               <div>
                 <div className="flex items-start justify-between gap-2 mb-3">
                   <div
-                    onClick={() => navigate(`/admin/locations/${s.id || s._id}`)}
+                    onClick={() => {
+                      if (getLocationType(s) === 'other') {
+                        setSelectedSchoolForDetail(s);
+                      } else {
+                        navigate(`/admin/locations/${s.id || s._id}`);
+                      }
+                    }}
                     className="flex items-start gap-3 cursor-pointer group/title flex-1 min-w-0"
-                    title="Bấm để mở hồ sơ trường học & chỉnh sửa chi tiết"
+                    title={getLocationType(s) === 'other' ? 'Bấm để xem nhanh địa điểm' : 'Bấm để mở hồ sơ trường học & chỉnh sửa chi tiết'}
                   >
                     <div className="w-10 h-10 rounded-[5px] bg-blue-50 text-[#0f3b7d] group-hover/title:bg-[#0f3b7d] group-hover/title:text-white transition flex items-center justify-center shrink-0 font-bold text-sm">
                       <Building2 className="w-5 h-5" />
@@ -518,9 +524,11 @@ export function AdminLocationsPage() {
                             {s.code}
                           </span>
                         )}
-                        <span className="text-[10.5px] text-blue-600 font-medium opacity-0 group-hover/title:opacity-100 transition flex items-center gap-0.5">
-                          Hồ sơ & CMS trường →
-                        </span>
+                        {getLocationType(s) === 'school' && (
+                          <span className="text-[10.5px] text-blue-600 font-medium opacity-0 group-hover/title:opacity-100 transition flex items-center gap-0.5">
+                            Hồ sơ &amp; CMS trường →
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -682,14 +690,16 @@ export function AdminLocationsPage() {
                     )}
                   </div>
                 )}
-                <div className="grid grid-cols-3 gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/admin/locations/${s.id || s._id}`)}
-                    className="py-2 px-2 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white rounded-lg text-xs font-bold text-center transition cursor-pointer"
-                  >
-                    Hồ sơ
-                  </button>
+                <div className={`grid gap-2 pt-0.5 ${getLocationType(s) === 'other' ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                  {getLocationType(s) === 'school' && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/admin/locations/${s.id || s._id}`)}
+                      className="py-2 px-2 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white rounded-lg text-xs font-bold text-center transition cursor-pointer"
+                    >
+                      Hồ sơ
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSelectedSchoolForDetail(s)}
@@ -1199,6 +1209,7 @@ export function AdminLocationsPage() {
             lat: selectedSchoolForDetail.lat,
             lng: selectedSchoolForDetail.lng,
             type: 'SCHOOL',
+            location_type: getLocationType(selectedSchoolForDetail),
             google_map_url: selectedSchoolForDetail.google_map_url || null,
             code: selectedSchoolForDetail.code || null,
             notes: selectedSchoolForDetail.notes || null,

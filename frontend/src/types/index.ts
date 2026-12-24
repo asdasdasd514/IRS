@@ -54,6 +54,7 @@ export interface Waypoint {
   lat: number;
   lng: number;
   type: 'SCHOOL' | 'HQ' | 'REST_STOP';
+  location_type?: 'school' | 'other' | string;
   visit_order: number | null;
   is_visited: boolean;
   visited_at: string | null;

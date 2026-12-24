@@ -67,23 +67,28 @@ const computeStaffFallbackSchedule = (destinations: any[], startPoint?: any) => 
   const lunchStart = lunchEnabled ? (parseHHMM(startPoint?.lunch_break_start) ?? 11 * 60 + 30) : null;
   const lunchEnd = lunchEnabled ? (parseHHMM(startPoint?.lunch_break_end) ?? 13 * 60 + 30) : null;
   return (destinations || []).map((dest) => {
-    const stayMins = Number(dest?.visit_duration_minutes || 60);
+    const stayMins = dest?.visit_duration_minutes !== undefined && dest?.visit_duration_minutes !== null ? Number(dest.visit_duration_minutes) : 0;
+    const isFlexible = stayMins === 0;
     const existingArr = dest?.preferred_visit_time || dest?.preferred_time || dest?.estimated_arrival_time;
     if (existingArr) {
       const parsedArr = parseHHMM(existingArr);
-      let depStr = dest?.departure_time || '';
-      if (!depStr && parsedArr !== null) depStr = fmtHHMM(parsedArr + stayMins);
+      let depStr = isFlexible ? '' : (dest?.departure_time || '');
+      if (!isFlexible && !depStr && parsedArr !== null) depStr = fmtHHMM(parsedArr + stayMins);
       const parsedDep = parseHHMM(depStr);
       if (parsedDep !== null) cursor = parsedDep;
-      else if (parsedArr !== null) cursor = parsedArr + stayMins;
+      else if (parsedArr !== null) cursor = parsedArr + (isFlexible ? 0 : stayMins);
       return { arrTime: existingArr, depTime: depStr };
     }
     const travelMins = parseDurMins(dest);
     let arrMins = Math.ceil((cursor + travelMins) / 5) * 5;
     if (lunchStart !== null && lunchEnd !== null && lunchStart < lunchEnd) {
-      if ((arrMins >= lunchStart && arrMins < lunchEnd) || (arrMins < lunchEnd && arrMins + stayMins > lunchStart + 15)) {
+      if ((arrMins >= lunchStart && arrMins < lunchEnd) || (!isFlexible && arrMins < lunchEnd && arrMins + stayMins > lunchStart + 15)) {
         arrMins = lunchEnd;
       }
+    }
+    if (isFlexible) {
+      cursor = arrMins;
+      return { arrTime: fmtHHMM(arrMins), depTime: '' };
     }
     const depMins = arrMins + stayMins;
     cursor = depMins;
@@ -1074,13 +1079,17 @@ export function StaffCampaignsPage() {
                                           Chặng {idx + 1}: {dest.distance_text} {dest.duration_text ? `• ~${dest.duration_text}` : ''}
                                         </span>
                                       )}
-                                      {(dest.preferred_visit_time || dest.estimated_arrival_time || sched.arrTime) && (
-                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                          <Clock className="w-2.5 h-2.5" />
-                                          Đến {dest.preferred_visit_time || dest.estimated_arrival_time || sched.arrTime}
-                                          {(dest.departure_time || sched.depTime) ? ` · Rời ${dest.departure_time || sched.depTime}` : ''}
-                                        </span>
-                                      )}
+                                      {(dest.preferred_visit_time || dest.estimated_arrival_time || sched.arrTime) && (() => {
+                                        const arrT = dest.preferred_visit_time || dest.estimated_arrival_time || sched.arrTime;
+                                        const stayM = dest.visit_duration_minutes !== undefined && dest.visit_duration_minutes !== null ? Number(dest.visit_duration_minutes) : 0;
+                                        const depT = stayM === 0 ? '' : (dest.departure_time || sched.depTime);
+                                        return (
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            <Clock className="w-2.5 h-2.5" />
+                                            {stayM === 0 ? `Dự kiến đến ${arrT}` : `Đến ${arrT}${depT ? ` · Rời ${depT}` : ''}`}
+                                          </span>
+                                        );
+                                      })()}
                                     </div>
                                   )}
 

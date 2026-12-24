@@ -30,7 +30,8 @@ const parseSafeDate = (dateVal?: string | Date | null): Date | null => {
   return isNaN(d.getTime()) ? new Date(str) : d;
 };
 
-export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
+export const DetailTab: React.FC<DetailTabProps> = ({ waypoint, detail, isLoading }) => {
+  const isOtherLocation = (waypoint as any)?.location_type === 'other' || (detail as any)?.location_type === 'other';
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-slate-400">
@@ -170,10 +171,10 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
       <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-3">
         <h3 className="font-bold text-slate-800 flex items-center gap-2 text-xs uppercase tracking-wider">
           <Building2 className="w-4 h-4 text-[#0f3b7d]" />
-          <span>Chỉ Số Thực Địa Tuyển Sinh</span>
+          <span>{isOtherLocation ? 'Lịch Sử Ghé Thăm' : 'Chỉ Số Thực Địa Tuyển Sinh'}</span>
         </h3>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+        <div className={`grid gap-2 sm:gap-3 ${isOtherLocation ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
           <div className="p-2.5 sm:p-3 bg-blue-50/60 rounded-lg border border-blue-100">
             <span className="text-[10px] sm:text-[11px] font-bold text-blue-700 block mb-0.5 uppercase tracking-wider">
               Đã ghé qua
@@ -183,16 +184,18 @@ export const DetailTab: React.FC<DetailTabProps> = ({ detail, isLoading }) => {
             </div>
           </div>
 
-          <div className="p-2.5 sm:p-3 bg-emerald-50/60 rounded-lg border border-emerald-100">
-            <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 block mb-0.5 uppercase tracking-wider">
-              Phiếu thu về
-            </span>
-            <div className="text-lg sm:text-xl font-black text-emerald-800">
-              {detail?.total_tickets || 0} <span className="text-xs font-semibold text-emerald-600">phiếu</span>
+          {!isOtherLocation && (
+            <div className="p-2.5 sm:p-3 bg-emerald-50/60 rounded-lg border border-emerald-100">
+              <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 block mb-0.5 uppercase tracking-wider">
+                Phiếu thu về
+              </span>
+              <div className="text-lg sm:text-xl font-black text-emerald-800">
+                {detail?.total_tickets || 0} <span className="text-xs font-semibold text-emerald-600">phiếu</span>
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-3 bg-amber-50/60 rounded-lg border border-amber-100 flex sm:block items-center justify-between gap-2">
+          <div className={`${isOtherLocation ? 'col-span-1' : 'col-span-2 sm:col-span-1'} p-2.5 sm:p-3 bg-amber-50/60 rounded-lg border border-amber-100 flex sm:block items-center justify-between gap-2`}>
             <span className="text-[10px] sm:text-[11px] font-bold text-amber-700 sm:block sm:mb-0.5 uppercase tracking-wider">
               Lần ghé gần nhất
             </span>

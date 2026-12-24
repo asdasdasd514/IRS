@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Plus, Trash2, Save, X, MapPin, Coffee, School, Building2, Edit2, Loader, Search, Check } from 'lucide-react';
+import { ArrowLeft, Plus, Trash2, Save, X, MapPin, Coffee, School, Building2, Edit2, Loader, Search, Check, GripVertical } from 'lucide-react';
 import { tripApi, mapsApi, schoolApi } from '../../services/api';
 import { useGeolocation } from '../../hooks';
 import type { Waypoint, CreateWaypointInput } from '../../types';
@@ -16,6 +16,12 @@ export const EditTripPage: React.FC = () => {
 
   const [tripName, setTripName] = useState('');
   const [waypoints, setWaypoints] = useState<Waypoint[]>([]);
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [dragStartY, setDragStartY] = useState<number | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState<number>(0);
+  const rowRectsRef = useRef<Array<{ top: number; bottom: number; height: number }>>([]);
+  const [orderDirty, setOrderDirty] = useState(false);
   const [showAddWaypointModal, setShowAddWaypointModal] = useState(false);
   const [showAddRestStopModal, setShowAddRestStopModal] = useState(false);
   const [editingWaypoint, setEditingWaypoint] = useState<Waypoint | null>(null); // Track waypoint being edited
@@ -64,17 +70,29 @@ export const EditTripPage: React.FC = () => {
   }, [availableSchools, schoolSearchQuery]);
 
   // Helper function to get waypoint type info
-  const getWaypointTypeInfo = (type: string) => {
-    switch (type) {
-      case 'SCHOOL':
-        return { icon: School, label: 'Trường học', color: 'bg-blue-100 text-blue-700' };
-      case 'HQ':
-        return { icon: Building2, label: 'Trụ sở', color: 'bg-gray-100 text-gray-700' };
-      case 'REST_STOP':
-        return { icon: Coffee, label: 'Dừng chân', color: 'bg-amber-100 text-amber-700' };
-      default:
-        return { icon: MapPin, label: 'Khác', color: 'bg-gray-100 text-gray-700' };
+  const getWaypointTypeInfo = (waypoint: any) => {
+    const type = waypoint?.type;
+    if (type === 'HQ') {
+      return { icon: Building2, label: 'Trụ sở', color: 'bg-gray-100 text-gray-700' };
     }
+    if (type === 'REST_STOP') {
+      return { icon: Coffee, label: 'Dừng chân', color: 'bg-amber-100 text-amber-700' };
+    }
+    if (type === 'SCHOOL') {
+      const matched = availableSchools.find(
+        (s: any) => (s.id || s._id) && (s.id || s._id) === waypoint?.school_id
+      );
+      const locType = waypoint?.location_type || matched?.location_type;
+      const nm = String(waypoint?.name || '').toLowerCase();
+      const isOther =
+        locType === 'other' ||
+        (!locType && /khách sạn|nhà hàng|quán|hotel|resort|điểm tập kết|điểm xuất phát/.test(nm));
+      if (isOther) {
+        return { icon: MapPin, label: 'Địa điểm khác', color: 'bg-slate-100 text-slate-700' };
+      }
+      return { icon: School, label: 'Trường học', color: 'bg-blue-100 text-blue-700' };
+    }
+    return { icon: MapPin, label: 'Khác', color: 'bg-gray-100 text-gray-700' };
   };
 
   // Fetch trip data
@@ -88,18 +106,43 @@ export const EditTripPage: React.FC = () => {
   useEffect(() => {
     if (trip) {
       setTripName(trip.name);
-      setWaypoints(trip.waypoints || []);
+      const sorted = [...(trip.waypoints || [])].sort(
+        (a: any, b: any) => (a.visit_order || 9999) - (b.visit_order || 9999)
+      );
+      setWaypoints(sorted);
+      setOrderDirty(false);
     }
   }, [trip]);
+
+  const moveWaypoint = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || toIdx < 0 || toIdx >= waypoints.length) return;
+    if (waypoints[fromIdx]?.is_visited || waypoints[toIdx]?.is_visited) return;
+    setWaypoints((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+    setOrderDirty(true);
+  };
 
   // Update trip mutation
   const updateMutation = useMutation({
     mutationFn: async () => {
+      if (orderDirty) {
+        for (let i = 0; i < waypoints.length; i++) {
+          const wp = waypoints[i] as any;
+          if (!wp.is_visited && wp.visit_order !== i + 1) {
+            await tripApi.updateWaypoint(tripId!, wp.id, { visit_order: i + 1 } as any);
+          }
+        }
+      }
       await tripApi.updateTrip(tripId!, {
         name: tripName,
       });
     },
     onSuccess: () => {
+      setOrderDirty(false);
       queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
       navigate(`/trips/${tripId}`);
     },
@@ -446,15 +489,92 @@ export const EditTripPage: React.FC = () => {
           ) : (
             <div className="space-y-2">
               {waypoints.map((waypoint, index) => {
-                const typeInfo = getWaypointTypeInfo(waypoint.type);
+                const typeInfo = getWaypointTypeInfo(waypoint);
                 const TypeIcon = typeInfo.icon;
-                
+                const isDragging = draggedIdx === index && dragStartY !== null;
+
+                let shiftY = 0;
+                if (draggedIdx !== null && dragOverIdx !== null && !isDragging) {
+                  const draggedHeight = rowRectsRef.current[draggedIdx]?.height || 84;
+                  const gapOffset = draggedHeight + 8;
+                  if (dragOverIdx < draggedIdx && index >= dragOverIdx && index < draggedIdx) {
+                    shiftY = gapOffset;
+                  } else if (dragOverIdx > draggedIdx && index > draggedIdx && index <= dragOverIdx) {
+                    shiftY = -gapOffset;
+                  }
+                }
+
                 return (
                   <div
                     key={waypoint.id}
-                    className="flex items-center justify-between p-2.5 sm:p-3.5 border border-slate-200/90 rounded-[5px] bg-white hover:bg-slate-50/70 transition"
+                    data-wp-index={index}
+                    style={
+                      isDragging
+                        ? { transform: `translateY(${dragOffsetY}px)` }
+                        : shiftY !== 0
+                        ? { transform: `translateY(${shiftY}px)` }
+                        : undefined
+                    }
+                    className={`flex items-center justify-between p-2.5 sm:p-3.5 border rounded-[5px] bg-white select-none ${
+                      isDragging
+                        ? 'relative z-30 pointer-events-none border-[#0f3b7d] bg-white shadow-xl ring-2 ring-[#0f3b7d]/30 scale-[1.01]'
+                        : 'border-slate-200/90 hover:bg-slate-50/70 transition-transform duration-150'
+                    }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                      {!waypoint.is_visited && (
+                        <div
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                            const rows = Array.from(document.querySelectorAll('[data-wp-index]'));
+                            rowRectsRef.current = rows.map((r) => {
+                              const rect = r.getBoundingClientRect();
+                              return { top: rect.top, bottom: rect.bottom, height: rect.height };
+                            });
+                            setDraggedIdx(index);
+                            setDragOverIdx(index);
+                            setDragStartY(e.clientY);
+                            setDragOffsetY(0);
+                          }}
+                          onPointerMove={(e) => {
+                            if (draggedIdx === null || dragStartY === null) return;
+                            setDragOffsetY(e.clientY - dragStartY);
+                            const rects = rowRectsRef.current;
+                            let foundIdx = dragOverIdx ?? draggedIdx;
+                            for (let rIdx = 0; rIdx < rects.length; rIdx++) {
+                              if (e.clientY >= rects[rIdx].top - 8 && e.clientY <= rects[rIdx].bottom + 8) {
+                                if (!waypoints[rIdx]?.is_visited) {
+                                  foundIdx = rIdx;
+                                }
+                                break;
+                              }
+                            }
+                            if (foundIdx !== dragOverIdx) {
+                              setDragOverIdx(foundIdx);
+                            }
+                          }}
+                          onPointerUp={() => {
+                            if (draggedIdx !== null && dragOverIdx !== null && draggedIdx !== dragOverIdx) {
+                              moveWaypoint(draggedIdx, dragOverIdx);
+                            }
+                            setDraggedIdx(null);
+                            setDragOverIdx(null);
+                            setDragStartY(null);
+                            setDragOffsetY(0);
+                          }}
+                          onPointerCancel={() => {
+                            setDraggedIdx(null);
+                            setDragOverIdx(null);
+                            setDragStartY(null);
+                            setDragOffsetY(0);
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-[#0f3b7d] touch-none cursor-grab active:cursor-grabbing shrink-0 pointer-events-auto"
+                          title="Giữ và kéo để đổi thứ tự"
+                        >
+                          <GripVertical className="w-4 h-4" />
+                        </div>
+                      )}
                       <div className="w-8 h-8 bg-blue-50 text-blue-700 border border-blue-200 rounded-[5px] flex items-center justify-center font-bold text-xs shrink-0">
                         {index + 1}
                       </div>
@@ -505,6 +625,12 @@ export const EditTripPage: React.FC = () => {
             </div>
           )}
         </div>
+
+        {orderDirty && (
+          <div className="px-3 py-2 rounded-[5px] bg-blue-50 border border-blue-200 text-[11px] font-semibold text-[#0f3b7d]">
+            Thứ tự điểm dừng đã thay đổi — bấm <strong>Lưu thay đổi</strong> để tính lại lộ trình.
+          </div>
+        )}
 
         {/* Actions */}
         <div className="flex gap-3">
