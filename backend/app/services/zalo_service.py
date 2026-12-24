@@ -793,6 +793,12 @@ async def _zalo_worker_loop():
                         "processed_at": datetime.now(timezone.utc),
                     }},
                 )
+                if res.get("success") and item.get("phone"):
+                    norm_p = _normalize_phone(item["phone"])
+                    await db.zalo_threads.delete_many({
+                        "account_id": "pending",
+                        "phone": {"$in": [item["phone"], norm_p]},
+                    })
             except Exception as send_err:
                 logger.warning(f"[ZaloWorker] Send skipped ({item['phone']}): {send_err}")
                 await asyncio.sleep(10)
