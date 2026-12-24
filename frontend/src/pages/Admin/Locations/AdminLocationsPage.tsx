@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Building2,
   Plus,
@@ -27,7 +26,6 @@ import { Portal } from '../../../components/common/Portal';
 import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 
 export function AdminLocationsPage() {
-  const navigate = useNavigate();
   const [schools, setSchools] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
@@ -501,15 +499,9 @@ export function AdminLocationsPage() {
               <div>
                 <div className="flex items-start justify-between gap-2 mb-3">
                   <div
-                    onClick={() => {
-                      if (getLocationType(s) === 'other') {
-                        setSelectedSchoolForDetail(s);
-                      } else {
-                        navigate(`/admin/locations/${s.id || s._id}`);
-                      }
-                    }}
+                    onClick={() => setSelectedSchoolForDetail(s)}
                     className="flex items-start gap-3 cursor-pointer group/title flex-1 min-w-0"
-                    title={getLocationType(s) === 'other' ? 'Bấm để xem nhanh địa điểm' : 'Bấm để mở hồ sơ trường học & chỉnh sửa chi tiết'}
+                    title="Bấm để xem nhanh thông tin địa điểm"
                   >
                     <div className="w-10 h-10 rounded-[5px] bg-blue-50 text-[#0f3b7d] group-hover/title:bg-[#0f3b7d] group-hover/title:text-white transition flex items-center justify-center shrink-0 font-bold text-sm">
                       <Building2 className="w-5 h-5" />
@@ -522,11 +514,6 @@ export function AdminLocationsPage() {
                         {s.code && (
                           <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-slate-100 font-mono text-slate-600 font-semibold">
                             {s.code}
-                          </span>
-                        )}
-                        {getLocationType(s) === 'school' && (
-                          <span className="text-[10.5px] text-blue-600 font-medium opacity-0 group-hover/title:opacity-100 transition flex items-center gap-0.5">
-                            Hồ sơ &amp; CMS trường →
                           </span>
                         )}
                       </div>
@@ -690,16 +677,7 @@ export function AdminLocationsPage() {
                     )}
                   </div>
                 )}
-                <div className={`grid gap-2 pt-0.5 ${getLocationType(s) === 'other' ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                  {getLocationType(s) === 'school' && (
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/admin/locations/${s.id || s._id}`)}
-                      className="py-2 px-2 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white rounded-lg text-xs font-bold text-center transition cursor-pointer"
-                    >
-                      Hồ sơ
-                    </button>
-                  )}
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => setSelectedSchoolForDetail(s)}
@@ -737,9 +715,9 @@ export function AdminLocationsPage() {
                   >
                     <td className="py-3.5 px-4">
                       <div
-                        onClick={() => navigate(`/admin/locations/${s.id || s._id}`)}
+                        onClick={() => setSelectedSchoolForDetail(s)}
                         className="flex items-center gap-3 cursor-pointer group/school-item"
-                        title="Bấm để mở hồ sơ trường học & chỉnh sửa chi tiết"
+                        title="Bấm để xem nhanh thông tin"
                       >
                         <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#0f3b7d] group-hover/school-item:bg-[#0f3b7d] group-hover/school-item:text-white transition flex items-center justify-center shrink-0 font-bold">
                           <Building2 className="w-4 h-4" />

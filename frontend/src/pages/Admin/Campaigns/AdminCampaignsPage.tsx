@@ -26,7 +26,6 @@ import {
   Eye,
   Trash2,
   X,
-  ExternalLink,
   Route,
   Users,
   UserCheck,
@@ -180,7 +179,6 @@ function CampaignRouteMap({
   activeSchool?: any;
   onSelectSchool?: (school: any) => void;
 }) {
-  const navigate = useNavigate();
   const routePoints = [
     startPoint,
     ...(destinations || [])
@@ -271,7 +269,7 @@ function CampaignRouteMap({
         maxBoundsViscosity={1.0}
         scrollWheelZoom={true}
         zoomControl={true}
-        style={{ height: '100%', minHeight: '380px', width: '100%' }}
+        className="h-full min-h-[240px] sm:min-h-[380px] w-full"
       >
         <TileLayer
           attribution={STREET_TILE_ATTRIBUTION}
@@ -401,18 +399,6 @@ function CampaignRouteMap({
                     </div>
                   )}
 
-                  {(point.school_id || point.id) && (
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-end">
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/admin/locations/${point.school_id || point.id}`)}
-                        className="text-xs font-semibold text-blue-700 hover:text-blue-900 hover:underline flex items-center gap-1"
-                      >
-                        <span>Xem hồ sơ trường</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
                 </div>
               </Popup>
             </Marker>
@@ -451,6 +437,8 @@ export function AdminCampaignsPage() {
 
   // Thông tin phân công đoàn công tác
   const [teamNotes, setTeamNotes] = useState('');
+  const [teamDriverName, setTeamDriverName] = useState('');
+  const [teamDriverPhone, setTeamDriverPhone] = useState('');
   const [savingAssignment, setSavingAssignment] = useState(false);
   const [campaignSearch, setCampaignSearch] = useState('');
   const [mobileStep2Tab, setMobileStep2Tab] = useState<'pick' | 'selected'>('pick');
@@ -503,7 +491,7 @@ export function AdminCampaignsPage() {
   const [staffSearch, setStaffSearch] = useState('');
   const [selectedStopIdForAllocation, setSelectedStopIdForAllocation] = useState<string>('START');
   const [stopAssignments, setStopAssignments] = useState<
-    Record<string, Array<{ id: string; name: string; email?: string; role?: string }>>
+    Record<string, Array<{ id: string; name: string; email?: string; phone?: string; role?: string }>>
   >({});
   const [, setDraggedStaff] = useState<any | null>(null);
   const [dragOverStopId, setDragOverStopId] = useState<string | null>(null);
@@ -1144,7 +1132,7 @@ export function AdminCampaignsPage() {
   };
 
   const extractStopAssignments = (camp: any) => {
-    const map: Record<string, Array<{ id: string; name: string; email?: string; role?: string }>> = {};
+    const map: Record<string, Array<{ id: string; name: string; email?: string; phone?: string; role?: string }>> = {};
     if (!camp) return map;
 
     // 1. Start point
@@ -1179,7 +1167,8 @@ export function AdminCampaignsPage() {
       id: String(user.id || user._id || user.username),
       name: user.full_name || user.username,
       email: user.email || '',
-      role: user.role === 'staff' ? 'Cán bộ tuyển sinh' : (user.role || 'Cán bộ tuyển sinh'),
+      phone: user.phone || '',
+      role: user.role === 'admin' || user.is_admin ? 'Quản trị viên' : 'Cán bộ / CTV',
     };
 
     setStopAssignments((prev) => {
@@ -1211,7 +1200,8 @@ export function AdminCampaignsPage() {
           id: staffId,
           name: staffName,
           email: user.email || '',
-          role: user.role === 'staff' ? 'Cán bộ tuyển sinh' : (user.role || 'Cán bộ tuyển sinh'),
+          phone: user.phone || '',
+          role: user.role === 'admin' || user.is_admin ? 'Quản trị viên' : 'Cán bộ / CTV',
         };
         return {
           ...prev,
@@ -1272,6 +1262,8 @@ export function AdminCampaignsPage() {
           : ''
       );
       setTeamNotes(camp.team?.notes || targetCamp.team?.notes || '');
+      setTeamDriverName(camp.team?.driver_name || targetCamp.team?.driver_name || '');
+      setTeamDriverPhone(camp.team?.driver_phone || targetCamp.team?.driver_phone || '');
 
       // Trích xuất phân công các điểm dừng
       let loadedAssignments = extractStopAssignments(camp);
@@ -1288,6 +1280,8 @@ export function AdminCampaignsPage() {
       setAllocationStartDate('');
       setAllocationEndDate('');
       setTeamNotes('');
+      setTeamDriverName('');
+      setTeamDriverPhone('');
       setStopAssignments({});
     }
 
@@ -1308,6 +1302,8 @@ export function AdminCampaignsPage() {
     setAllocationStartDate('');
     setAllocationEndDate('');
     setTeamNotes('');
+    setTeamDriverName('');
+    setTeamDriverPhone('');
     setStopAssignments({});
     setSelectedStopIdForAllocation('START');
     setIsAutoAllocating(false);
@@ -1336,9 +1332,9 @@ export function AdminCampaignsPage() {
   const handleConfirmAutoAllocate = () => {
     if (!selectedAllocationCampaign) return;
 
-    const availableStaff = systemUsers.filter((u) => u.role === 'staff' && !u.is_admin);
+    const availableStaff = systemUsers.filter((u) => u.is_active !== false);
     if (availableStaff.length === 0) {
-      alert('Hệ thống chưa có tài khoản nhân sự (staff) nào để phân bổ.');
+      alert('Hệ thống chưa có tài khoản nhân sự nào để phân bổ.');
       return;
     }
     const pool = availableStaff;
@@ -1382,7 +1378,7 @@ export function AdminCampaignsPage() {
     let poolQueue = shuffle(pool);
     const newAssignments: Record<
       string,
-      Array<{ id: string; name: string; email?: string; role?: string }>
+      Array<{ id: string; name: string; email?: string; phone?: string; role?: string }>
     > = {
       ...stopAssignments,
     };
@@ -1426,10 +1422,9 @@ export function AdminCampaignsPage() {
             id: candidateId,
             name: candidate.full_name || candidate.username,
             email: candidate.email || '',
+            phone: candidate.phone || '',
             role:
-              candidate.role === 'staff'
-                ? 'Cán bộ tuyển sinh'
-                : candidate.role || 'Cán bộ tuyển sinh',
+              candidate.role === 'admin' || candidate.is_admin ? 'Quản trị viên' : 'Cán bộ / CTV',
           });
         }
       }
@@ -1493,13 +1488,28 @@ export function AdminCampaignsPage() {
         };
       });
 
+      const deputyFromList = allAssignedList.length >= 2 ? allAssignedList[1] : undefined;
+      const driverFromList = allAssignedList.length >= 3 ? allAssignedList[2] : undefined;
+      const resolvedDriverName = teamDriverName.trim() || driverFromList?.name || undefined;
+      const matchedDriverUser = resolvedDriverName
+        ? systemUsers.find(
+            (u) => (u.full_name || u.username).toLowerCase() === resolvedDriverName.trim().toLowerCase()
+          )
+        : undefined;
+      const resolvedDriverPhone =
+        teamDriverPhone.trim() || driverFromList?.phone || matchedDriverUser?.phone || undefined;
+
       const teamData = {
         leader_name: allAssignedList.length > 0 ? allAssignedList[0].name : undefined,
+        deputy_leader_name: deputyFromList?.name || undefined,
+        driver_name: resolvedDriverName,
+        driver_phone: resolvedDriverPhone,
         members_count: allAssignedList.length,
         members: allAssignedList.map((s) => ({
           name: s.name,
-          role: s.role || 'Cán bộ tuyển sinh',
+          role: s.role || 'Cán bộ / CTV',
           email: s.email || '',
+          phone: s.phone || '',
         })),
         stop_assignments: stopAssignments,
         notes: teamNotes.trim() || undefined,
@@ -1709,7 +1719,7 @@ export function AdminCampaignsPage() {
   }, [campaigns, campaignDropdownSearch]);
 
   const staffList = useMemo(() => {
-    const staffs = systemUsers.filter((u) => u.role === 'staff');
+    const staffs = systemUsers.filter((u) => u.is_active !== false);
     const source = staffs.length > 0 ? staffs : systemUsers;
     const q = staffSearch.trim().toLowerCase();
     if (!q) return source;
@@ -1717,7 +1727,9 @@ export function AdminCampaignsPage() {
       (u) =>
         u.full_name?.toLowerCase().includes(q) ||
         u.username?.toLowerCase().includes(q) ||
-        u.email?.toLowerCase().includes(q)
+        u.email?.toLowerCase().includes(q) ||
+        u.phone?.toLowerCase().includes(q) ||
+        u.position?.toLowerCase().includes(q)
     );
   }, [systemUsers, staffSearch]);
 
@@ -3012,19 +3024,6 @@ export function AdminCampaignsPage() {
                                 </div>
                               )}
 
-                              {(dest.school_id || dest.id) && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    navigate(`/admin/locations/${dest.school_id || dest.id}`);
-                                  }}
-                                  title="Xem trang thông tin trường"
-                                  className="p-1.5 text-blue-700 hover:text-blue-900 hover:bg-blue-100/60 rounded-[5px] transition"
-                                >
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </button>
-                              )}
                             </div>
                           </div>
                         );
@@ -4474,6 +4473,33 @@ export function AdminCampaignsPage() {
                       className="w-full h-9 sm:h-10 px-3 bg-white border border-slate-200 rounded-[5px] text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15 transition shadow-2xs"
                     />
                   </div>
+
+                  {/* Thông tin Tài xế (mặc định người 1 = Trưởng, người 2 = Phó, người 3 = Tài xế nếu không nhập ngoài) */}
+                  <div className="col-span-1 lg:col-span-6">
+                    <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block mb-1">
+                      Tài xế ngoài (tùy chọn)
+                    </label>
+                    <input
+                      type="text"
+                      value={teamDriverName}
+                      onChange={(e) => setTeamDriverName(e.target.value)}
+                      placeholder="Để trống = lấy người thứ 3, hoặc nhập tên tài xế ngoài..."
+                      className="w-full h-9 px-3 bg-white border border-slate-200 rounded-[5px] text-xs font-medium text-slate-900 focus:outline-none focus:border-[#0f3b7d]"
+                    />
+                  </div>
+
+                  <div className="col-span-1 lg:col-span-6">
+                    <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block mb-1">
+                      SĐT Tài xế
+                    </label>
+                    <input
+                      type="tel"
+                      value={teamDriverPhone}
+                      onChange={(e) => setTeamDriverPhone(e.target.value)}
+                      placeholder="Nhập SĐT tài xế..."
+                      className="w-full h-9 px-3 bg-white border border-slate-200 rounded-[5px] text-xs font-medium text-slate-900 focus:outline-none focus:border-[#0f3b7d]"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -4518,8 +4544,12 @@ export function AdminCampaignsPage() {
                         </div>
                       </div>
 
-                      {/* Thống kê nhanh: 3 cột (Bỏ phần hiển thị Trưởng đoàn) */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3">
+                      {/* Thống kê nhanh: gọn 1 dòng trên mobile, 3 cột trên PC */}
+                      <p className="sm:hidden text-[11px] text-slate-500 font-medium pt-1">
+                        {selectedAllocationCampaign.destinations?.length || 0} trường
+                        {selectedAllocationCampaign.estimated_distance_km ? ` • ${selectedAllocationCampaign.estimated_distance_km} km` : ''}
+                      </p>
+                      <div className="hidden sm:grid sm:grid-cols-3 gap-3 pt-3">
                         <div className="p-2.5 rounded-[5px] bg-slate-50 border border-slate-100 text-center">
                           <span className="text-[10px] font-bold uppercase text-slate-400">Số trường</span>
                           <p className="text-base font-black text-slate-900 mt-0.5">
@@ -4631,25 +4661,43 @@ export function AdminCampaignsPage() {
                                     ⬇ Thả nhân sự vào đây
                                   </span>
                                 )}
-                                {assignedList.map((st) => (
-                                  <span
-                                    key={st.id || st.name}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-white border border-blue-200 text-[#0f3b7d] text-xs font-semibold shadow-2xs"
-                                  >
-                                    <span>{st.name}</span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        removeStaffFromStop('START', st.id || st.name);
-                                      }}
-                                      className="text-slate-400 hover:text-red-600 hover:bg-red-50 p-0.5 rounded-[3px] transition cursor-pointer"
-                                      title="Xóa nhân sự khỏi điểm này"
+                                {assignedList.map((st, sIdx) => {
+                                  const isL = sIdx === 0;
+                                  const isD = sIdx === 1;
+                                  const isDrv = teamDriverName.trim() ? st.name === teamDriverName.trim() : sIdx === 2;
+                                  return (
+                                    <span
+                                      key={st.id || st.name}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border text-xs font-semibold shadow-2xs ${
+                                        isL
+                                          ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                          : isD
+                                          ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                                          : isDrv
+                                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                          : 'bg-white border-blue-200 text-[#0f3b7d]'
+                                      }`}
                                     >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  </span>
-                                ))}
+                                      <span>{st.name}</span>
+                                      {(isL || isD || isDrv) && (
+                                        <span className="text-[10px] font-bold opacity-80">
+                                          ({isL ? 'Trưởng' : isD ? 'Phó đoàn' : 'Tài xế'})
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          removeStaffFromStop('START', st.id || st.name);
+                                        }}
+                                        className="text-slate-400 hover:text-red-600 hover:bg-red-50 p-0.5 rounded-[3px] transition cursor-pointer"
+                                        title="Xóa nhân sự khỏi điểm này"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </span>
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
@@ -4739,19 +4787,6 @@ export function AdminCampaignsPage() {
                                         <span className="text-[10px] text-slate-400 block">~ {dest.duration_text}</span>
                                       </div>
                                     )}
-                                    {(dest.school_id || dest.id) && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          navigate(`/admin/locations/${dest.school_id || dest.id}`);
-                                        }}
-                                        className="p-1 text-blue-700 hover:text-blue-900 hover:bg-blue-100/60 rounded-[5px] transition"
-                                        title="Xem hồ sơ trường"
-                                      >
-                                        <ExternalLink className="w-3 h-3" />
-                                      </button>
-                                    )}
                                   </div>
                                 </div>
 
@@ -4767,25 +4802,43 @@ export function AdminCampaignsPage() {
                                         ⬇ Thả nhân sự vào đây
                                       </span>
                                     )}
-                                    {assignedList.map((st) => (
-                                      <span
-                                        key={st.id || st.name}
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-blue-50 text-[#0f3b7d] border border-blue-200 text-xs font-semibold shadow-2xs"
-                                      >
-                                        <span>{st.name}</span>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            removeStaffFromStop(stopKey, st.id || st.name);
-                                          }}
-                                          className="text-slate-400 hover:text-red-600 hover:bg-red-50 p-0.5 rounded-[3px] transition cursor-pointer"
-                                          title="Xóa nhân sự khỏi điểm này"
+                                    {assignedList.map((st, sIdx) => {
+                                      const isL = sIdx === 0;
+                                      const isD = sIdx === 1;
+                                      const isDrv = teamDriverName.trim() ? st.name === teamDriverName.trim() : sIdx === 2;
+                                      return (
+                                        <span
+                                          key={st.id || st.name}
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border text-xs font-semibold shadow-2xs ${
+                                            isL
+                                              ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                              : isD
+                                              ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                                              : isDrv
+                                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                              : 'bg-blue-50 text-[#0f3b7d] border-blue-200'
+                                          }`}
                                         >
-                                          <X className="w-3 h-3" />
-                                        </button>
-                                      </span>
-                                    ))}
+                                          <span>{st.name}</span>
+                                          {(isL || isD || isDrv) && (
+                                            <span className="text-[10px] font-bold opacity-80">
+                                              ({isL ? 'Trưởng' : isD ? 'Phó đoàn' : 'Tài xế'})
+                                            </span>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              removeStaffFromStop(stopKey, st.id || st.name);
+                                            }}
+                                            className="text-slate-400 hover:text-red-600 hover:bg-red-50 p-0.5 rounded-[3px] transition cursor-pointer"
+                                            title="Xóa nhân sự khỏi điểm này"
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        </span>
+                                      );
+                                    })}
                                   </div>
                                 )}
                               </div>
@@ -4922,7 +4975,7 @@ export function AdminCampaignsPage() {
                                     {userName}
                                   </p>
                                   <p className="text-[11px] text-slate-400 truncate">
-                                    {user.email || ''}
+                                    {[user.phone, user.email].filter(Boolean).join(' • ') || `@${user.username}`}
                                   </p>
                                 </div>
                               </div>
@@ -4937,8 +4990,8 @@ export function AdminCampaignsPage() {
                                     Đã gán ({assignedStopsCount} điểm)
                                   </span>
                                 ) : (
-                                  <span className="text-[10px] font-medium bg-slate-100 text-slate-500 px-2 py-0.5 rounded-[5px]">
-                                    {user.role || 'staff'}
+                                  <span className="text-[10px] font-medium bg-slate-100 text-slate-600 px-2 py-0.5 rounded-[5px]">
+                                    {user.role === 'admin' || user.is_admin ? 'Admin' : 'CTV'}
                                   </span>
                                 )}
                               </div>

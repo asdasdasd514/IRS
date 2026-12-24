@@ -78,8 +78,10 @@ export const authApi = {
   createUser: async (userData: {
     username: string;
     password?: string;
-    email: string;
+    email?: string;
     full_name?: string;
+    phone?: string;
+    position?: string;
     role?: 'admin' | 'staff';
   }): Promise<User & { setup_link?: string; email_sent?: boolean; email_message?: string }> => {
     const token = localStorage.getItem('token');
@@ -750,24 +752,33 @@ export const surveyApi = {
       trip_id: string;
       schools: Array<{ waypoint_id: string; school_id: string; name: string; trip_id: string }>;
     }>;
+    scan_image_url?: string | null;
     available_majors: string[];
   }> => {
     const { data } = await api.get('/surveys/scan-targets');
     return data;
   },
-  scanPaperSurvey: async (payload: { file?: File; rawText?: string }): Promise<{
+  scanPaperSurvey: async (payload: { file?: File; files?: File[]; rawText?: string }): Promise<{
     success: boolean;
     items: Array<{
       student_name: string;
       phone: string;
+      birth_date?: string;
+      email?: string;
       grade: string;
       interested_majors: string[];
       notes?: string;
+      scan_image_url?: string | null;
+      scan_back_image_url?: string | null;
     }>;
+    scan_image_url?: string | null;
+    scan_back_image_url?: string | null;
     available_majors: string[];
   }> => {
     const formData = new FormData();
-    if (payload.file) {
+    if (payload.files && payload.files.length > 0) {
+      payload.files.forEach((f) => formData.append('files', f));
+    } else if (payload.file) {
       formData.append('file', payload.file);
     }
     if (payload.rawText && payload.rawText.trim()) {
@@ -786,9 +797,13 @@ export const surveyApi = {
     items: Array<{
       student_name: string;
       phone: string;
+      birth_date?: string;
+      email?: string;
       grade?: string;
       interested_majors?: string[];
       notes?: string;
+      scan_image_url?: string | null;
+      scan_back_image_url?: string | null;
     }>;
   }): Promise<{ success: boolean; saved_count: number; message?: string }> => {
     const { data } = await api.post('/surveys/scan-paper/save', payload);

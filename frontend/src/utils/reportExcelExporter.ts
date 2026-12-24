@@ -321,13 +321,17 @@ const _buildSingleReportTab = (
       rows.push([idx + 1, s.name || '', visitedTime, ticketsCount, notes]);
 
       (s.tickets || []).forEach((t: any) => {
-        if (t.student_name || t.source === 'QR_ONLINE') {
+        if (!t.is_deleted && (t.student_name || t.phone || t.source)) {
           studentRows.push([
             studentRows.length + 1,
             t.student_name || 'Khuyết danh',
             t.phone || '',
-            t.grade || '12',
+            t.birth_date || '',
+            t.email || '',
+            t.grade || '',
             Array.isArray(t.interested_majors) ? t.interested_majors.join(', ') : (t.interested_majors || ''),
+            t.collected_by_staff_name || 'Chưa gắn CTV',
+            t.source || 'QR_ONLINE',
             s.name || '',
             tabTitle,
             t.created_at ? formatDateTime(t.created_at) : '',
@@ -402,20 +406,37 @@ const _buildSingleReportTab = (
 };
 
 const _buildStudentSurveyTab = (studentRows: any[][]): GoogleSheetTabSpec => {
-  const banner = 'DANH SÁCH KHẢO SÁT HỌC SINH';
-  const stuHeader = ['STT', 'Họ và tên', 'Số điện thoại', 'Khối lớp', 'Ngành quan tâm', 'Điểm trường', 'Đợt', 'Thời gian nộp'];
+  const banner = 'DANH SÁCH KHẢO SÁT HỌC SINH ĐÃ THU';
+  const stuHeader = [
+    'STT',
+    'Họ và tên',
+    'Số điện thoại',
+    'Ngày sinh',
+    'Email',
+    'Khối lớp',
+    'Ngành quan tâm',
+    'CTV thu phiếu',
+    'Nguồn',
+    'Điểm trường',
+    'Đợt',
+    'Thời gian nộp',
+  ];
+  const dataRows =
+    studentRows.length > 0
+      ? studentRows
+      : [['', 'Chưa có phiếu khảo sát học sinh nào trong báo cáo này', '', '', '', '', '', '', '', '', '', '']];
   const rows: any[][] = [
     [banner],
     [],
     stuHeader,
-    ...studentRows,
+    ...dataRows,
   ];
   const headerIndices = [2];
   const sectionIndices: number[] = [];
 
   const majorCounts: Record<string, number> = {};
   studentRows.forEach((r) => {
-    const rawMajors = String(r[4] || '').trim();
+    const rawMajors = String(r[6] || '').trim();
     if (!rawMajors) return;
     rawMajors.split(',').forEach((m) => {
       const clean = m.trim();
@@ -469,9 +490,7 @@ const _buildReportTabs = (report: any): GoogleSheetTabSpec[] => {
   const staffTab = _buildStaffStatsTab(report.staff_ticket_stats);
   if (staffTab) tabs.push(staffTab);
 
-  if (studentRows.length > 0) {
-    tabs.push(_buildStudentSurveyTab(studentRows));
-  }
+  tabs.push(_buildStudentSurveyTab(studentRows));
   return tabs;
 };
 
@@ -613,9 +632,7 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
     });
   });
 
-  if (allStudentRows.length > 0) {
-    sheets.push(_buildStudentSurveyTab(allStudentRows));
-  }
+  sheets.push(_buildStudentSurveyTab(allStudentRows));
 
   return sheets;
 };

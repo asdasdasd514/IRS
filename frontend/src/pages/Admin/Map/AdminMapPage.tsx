@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -122,7 +121,6 @@ function MapController({
 }
 
 export function AdminMapPage() {
-  const navigate = useNavigate();
   const [schools, setSchools] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedSchool, setSelectedSchool] = useState<any | null>(null);
@@ -457,15 +455,7 @@ export function AdminMapPage() {
                           </div>
                         )}
 
-                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/admin/locations/${school.id || school._id}`)}
-                            className="text-[11px] font-bold text-[#0f3b7d] hover:text-blue-700 hover:underline flex items-center gap-1 cursor-pointer"
-                          >
-                            <Building2 className="w-3 h-3" />
-                            <span>Xem hồ sơ trường</span>
-                          </button>
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2 flex-wrap">
                           <div className="flex items-center gap-2.5">
                             <a
                               href={getGoogleMapsPlaceUrl(school)}

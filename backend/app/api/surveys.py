@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 import re
 import csv
@@ -218,6 +219,8 @@ async def _persist_survey_ticket(
     waypoint_id: str,
     student_name: str,
     phone: str,
+    birth_date: Optional[str] = "",
+    email: Optional[str] = "",
     grade: Optional[str] = "",
     interested_majors: Optional[List[str]] = None,
     answers: Optional[Dict[str, Any]] = None,
@@ -226,6 +229,8 @@ async def _persist_survey_ticket(
     collected_by_staff_id: Optional[str] = None,
     collected_by_staff_name: Optional[str] = None,
     collected_by_username: Optional[str] = None,
+    scan_image_url: Optional[str] = None,
+    scan_back_image_url: Optional[str] = None,
 ) -> str:
     """Lưu phiếu khảo sát vào collection tương ứng và đồng bộ bộ đếm trường học."""
     now = datetime.now(timezone.utc)
@@ -239,6 +244,8 @@ async def _persist_survey_ticket(
         "school_name": wp.get("name"),
         "student_name": student_name.strip(),
         "phone": phone,
+        "birth_date": (birth_date or "").strip(),
+        "email": (email or "").strip(),
         "grade": (grade or "").strip(),
         "interested_majors": interested_majors or [],
         "answers": answers or {},
@@ -247,6 +254,8 @@ async def _persist_survey_ticket(
         "collected_by_staff_id": collected_by_staff_id,
         "collected_by_staff_name": collected_by_staff_name,
         "collected_by_username": collected_by_username,
+        "scan_image_url": scan_image_url,
+        "scan_back_image_url": scan_back_image_url,
         "tickets_collected": 1,
         "collection_date": now,
         "created_at": now,
@@ -1142,11 +1151,18 @@ async def get_campaign_survey_responses(
                     "campaign_name": camp_name,
                     "student_name": t.get("student_name") or "Học sinh",
                     "phone": t.get("phone") or "",
+                    "birth_date": t.get("birth_date") or "",
+                    "email": t.get("email") or "",
                     "grade": t.get("grade") or "",
                     "interested_majors": t.get("interested_majors") or [],
                     "answers": t.get("answers") or {},
                     "notes": t.get("notes") or "",
                     "source": t.get("source") or "QR_ONLINE",
+                    "collected_by_staff_id": t.get("collected_by_staff_id"),
+                    "collected_by_staff_name": t.get("collected_by_staff_name"),
+                    "collected_by_username": t.get("collected_by_username"),
+                    "scan_image_url": t.get("scan_image_url"),
+                    "scan_back_image_url": t.get("scan_back_image_url"),
                     "created_at": to_vietnam_time_str(raw_dt),
                     "_raw_dt": raw_dt.isoformat() if isinstance(raw_dt, datetime) else str(raw_dt or "")
                 })
@@ -1173,11 +1189,18 @@ async def get_campaign_survey_responses(
                 "campaign_name": camp_name,
                 "student_name": t.get("student_name") or "Học sinh",
                 "phone": t.get("phone") or "",
+                "birth_date": t.get("birth_date") or "",
+                "email": t.get("email") or "",
                 "grade": t.get("grade") or "",
                 "interested_majors": t.get("interested_majors") or [],
                 "answers": t.get("answers") or {},
                 "notes": t.get("notes") or "",
                 "source": t.get("source") or "QR_ONLINE",
+                "collected_by_staff_id": t.get("collected_by_staff_id"),
+                "collected_by_staff_name": t.get("collected_by_staff_name"),
+                "collected_by_username": t.get("collected_by_username"),
+                "scan_image_url": t.get("scan_image_url"),
+                "scan_back_image_url": t.get("scan_back_image_url"),
                 "created_at": to_vietnam_time_str(raw_dt),
                 "_raw_dt": raw_dt.isoformat() if isinstance(raw_dt, datetime) else str(raw_dt or "")
             })
@@ -1284,6 +1307,8 @@ async def get_all_survey_responses(
             "id": tid,
             "student_name": st_name or "Học sinh",
             "phone": t.get("phone") or "",
+            "birth_date": t.get("birth_date") or "",
+            "email": t.get("email") or "",
             "grade": t.get("grade") or "",
             "interested_majors": t.get("interested_majors") or [],
             "answers": t.get("answers") or {},
@@ -1296,6 +1321,11 @@ async def get_all_survey_responses(
             "trip_id": t_id or "",
             "trip_name": wp_trip_name,
             "source": t.get("source") or "QR_ONLINE",
+            "collected_by_staff_id": t.get("collected_by_staff_id"),
+            "collected_by_staff_name": t.get("collected_by_staff_name"),
+            "collected_by_username": t.get("collected_by_username"),
+            "scan_image_url": t.get("scan_image_url"),
+            "scan_back_image_url": t.get("scan_back_image_url"),
             "created_at": to_vietnam_time_str(raw_date),
             "raw_date": raw_sort,
         })
@@ -1359,7 +1389,16 @@ async def get_all_survey_responses(
         if school_filter and rec["school_id"] != school_filter and rec["waypoint_id"] != school_filter:
             continue
         if search_q:
-            if search_q not in rec["student_name"].lower() and search_q not in rec["phone"].lower():
+            staff_name_l = (rec.get("collected_by_staff_name") or "").lower()
+            staff_user_l = (rec.get("collected_by_username") or "").lower()
+            email_l = (rec.get("email") or "").lower()
+            if (
+                search_q not in rec["student_name"].lower()
+                and search_q not in rec["phone"].lower()
+                and search_q not in email_l
+                and search_q not in staff_name_l
+                and search_q not in staff_user_l
+            ):
                 continue
         if major_filter and major_filter not in rec["interested_majors"]:
             continue
@@ -1409,9 +1448,13 @@ async def get_all_survey_responses(
 class PaperSurveyItemIn(BaseModel):
     student_name: str = ""
     phone: str = ""
+    birth_date: str = ""
+    email: str = ""
     grade: str = ""
     interested_majors: List[str] = []
     notes: str = ""
+    scan_image_url: Optional[str] = None
+    scan_back_image_url: Optional[str] = None
 
 
 class SaveScannedSurveysRequest(BaseModel):
@@ -1508,32 +1551,61 @@ async def get_survey_scan_targets(
 @router.post("/surveys/scan-paper")
 async def scan_paper_survey(
     file: Optional[UploadFile] = File(None),
+    files: Optional[List[UploadFile]] = File(None),
     raw_text: Optional[str] = Form(None),
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Nhận ảnh chụp phiếu khảo sát giấy hoặc đoạn văn bản copy/dán,
-    dùng Gemini Flash để trích xuất Tên, SĐT, Khối, Ngành quan tâm.
+    Nhận 1 hoặc nhiều ảnh chụp phiếu khảo sát giấy (tự động nhận diện 2 mặt hoặc nhiều phiếu)
+    hoặc đoạn văn bản copy/dán, dùng Gemini Flash trích xuất và lưu ảnh lên Cloudinary.
     """
-    image_bytes = None
-    mime_type = "image/jpeg"
-
+    upload_list: List[UploadFile] = []
+    if files:
+        upload_list.extend([f for f in files if f is not None])
     if file is not None:
-        image_bytes = await file.read()
-        if len(image_bytes) > 10 * 1024 * 1024:
-            raise HTTPException(status_code=400, detail="Ảnh quá lớn (tối đa 10MB).")
-        if file.content_type:
-            mime_type = file.content_type
+        upload_list.append(file)
 
-    if not image_bytes and not (raw_text and raw_text.strip()):
+    image_entries: List[Tuple[bytes, str, str]] = []
+    for f in upload_list:
+        raw_b = await f.read()
+        if not raw_b:
+            continue
+        if len(raw_b) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Ảnh quá lớn (tối đa 10MB mỗi ảnh).")
+        image_entries.append((raw_b, f.content_type or "image/jpeg", f.filename or "survey_scan.jpg"))
+
+    if not image_entries and not (raw_text and raw_text.strip()):
         raise HTTPException(status_code=400, detail="Vui lòng chọn ảnh hoặc dán thông tin cần trích xuất.")
 
     try:
-        items = await extract_survey_entries(
-            image_bytes=image_bytes,
-            mime_type=mime_type,
-            raw_text=raw_text,
-            majors_list=list(DEFAULT_MAJORS_LIST),
+        from app.services.cloudinary_service import CloudinaryService
+
+        async def _upload_one(img_b: bytes, fname: str) -> Optional[str]:
+            if not img_b or not CloudinaryService.is_available():
+                return None
+            try:
+                up_res = await CloudinaryService.upload_image(
+                    img_b,
+                    filename=fname,
+                    folder="irs/survey_scans",
+                )
+                return up_res.get("url") if isinstance(up_res, dict) else None
+            except Exception as up_err:
+                logger.warning(f"Cloudinary upload failed for scanned survey: {up_err}")
+                return None
+
+        async def _upload_all() -> List[Optional[str]]:
+            if not image_entries:
+                return []
+            return list(await asyncio.gather(*[_upload_one(b, fn) for b, _, fn in image_entries]))
+
+        items, uploaded_urls = await asyncio.gather(
+            extract_survey_entries(
+                images=[(b, m) for b, m, _ in image_entries] if image_entries else None,
+                raw_text=raw_text,
+                majors_list=list(DEFAULT_MAJORS_LIST),
+            ),
+            _upload_all(),
         )
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
@@ -1543,9 +1615,19 @@ async def scan_paper_survey(
         logger.error(f"Unexpected error scanning paper survey: {e}")
         raise HTTPException(status_code=500, detail="Không thể phân tích phiếu khảo sát.")
 
+    for it in items:
+        idxs = [i for i in (it.pop("image_indices", None) or []) if 0 <= i < len(uploaded_urls)]
+        if not idxs and uploaded_urls:
+            idxs = [0]
+        it["scan_image_url"] = uploaded_urls[idxs[0]] if len(idxs) >= 1 else None
+        it["scan_back_image_url"] = uploaded_urls[idxs[1]] if len(idxs) >= 2 else None
+
     return {
         "success": True,
         "items": items,
+        "scan_image_url": uploaded_urls[0] if len(uploaded_urls) >= 1 else None,
+        "scan_back_image_url": uploaded_urls[1] if len(uploaded_urls) >= 2 else None,
+        "scan_image_urls": uploaded_urls,
         "available_majors": list(DEFAULT_MAJORS_LIST),
     }
 
@@ -1593,6 +1675,8 @@ async def save_scanned_surveys(
             waypoint_id=payload.waypoint_id,
             student_name=clean_name,
             phone=clean_phone,
+            birth_date=item.birth_date or "",
+            email=item.email or "",
             grade=item.grade or "",
             interested_majors=[m.strip() for m in (item.interested_majors or []) if m.strip()],
             notes=item.notes or "",
@@ -1600,6 +1684,8 @@ async def save_scanned_surveys(
             collected_by_staff_id=staff_id or None,
             collected_by_staff_name=staff_name,
             collected_by_username=username,
+            scan_image_url=item.scan_image_url,
+            scan_back_image_url=item.scan_back_image_url,
         )
         saved_ids.append(tid)
 

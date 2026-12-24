@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -18,7 +18,6 @@ import {
   Navigation,
   Search,
   Building2,
-  ExternalLink,
   Crosshair,
   Sparkles,
   ChevronDown,
@@ -385,9 +384,9 @@ export function StaffCampaignsPage() {
     return allocatedCampaignsForStaff.filter((c) => c.status === 'completed').length;
   }, [allocatedCampaignsForStaff]);
 
-  // Lọc theo Tab (Triển khai | Hoàn thành) và tìm kiếm
+  // Lọc theo Tab (Triển khai | Hoàn thành), tìm kiếm và ưu tiên đưa chuyến trong ngày hôm nay lên đầu
   const filteredCampaigns = useMemo(() => {
-    return allocatedCampaignsForStaff.filter((camp) => {
+    const filtered = allocatedCampaignsForStaff.filter((camp) => {
       // 1. Phân loại theo 2 tab rõ rệt
       if (activeTab === 'deploying' && camp.status === 'completed') return false;
       if (activeTab === 'completed' && camp.status !== 'completed') return false;
@@ -406,6 +405,33 @@ export function StaffCampaignsPage() {
 
       return nameMatch || codeMatch || leaderMatch || memberMatch || schoolMatch;
     });
+
+    if (activeTab === 'deploying') {
+      const todayYmd = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+      const getPriority = (camp: any) => {
+        const sYmd = String(camp.start_date || '').slice(0, 10);
+        const eYmd = String(camp.end_date || camp.start_date || '').slice(0, 10);
+        const validS = /^\d{4}-\d{2}-\d{2}$/.test(sYmd);
+        const validE = /^\d{4}-\d{2}-\d{2}$/.test(eYmd);
+        // 0: Đang diễn ra trong ngày hôm nay
+        if (validS && validE && sYmd <= todayYmd && todayYmd <= eYmd) return 0;
+        // 1: Sắp tới (gần nhất lên trước)
+        if (validS && sYmd > todayYmd) return 1;
+        // 2: Chưa đặt ngày hoặc quá hạn
+        return 2;
+      };
+      return [...filtered].sort((a, b) => {
+        const pa = getPriority(a);
+        const pb = getPriority(b);
+        if (pa !== pb) return pa - pb;
+        const da = String(a.start_date || '').slice(0, 10);
+        const db = String(b.start_date || '').slice(0, 10);
+        if (pa === 1 && da !== db) return da.localeCompare(db);
+        return db.localeCompare(da);
+      });
+    }
+
+    return filtered;
   }, [allocatedCampaignsForStaff, activeTab, searchQuery]);
 
   // Chọn chiến dịch: mở dropdown chi tiết và mở bản đồ tương ứng (tự động ẩn các chiến dịch khác)
@@ -414,15 +440,9 @@ export function StaffCampaignsPage() {
       setExpandedCampaignId((prev) => (prev === cId ? null : cId));
     } else {
       setSelectedCampaignId(cId);
-      // Khi chọn chiến dịch khác: mở chiến dịch này và TỰ ĐỘNG ẨN chiến dịch cũ
+      // Khi chọn chiến dịch khác: mở chiến dịch này và TỰ ĐỘNG ẨN chiến dịch cũ (không tự cuộn lên bản đồ làm phiền thao tác danh sách)
       setExpandedCampaignId(cId);
       setActiveStop(null);
-      // Nếu trên màn hình nhỏ (mobile), tự động cuộn mượt lên vị trí bản đồ ở trên cùng
-      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-        setTimeout(() => {
-          mapContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 60);
-      }
     }
   };
 
@@ -810,19 +830,14 @@ export function StaffCampaignsPage() {
                         : 'border-slate-200 hover:border-slate-300 shadow-2xs'
                     }`}
                   >
-                    {/* Header Thẻ Chiến dịch */}
+                    {/* Header Thẻ Chiến dịch: chỉ mở rộng/thu gọn chi tiết, không tự mở bản đồ */}
                     <div
-                      onClick={() => handleSelectCampaign(cId)}
+                      onClick={() => toggleExpand(cId)}
                       className="p-2.5 sm:p-3.5 cursor-pointer hover:bg-slate-50/60 transition"
                     >
                       <div className="flex items-start justify-between gap-2 mb-1.5">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                            {(camp.trip_code || camp.deployed_trip_id) && (
-                              <span className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0f3b7d] font-mono text-[10px] font-bold">
-                                {camp.trip_code || camp.deployed_trip_id}
-                              </span>
-                            )}
                             {isLeader && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center gap-1">
                                 <Award className="w-3 h-3" />
@@ -836,7 +851,7 @@ export function StaffCampaignsPage() {
                               </span>
                             )}
                           </div>
-                          <h3 className="text-sm font-bold text-slate-900 leading-snug line-clamp-1">
+                          <h3 className="text-sm font-bold text-slate-900 leading-snug break-words">
                             {camp.name}
                           </h3>
                         </div>
@@ -945,29 +960,60 @@ export function StaffCampaignsPage() {
                                 <span>Thành viên đoàn công tác ({members.length > 0 ? members.length : 1} người):</span>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5">
-                                {camp.team?.leader_name && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
-                                    <Award className="w-3 h-3 text-amber-700" />
-                                    Trưởng đoàn: {camp.team.leader_name}
-                                  </span>
-                                )}
-                                {members.map((m: any, mIdx: number) => {
-                                  const mName = typeof m === 'string' ? m : (m.name || m.full_name || 'Thành viên');
-                                  if (mName === camp.team?.leader_name) return null;
-                                  const isMe = (m.id && m.id === activeStaff?.id) || mName === activeStaff?.full_name;
+                                {(() => {
+                                  const getMName = (m: any) =>
+                                    typeof m === 'string' ? m : (m?.name || m?.full_name || 'Thành viên');
+                                  const leaderName = camp.team?.leader_name || (members[0] ? getMName(members[0]) : '');
+                                  const deputyName = camp.team?.deputy_leader_name || (members[1] ? getMName(members[1]) : '');
+                                  const driverName = camp.team?.driver_name || (members[2] ? getMName(members[2]) : '');
+                                  const matchedDrv = driverName
+                                    ? systemStaffList.find((u) => (u.full_name || u.username) === driverName)
+                                    : undefined;
+                                  const driverPhone =
+                                    camp.team?.driver_phone ||
+                                    (members[2] && typeof members[2] === 'object' ? members[2].phone : '') ||
+                                    matchedDrv?.phone ||
+                                    '';
+
                                   return (
-                                    <span
-                                      key={mIdx}
-                                      className={`px-2 py-0.5 rounded-[4px] text-[10px] font-medium border ${
-                                        isMe
-                                          ? 'bg-amber-100/90 text-amber-900 border-amber-300 font-bold'
-                                          : 'bg-white text-slate-700 border-slate-200'
-                                      }`}
-                                    >
-                                      {mName} {isMe ? '⭐ (Bạn)' : ''}
-                                    </span>
+                                    <>
+                                      {leaderName && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
+                                          <Award className="w-3 h-3 text-amber-700" />
+                                          Trưởng đoàn: {leaderName}
+                                        </span>
+                                      )}
+                                      {deputyName && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-indigo-50 text-indigo-900 border border-indigo-200 text-[10px] font-bold">
+                                          Phó đoàn: {deputyName}
+                                        </span>
+                                      )}
+                                      {driverName && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-emerald-50 text-emerald-900 border border-emerald-200 text-[10px] font-bold">
+                                          <Car className="w-3 h-3 text-emerald-700" />
+                                          Tài xế: {driverName}{driverPhone ? ` (${driverPhone})` : ''}
+                                        </span>
+                                      )}
+                                      {members.map((m: any, mIdx: number) => {
+                                        const mName = getMName(m);
+                                        if (mName === leaderName || mName === deputyName || mName === driverName) return null;
+                                        const isMe = (m.id && m.id === activeStaff?.id) || mName === activeStaff?.full_name;
+                                        return (
+                                          <span
+                                            key={mIdx}
+                                            className={`px-2 py-0.5 rounded-[4px] text-[10px] font-medium border ${
+                                              isMe
+                                                ? 'bg-amber-100/90 text-amber-900 border-amber-300 font-bold'
+                                                : 'bg-white text-slate-700 border-slate-200'
+                                            }`}
+                                          >
+                                            {mName} {isMe ? '⭐ (Bạn)' : ''}
+                                          </span>
+                                        );
+                                      })}
+                                    </>
                                   );
-                                })}
+                                })()}
                               </div>
                             </div>
                           )}
@@ -1126,11 +1172,17 @@ export function StaffCampaignsPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          handleSelectCampaign(cId);
-                          if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                            setTimeout(() => {
-                              mapContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                            }, 60);
+                          if (isSelected) {
+                            setSelectedCampaignId(null);
+                            setActiveStop(null);
+                          } else {
+                            setSelectedCampaignId(cId);
+                            setActiveStop(null);
+                            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                              setTimeout(() => {
+                                mapContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }, 60);
+                            }
                           }
                         }}
                         className={`text-[11px] sm:text-xs font-bold flex items-center gap-1 py-1 px-2 rounded-[5px] transition cursor-pointer ${
@@ -1146,15 +1198,18 @@ export function StaffCampaignsPage() {
 
                       {/* Nút hành động */}
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/reports?campaign_id=${camp.id || camp._id}`)}
-                          className="px-2 sm:px-2.5 py-1 rounded-[5px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] sm:text-xs font-bold flex items-center gap-1 transition cursor-pointer"
-                          title="Xem báo cáo chuyến đi và xuất file Excel"
-                        >
-                          <FileSpreadsheet className="w-3 h-3 text-emerald-600" />
-                          <span>Báo cáo</span>
-                        </button>
+                        {(camp.status === 'completed' ||
+                          (camp.destinations || []).some((d: any) => d.is_visited || d.visited)) && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/reports?campaign_id=${camp.id || camp._id}`)}
+                            className="px-2 sm:px-2.5 py-1 rounded-[5px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] sm:text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                            title="Xem báo cáo chuyến đi và xuất file Excel"
+                          >
+                            <FileSpreadsheet className="w-3 h-3 text-emerald-600" />
+                            <span>Báo cáo</span>
+                          </button>
+                        )}
 
                         {camp.status === 'completed' ? (
                           <button
@@ -1255,9 +1310,9 @@ export function StaffCampaignsPage() {
             ref={mapContainerRef}
             className="order-1 lg:order-2 lg:col-span-7 lg:sticky lg:top-2 lg:self-start flex flex-col gap-3 z-10"
           >
-          <div className="bg-white rounded-[5px] border border-slate-200/80 shadow-xs overflow-hidden flex flex-col h-[360px] sm:h-[440px] lg:h-[calc(100vh-6.5rem)] lg:min-h-[580px] relative">
+          <div className="bg-white rounded-[5px] border border-slate-200/80 shadow-xs overflow-hidden flex flex-col h-[240px] sm:h-[360px] lg:h-[calc(100vh-6.5rem)] lg:min-h-[580px] relative">
             {/* Top Bar bên trên Bản đồ */}
-            <div className="px-4 py-3 bg-white border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 z-10">
+            <div className="px-3 py-2 sm:px-4 sm:py-3 bg-white border-b border-slate-100 flex items-center justify-between gap-2 sm:gap-3 shrink-0 z-10">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -1316,7 +1371,7 @@ export function StaffCampaignsPage() {
             <div className="flex-1 w-full h-full relative">
               {/* Floating Legend hiển thị các chặng độc lập */}
               {hasIndividualLegGeometries && individualLegs.length > 0 && (
-                <div className="absolute top-2.5 right-2.5 z-[1000] bg-white/95 backdrop-blur-xs px-3 py-1.5 rounded-[5px] border border-slate-200 shadow-md flex items-center gap-3 text-[11px] pointer-events-auto">
+                <div className="absolute top-2 right-2 z-[1000] max-w-[calc(100%-16px)] bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-[5px] border border-slate-200 shadow-md flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] sm:text-[11px] pointer-events-auto">
                   {individualLegs.map((leg, lIdx) => (
                     <div key={lIdx} className="flex items-center gap-1.5">
                       <span className="w-3 h-3 rounded-full shrink-0 shadow-xs" style={{ backgroundColor: leg.color }}></span>
@@ -1463,73 +1518,7 @@ export function StaffCampaignsPage() {
                       eventHandlers={{
                         click: () => setActiveStop(point),
                       }}
-                    >
-                      <Popup>
-                        <div className="p-1 min-w-[220px] text-xs">
-                          {point.isStart ? (
-                            <span className="inline-block px-1.5 py-0.5 rounded bg-blue-100 text-[#0f3b7d] font-bold text-[10px] uppercase mb-1">
-                              Điểm xuất phát
-                            </span>
-                          ) : (
-                            <div className="flex items-center justify-between gap-1 mb-1">
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 uppercase">
-                                <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[9px]">
-                                  {point.label}
-                                </span>
-                                Điểm dừng {point.label}
-                              </span>
-                              {point.isMyAssigned && (
-                                <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-extrabold">
-                                  ⭐ Bạn phụ trách
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          <h4 className="font-bold text-slate-900 text-sm leading-snug">{point.name}</h4>
-                          <p className="text-slate-600 text-[11px] mt-1">{point.address || 'Không có địa chỉ'}</p>
-
-                          {/* Cán bộ phụ trách */}
-                          {point.assigned_staff && point.assigned_staff.length > 0 && (
-                            <div className="mt-2 pt-1.5 border-t border-slate-100">
-                              <p className="text-[10px] font-semibold text-slate-500 mb-1">Cán bộ phụ trách:</p>
-                              <div className="flex flex-wrap gap-1">
-                                {point.assigned_staff.map((st: any, sIdx: number) => (
-                                  <span
-                                    key={sIdx}
-                                    className="px-1.5 py-0.5 rounded-[3px] bg-slate-100 text-slate-700 text-[10px] font-medium"
-                                  >
-                                    {st.name}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Thao tác trong Popup */}
-                          <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenGoogleMapsDirection(lat, lng)}
-                              className="px-2 py-1 rounded-[4px] bg-blue-50 text-[#0f3b7d] hover:bg-blue-100 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                            >
-                              <Navigation className="w-3 h-3" />
-                              <span>Chỉ đường</span>
-                            </button>
-
-                            {point.school_id && (
-                              <Link
-                                to={`/schools/${point.school_id}`}
-                                className="px-2 py-1 rounded-[4px] bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center gap-1 transition"
-                              >
-                                <ExternalLink className="w-3 h-3" />
-                                <span>Hồ sơ trường</span>
-                              </Link>
-                            )}
-                          </div>
-                        </div>
-                      </Popup>
-                    </Marker>
+                    />
                   );
                 })}
               </MapContainer>
@@ -1556,56 +1545,48 @@ export function StaffCampaignsPage() {
                   <span className="text-[11px] text-slate-700">Điểm trường trong đoàn</span>
                 </div>
               </div>
+            </div>
 
-              {/* Chi tiết điểm đang chọn hiển thị nổi bật dạng Floating Panel */}
-              {activeStop && (
-                <div className="absolute top-3 right-3 z-[1000] max-w-[calc(100%-1.5rem)] sm:max-w-sm w-full bg-white/95 backdrop-blur-md p-3.5 rounded-[5px] border border-slate-200 shadow-lg text-xs animate-scale-up max-h-[240px] sm:max-h-[320px] overflow-y-auto">
-                  <div className="flex items-start justify-between gap-2 mb-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.5 rounded bg-blue-100 text-[#0f3b7d] text-[10px] font-bold uppercase">
-                        {activeStop.isStart ? 'Điểm xuất phát' : `Điểm dừng ${activeStop.label || ''}`}
+            {/* Chi tiết điểm đang chọn: hiển thị gọn bên dưới bản đồ để không che bản đồ */}
+            {activeStop && (
+              <div className="px-3 py-2.5 bg-slate-50 border-t border-slate-200 text-xs shrink-0">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                      <span className="px-1.5 py-0.5 rounded bg-blue-100 text-[#0f3b7d] text-[10px] font-bold uppercase shrink-0">
+                        {activeStop.isStart ? 'Xuất phát' : `Điểm ${activeStop.label || ''}`}
                       </span>
                       {activeStop.isMyAssigned && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-extrabold">
-                          ⭐ Bạn phụ trách
+                          ⭐ Phụ trách
                         </span>
                       )}
                     </div>
+                    <h4 className="text-xs sm:text-sm font-bold text-slate-900 break-words">{activeStop.name}</h4>
+                    <p className="text-[11px] text-slate-600 break-words mt-0.5">{activeStop.address || 'Không có địa chỉ'}</p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenGoogleMapsDirection(Number(activeStop.lat), Number(activeStop.lng))}
+                      className="py-1.5 px-2.5 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-[11px] sm:text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <Navigation className="w-3.5 h-3.5 shrink-0" />
+                      <span>Chỉ đường</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setActiveStop(null)}
-                      className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                      className="p-1.5 rounded-[5px] text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition cursor-pointer"
+                      title="Đóng"
                     >
                       ✕
                     </button>
                   </div>
-
-                  <h4 className="text-sm font-bold text-slate-900 mt-1">{activeStop.name}</h4>
-                  <p className="text-[11px] text-slate-600 mt-0.5">{activeStop.address || 'Không có địa chỉ'}</p>
-
-                  <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenGoogleMapsDirection(Number(activeStop.lat), Number(activeStop.lng))}
-                      className="flex-1 py-1.5 px-2.5 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Navigation className="w-3.5 h-3.5" />
-                      <span>Mở Google Maps chỉ đường</span>
-                    </button>
-
-                    {activeStop.school_id && (
-                      <Link
-                        to={`/schools/${activeStop.school_id}`}
-                        className="py-1.5 px-2.5 rounded-[5px] bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 transition"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Hồ sơ trường</span>
-                      </Link>
-                    )}
-                  </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
         )}

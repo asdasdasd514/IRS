@@ -71,7 +71,6 @@ const SetPasswordPage = lazy(() => import('./pages/Auth/SetPassword/SetPasswordP
 const GuidePage = lazy(() => import('./pages/Guide/GuidePage').then((m) => ({ default: m.GuidePage })));
 const AdminMapPage = lazy(() => import('./pages/Admin/Map/AdminMapPage').then((m) => ({ default: m.AdminMapPage })));
 const AdminLocationsPage = lazy(() => import('./pages/Admin/Locations/AdminLocationsPage').then((m) => ({ default: m.AdminLocationsPage })));
-const AdminSchoolDetailPage = lazy(() => import('./pages/Admin/Locations/AdminSchoolDetailPage').then((m) => ({ default: m.AdminSchoolDetailPage })));
 const AdminMembersPage = lazy(() => import('./pages/Admin/Members/AdminMembersPage').then((m) => ({ default: m.AdminMembersPage })));
 const AdminLogsPage = lazy(() => import('./pages/Admin/Logs/AdminLogsPage').then((m) => ({ default: m.AdminLogsPage })));
 const ReportPage = lazy(() => import('./pages/Report/ReportPage').then((m) => ({ default: m.ReportPage })));
@@ -315,8 +314,8 @@ function App() {
             </AdminOnlyRoute>
           }
         />
-        <Route path="locations/:schoolId" element={<AdminSchoolDetailPage />} />
-        <Route path="schools/:schoolId" element={<AdminSchoolDetailPage />} />
+        <Route path="locations/:schoolId" element={<Navigate to="/admin/locations" replace />} />
+        <Route path="schools/:schoolId" element={<Navigate to="/admin/locations" replace />} />
         <Route
           path="members"
           element={
@@ -430,14 +429,7 @@ function App() {
         <Route path="summary/:campaignId" element={<ReportPage />} />
         <Route path=":reportId" element={<ReportPage />} />
       </Route>
-      <Route
-        path="/schools/:schoolId"
-        element={
-          <ProtectedRoute>
-            <AdminSchoolDetailPage />
-          </ProtectedRoute>
-        }
-      />
+      <Route path="/schools/:schoolId" element={<Navigate to="/" replace />} />
 
       {/* Public Student Survey Form via QR Code (Không yêu cầu đăng nhập) */}
       <Route path="/survey/:tripId/:waypointId" element={<PublicSurveyPage />} />

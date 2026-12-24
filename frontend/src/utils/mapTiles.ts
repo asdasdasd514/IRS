@@ -4,7 +4,7 @@
  * Hiển thị tên đường tiếng Việt mới nhất, không có đường biên giới biển tím hay đường lưỡi bò.
  */
 export const STREET_TILE_URL =
-  'https://mt1.google.com/vt/lyrs=m&hl=vi&gl=VN&x={x}&y={y}&z={z}';
+  'https://mt1.google.com/vt/lyrs=m&hl=vi&gl=VN&scale=2&x={x}&y={y}&z={z}';
 
 export const STREET_TILE_ATTRIBUTION = '&copy; Google Maps';
 

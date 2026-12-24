@@ -15,6 +15,7 @@ class UserBase(BaseModel):
     full_name: Optional[str] = None
     avatar_url: Optional[str] = None
     phone: Optional[str] = None
+    position: Optional[str] = None
     role: UserRole = UserRole.STAFF
 
 
@@ -27,6 +28,7 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     avatar_url: Optional[str] = None
     phone: Optional[str] = None
+    position: Optional[str] = None
     role: Optional[UserRole] = None
     is_active: Optional[bool] = None
     password: Optional[str] = Field(None, min_length=6)
@@ -39,6 +41,7 @@ class UserResponse(BaseModel):
     full_name: Optional[str] = None
     avatar_url: Optional[str] = None
     phone: Optional[str] = None
+    position: Optional[str] = None
     role: UserRole = UserRole.STAFF
     is_admin: bool = False
     is_active: bool = True
@@ -65,6 +68,7 @@ class RegisterRequest(BaseModel):
     email: Optional[str] = None
     full_name: Optional[str] = None
     phone: Optional[str] = None
+    position: Optional[str] = None
     role: UserRole = UserRole.STAFF
 
 

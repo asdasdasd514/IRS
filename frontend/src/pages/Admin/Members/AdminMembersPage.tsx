@@ -15,7 +15,8 @@ import {
   X,
   Copy,
   Eye,
-  KeyRound
+  KeyRound,
+  Pencil
 } from 'lucide-react';
 import { authApi } from '../../../services/api';
 import { User, UserRole } from '../../../types';
@@ -34,6 +35,15 @@ export function AdminMembersPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [createdSetupLink, setCreatedSetupLink] = useState<string | null>(null);
   const [viewingUser, setViewingUser] = useState<User | null>(null);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editFormData, setEditFormData] = useState({
+    full_name: '',
+    email: '',
+    phone: '',
+    role: 'staff' as UserRole,
+  });
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
   const [resettingUserId, setResettingUserId] = useState<string | null>(null);
 
   // New Member Form
@@ -41,6 +51,9 @@ export function AdminMembersPage() {
     username: '',
     full_name: '',
     email: '',
+    phone: '',
+    position: 'Cán bộ / CTV',
+    password: '',
     role: 'staff' as UserRole,
   });
 
@@ -75,6 +88,9 @@ export function AdminMembersPage() {
       username: '',
       full_name: '',
       email: '',
+      phone: '',
+      position: 'Cán bộ / CTV',
+      password: '',
       role: 'staff',
     });
     setIsModalOpen(true);
@@ -86,6 +102,7 @@ export function AdminMembersPage() {
 
     const username = formData.username.trim();
     const email = formData.email.trim();
+    const password = formData.password.trim();
 
     if (!username) {
       setModalError('Vui lòng nhập tên đăng nhập.');
@@ -95,8 +112,12 @@ export function AdminMembersPage() {
       setModalError('Tên đăng nhập phải có tối thiểu 3 ký tự.');
       return;
     }
-    if (!email) {
-      setModalError('Vui lòng nhập email để gửi link đặt mật khẩu và hướng dẫn sử dụng.');
+    if (!email && !password) {
+      setModalError('Vui lòng nhập Email (để gửi link đặt mật khẩu) hoặc nhập Mật khẩu trực tiếp.');
+      return;
+    }
+    if (password && password.length < 6) {
+      setModalError('Mật khẩu phải có tối thiểu 6 ký tự.');
       return;
     }
 
@@ -105,7 +126,10 @@ export function AdminMembersPage() {
       const created = await authApi.createUser({
         username,
         full_name: formData.full_name.trim() || undefined,
-        email,
+        email: email || undefined,
+        phone: formData.phone.trim() || undefined,
+        position: formData.position || undefined,
+        password: password || undefined,
         role: formData.role,
       });
 
@@ -114,6 +138,9 @@ export function AdminMembersPage() {
         username: '',
         full_name: '',
         email: '',
+        phone: '',
+        position: 'Cán bộ / CTV',
+        password: '',
         role: 'staff',
       });
       setCreatedSetupLink(created.setup_link || null);
@@ -158,6 +185,39 @@ export function AdminMembersPage() {
       loadUsers();
     } catch (err: any) {
       alert(err.response?.data?.detail || 'Lỗi khi cập nhật trạng thái');
+    }
+  };
+
+  const handleOpenEditModal = (u: User) => {
+    setEditError(null);
+    setEditingUser(u);
+    setEditFormData({
+      full_name: u.full_name || '',
+      email: u.email || '',
+      phone: u.phone || '',
+      role: (u.role || 'staff') as UserRole,
+    });
+  };
+
+  const handleUpdateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setEditError(null);
+    try {
+      setEditSubmitting(true);
+      await authApi.updateUser(editingUser.id, {
+        full_name: editFormData.full_name.trim() || undefined,
+        email: editFormData.email.trim(),
+        phone: editFormData.phone.trim(),
+        role: editFormData.role,
+      });
+      setEditingUser(null);
+      setSuccessMsg(`Đã cập nhật thông tin tài khoản '@${editingUser.username}'`);
+      loadUsers();
+    } catch (err: any) {
+      setEditError(err.response?.data?.detail || 'Không thể cập nhật thông tin tài khoản.');
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -353,6 +413,14 @@ export function AdminMembersPage() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => handleOpenEditModal(u)}
+                      className="px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      Sửa
+                    </button>
+                    <button
+                      type="button"
                       disabled={resettingUserId === u.id}
                       onClick={() => handleSendResetPasswordLink(u)}
                       className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
@@ -475,6 +543,13 @@ export function AdminMembersPage() {
                             <Eye className="w-4 h-4" />
                           </button>
                           <button
+                            onClick={() => handleOpenEditModal(u)}
+                            title="Chỉnh sửa thông tin tài khoản (Email, SĐT, Họ tên)"
+                            className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
                             onClick={() => handleSendResetPasswordLink(u)}
                             disabled={resettingUserId === u.id}
                             title="Gửi email đặt lại mật khẩu"
@@ -590,7 +665,23 @@ export function AdminMembersPage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                    Địa chỉ Email *
+                    Số điện thoại
+                  </label>
+                  <input
+                    id="new_member_phone"
+                    name="new_member_phone"
+                    type="tel"
+                    autoComplete="off"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    placeholder="0901234567"
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                    Địa chỉ Email (nếu chưa có thì nhập mật khẩu bên dưới)
                   </label>
                   <input
                     id="new_member_email"
@@ -605,27 +696,42 @@ export function AdminMembersPage() {
                       if (modalError) setModalError(null);
                     }}
                     placeholder="namtv@gmail.com"
-                    required
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
                   />
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    Hệ thống sẽ gửi link tự đặt mật khẩu kèm file hướng dẫn sử dụng tới email này.
-                  </p>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
-                    Vai trò (Phân quyền)
-                  </label>
-                  <select
-                    value={formData.role}
-                    onChange={(e) => setFormData({ ...formData, role: e.target.value as UserRole })}
-                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none cursor-pointer"
-                  >
-                    <option value="staff">Cộng tác viên (CTV)</option>
-                    <option value="admin">Quản trị viên (Admin)</option>
-                  </select>
-                </div>
+                {!formData.email.trim() && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                      Mật khẩu khởi tạo * (tối thiểu 6 ký tự)
+                    </label>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      value={formData.password}
+                      onChange={(e) => {
+                        setFormData({ ...formData, password: e.target.value });
+                        if (modalError) setModalError(null);
+                      }}
+                      placeholder="Ctv1010@"
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
+                    />
+                  </div>
+                )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                      Quyền hệ thống
+                    </label>
+                    <select
+                      value={formData.role}
+                      onChange={(e) => setFormData({ ...formData, role: e.target.value as UserRole })}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none cursor-pointer"
+                    >
+                      <option value="staff">Cộng tác viên (CTV)</option>
+                      <option value="admin">Quản trị viên (Admin)</option>
+                    </select>
+                  </div>
 
                 <div className="flex items-center gap-3 pt-3 border-t border-slate-100">
                   <button
@@ -651,6 +757,116 @@ export function AdminMembersPage() {
                       <span>Tạo tài khoản</span>
                     </>
                     )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal Chỉnh Sửa Tài Khoản */}
+      {editingUser &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+            <div className="bg-white rounded-lg max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 my-8 animate-slide-up">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                    Chỉnh sửa tài khoản
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Tên đăng nhập: <strong className="text-[#0f3b7d]">@{editingUser.username}</strong> (cố định)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg transition hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleUpdateUser} className="space-y-4">
+                {editError && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{editError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                    Họ và tên
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.full_name}
+                    onChange={(e) => setEditFormData({ ...editFormData, full_name: e.target.value })}
+                    placeholder="Nhập họ và tên..."
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                    Địa chỉ Email
+                  </label>
+                  <input
+                    type="email"
+                    value={editFormData.email}
+                    onChange={(e) => {
+                      setEditFormData({ ...editFormData, email: e.target.value });
+                      if (editError) setEditError(null);
+                    }}
+                    placeholder="email@domain.com"
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                    Số điện thoại
+                  </label>
+                  <input
+                    type="tel"
+                    value={editFormData.phone}
+                    onChange={(e) => setEditFormData({ ...editFormData, phone: e.target.value })}
+                    placeholder="0901234567"
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none transition"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                    Quyền hệ thống
+                  </label>
+                  <select
+                    value={editFormData.role}
+                    onChange={(e) => setEditFormData({ ...editFormData, role: e.target.value as UserRole })}
+                    disabled={editingUser.id === currentUser?.id}
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f3b7d] outline-none cursor-pointer disabled:opacity-60"
+                  >
+                    <option value="staff">Cộng tác viên (CTV)</option>
+                    <option value="admin">Quản trị viên (Admin)</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-3 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setEditingUser(null)}
+                    className="flex-1 py-2.5 px-4 rounded-xl border border-slate-300 text-slate-600 font-semibold text-xs hover:bg-slate-50 transition cursor-pointer"
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editSubmitting}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold text-xs transition cursor-pointer disabled:opacity-60"
+                  >
+                    {editSubmitting ? 'Đang lưu...' : 'Lưu thay đổi'}
                   </button>
                 </div>
               </form>
@@ -693,11 +909,15 @@ export function AdminMembersPage() {
                     <span className="font-mono font-semibold text-[#0f3b7d]">{viewingUser.username}</span>
                   </div>
                   <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Số điện thoại:</span>
+                    <span className="font-mono text-slate-800">{viewingUser.phone || 'Chưa cập nhật'}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
                     <span className="text-slate-500">Email:</span>
                     <span className="text-slate-800 text-right break-all">{viewingUser.email || 'Chưa có'}</span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Vai trò:</span>
+                    <span className="text-slate-500">Quyền hệ thống:</span>
                     <span className="font-semibold text-slate-800">
                       {viewingUser.role === 'admin' || viewingUser.is_admin ? 'Quản trị viên (Admin)' : 'Cộng tác viên (CTV)'}
                     </span>

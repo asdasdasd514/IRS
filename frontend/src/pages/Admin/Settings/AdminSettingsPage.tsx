@@ -392,11 +392,11 @@ export function AdminSettingsPage() {
                     type="email"
                     placeholder="email@domain.com"
                     value={email}
-                    disabled
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-100 border border-slate-200 text-slate-500 cursor-not-allowed font-medium"
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-300 text-slate-900 focus:bg-white focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/20 outline-none transition font-medium"
                   />
                   <p className="text-[10.5px] text-slate-400">
-                    Email cố định theo tài khoản được cấp
+                    Email dùng để nhận thông báo &amp; khôi phục mật khẩu
                   </p>
                 </div>
 

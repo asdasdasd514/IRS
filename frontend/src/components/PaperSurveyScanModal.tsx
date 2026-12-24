@@ -19,9 +19,76 @@ import { surveyApi } from '../services/api';
 export interface ScannedSurveyRow {
   student_name: string;
   phone: string;
+  birth_date: string;
+  email: string;
   grade: string;
   majorsText: string;
   notes?: string;
+  scan_image_url?: string | null;
+  scan_back_image_url?: string | null;
+}
+
+/** Tự động gộp mặt sau vào phiếu mặt trước tương ứng khi chụp rời từng tấm hoặc trùng SĐT */
+function mergeScannedRows(prev: ScannedSurveyRow[], incoming: ScannedSurveyRow[]): ScannedSurveyRow[] {
+  const next = [...prev];
+  for (const row of incoming) {
+    const hasIdentity = Boolean(row.student_name.trim() || row.phone.trim());
+    if (!hasIdentity && next.length > 0) {
+      const targetIdx = next.length - 1;
+      const target = { ...next[targetIdx] };
+      const mergedMajors = Array.from(
+        new Set(
+          `${target.majorsText || ''}, ${row.majorsText || ''}`
+            .split(/[,;/]+/)
+            .map((m) => m.trim())
+            .filter(Boolean)
+        )
+      ).join(', ');
+      target.majorsText = mergedMajors;
+      if (row.notes?.trim()) {
+        target.notes = target.notes?.trim() ? `${target.notes.trim()}; ${row.notes.trim()}` : row.notes.trim();
+      }
+      if (!target.scan_back_image_url && row.scan_image_url) {
+        target.scan_back_image_url = row.scan_image_url;
+      }
+      next[targetIdx] = target;
+      continue;
+    }
+
+    const cleanPhone = row.phone.replace(/\D/g, '');
+    const dupIdx = cleanPhone
+      ? next.findIndex((p) => p.phone.replace(/\D/g, '') === cleanPhone)
+      : -1;
+    if (dupIdx >= 0) {
+      const target = { ...next[dupIdx] };
+      if (!target.student_name.trim() && row.student_name.trim()) target.student_name = row.student_name;
+      if (!target.birth_date.trim() && row.birth_date.trim()) target.birth_date = row.birth_date;
+      if (!target.email.trim() && row.email.trim()) target.email = row.email;
+      if (!target.grade.trim() && row.grade.trim()) target.grade = row.grade;
+      const mergedMajors = Array.from(
+        new Set(
+          `${target.majorsText || ''}, ${row.majorsText || ''}`
+            .split(/[,;/]+/)
+            .map((m) => m.trim())
+            .filter(Boolean)
+        )
+      ).join(', ');
+      target.majorsText = mergedMajors;
+      if (row.notes?.trim()) {
+        target.notes = target.notes?.trim() ? `${target.notes.trim()}; ${row.notes.trim()}` : row.notes.trim();
+      }
+      if (!target.scan_image_url && row.scan_image_url) {
+        target.scan_image_url = row.scan_image_url;
+      } else if (!target.scan_back_image_url && (row.scan_back_image_url || row.scan_image_url)) {
+        target.scan_back_image_url = row.scan_back_image_url || row.scan_image_url;
+      }
+      next[dupIdx] = target;
+      continue;
+    }
+
+    next.push(row);
+  }
+  return next;
 }
 
 interface PaperSurveyScanModalProps {
@@ -180,24 +247,33 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
     let failedCount = 0;
 
     try {
-      for (let i = 0; i < files.length; i++) {
-        setScanProgress({ current: i + 1, total: files.length });
+      // Nếu chọn 2 ảnh (hoặc bội số của 2), gửi theo cặp 2 ảnh để AI tự nhận diện 2 mặt hoặc 2 phiếu riêng
+      const batchSize = files.length >= 2 && files.length % 2 === 0 ? 2 : 1;
+      for (let i = 0; i < files.length; i += batchSize) {
+        const slice = files.slice(i, i + batchSize);
+        setScanProgress({ current: Math.min(i + slice.length, files.length), total: files.length });
         try {
-          const compressed = await compressImageFile(files[i]);
-          const res = await surveyApi.scanPaperSurvey({ file: compressed });
+          const compressedList = await Promise.all(slice.map((f) => compressImageFile(f)));
+          const res = await surveyApi.scanPaperSurvey(
+            compressedList.length > 1 ? { files: compressedList } : { file: compressedList[0] }
+          );
           const extracted: ScannedSurveyRow[] = (res.items || []).map((it) => ({
             student_name: it.student_name || '',
             phone: it.phone || '',
+            birth_date: it.birth_date || '',
+            email: it.email || '',
             grade: it.grade || '',
             majorsText: (it.interested_majors || []).join(', '),
             notes: it.notes || '',
+            scan_image_url: it.scan_image_url ?? res.scan_image_url ?? null,
+            scan_back_image_url: it.scan_back_image_url ?? null,
           }));
           if (extracted.length > 0) {
             totalAdded += extracted.length;
-            setRows((prev) => [...prev, ...extracted]);
+            setRows((prev) => mergeScannedRows(prev, extracted));
           }
         } catch {
-          failedCount += 1;
+          failedCount += slice.length;
         }
       }
 
@@ -224,6 +300,8 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
       const extracted: ScannedSurveyRow[] = (res.items || []).map((it) => ({
         student_name: it.student_name || '',
         phone: it.phone || '',
+        birth_date: it.birth_date || '',
+        email: it.email || '',
         grade: it.grade || '',
         majorsText: (it.interested_majors || []).join(', '),
         notes: it.notes || '',
@@ -256,7 +334,7 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
   const handleAddEmptyRow = () => {
     setRows((prev) => {
       setExpandedRowIdx(prev.length);
-      return [...prev, { student_name: '', phone: '', grade: 'Khối 12', majorsText: '' }];
+      return [...prev, { student_name: '', phone: '', birth_date: '', email: '', grade: 'Khối 12', majorsText: '' }];
     });
   };
 
@@ -295,12 +373,16 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
         items: validRows.map((r) => ({
           student_name: r.student_name.trim(),
           phone: r.phone.trim(),
+          birth_date: r.birth_date.trim(),
+          email: r.email.trim(),
           grade: r.grade.trim(),
           interested_majors: r.majorsText
             .split(/[,;/]+/)
             .map((m) => m.trim())
             .filter(Boolean),
           notes: r.notes || '',
+          scan_image_url: r.scan_image_url || null,
+          scan_back_image_url: r.scan_back_image_url || null,
         })),
       });
       setRows([]);
@@ -544,8 +626,10 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
                         <tr className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200/80">
                           <th className="py-2 px-2.5 w-8 text-center">#</th>
                           <th className="py-2 px-2">Họ và tên</th>
-                          <th className="py-2 px-2 w-32">Số điện thoại</th>
-                          <th className="py-2 px-2 w-24">Khối</th>
+                          <th className="py-2 px-2 w-28">Số điện thoại</th>
+                          <th className="py-2 px-2 w-24">Ngày sinh</th>
+                          <th className="py-2 px-2 w-36">Email</th>
+                          <th className="py-2 px-2 w-20">Khối</th>
                           <th className="py-2 px-2">Ngành quan tâm</th>
                           <th className="py-2 px-2 w-9"></th>
                         </tr>
@@ -569,6 +653,24 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
                                 value={row.phone}
                                 onChange={(e) => handleUpdateRow(idx, 'phone', e.target.value)}
                                 placeholder="SĐT"
+                                className="w-full px-2 py-1 text-xs rounded-md border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-1.5 px-1.5">
+                              <input
+                                type="text"
+                                value={row.birth_date}
+                                onChange={(e) => handleUpdateRow(idx, 'birth_date', e.target.value)}
+                                placeholder="dd/mm/yyyy"
+                                className="w-full px-2 py-1 text-xs rounded-md border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
+                              />
+                            </td>
+                            <td className="py-1.5 px-1.5">
+                              <input
+                                type="email"
+                                value={row.email}
+                                onChange={(e) => handleUpdateRow(idx, 'email', e.target.value)}
+                                placeholder="Email"
                                 className="w-full px-2 py-1 text-xs rounded-md border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
                               />
                             </td>
@@ -679,6 +781,22 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
                                   onChange={(e) => handleUpdateRow(idx, 'grade', e.target.value)}
                                   placeholder="Khối"
                                   className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
+                                />
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <input
+                                  type="text"
+                                  value={row.birth_date}
+                                  onChange={(e) => handleUpdateRow(idx, 'birth_date', e.target.value)}
+                                  placeholder="Ngày sinh (dd/mm/yyyy)"
+                                  className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
+                                />
+                                <input
+                                  type="email"
+                                  value={row.email}
+                                  onChange={(e) => handleUpdateRow(idx, 'email', e.target.value)}
+                                  placeholder="Email"
+                                  className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:border-[#0f3b7d] focus:outline-none"
                                 />
                               </div>
                               <input

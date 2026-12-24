@@ -502,6 +502,12 @@ export function AdminSurveysPage() {
                   <div>
                     <span className="text-slate-500">Chiến dịch:</span> {item.campaign_name || '—'}
                   </div>
+                  <div>
+                    <span className="text-slate-500">CTV thu:</span>{' '}
+                    <span className="font-semibold text-slate-800">
+                      {item.collected_by_staff_name || 'Chưa gắn CTV'}
+                    </span>
+                  </div>
                   {Array.isArray(item.interested_majors) && item.interested_majors.length > 0 && (
                     <div>
                       <span className="text-slate-500">Ngành quan tâm:</span>{' '}
@@ -534,6 +540,7 @@ export function AdminSurveysPage() {
                 <th className="py-3.5 px-4 whitespace-nowrap">Số điện thoại</th>
                 <th className="py-3.5 px-4 min-w-[180px]">Điểm trường</th>
                 <th className="py-3.5 px-4 min-w-[150px]">Chiến dịch</th>
+                <th className="py-3.5 px-4 min-w-[140px]">CTV thu</th>
                 <th className="py-3.5 px-4 min-w-[200px]">Ngành quan tâm</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">Thời gian gửi</th>
                 <th className="py-3.5 px-4 text-right">Chi tiết</th>
@@ -542,14 +549,14 @@ export function AdminSurveysPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     <div className="w-7 h-7 border-2 border-blue-600/30 border-t-[#0f3b7d] rounded-full animate-spin mx-auto mb-2" />
                     <span className="text-xs font-semibold">Đang tải danh sách phiếu khảo sát...</span>
                   </td>
                 </tr>
               ) : paginatedResponses.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     <ClipboardCheck className="w-10 h-10 mx-auto text-slate-300 mb-2 stroke-1" />
                     <p className="text-sm font-semibold text-slate-600">Chưa có phiếu khảo sát nào phù hợp</p>
                     <p className="text-xs text-slate-400 mt-1">
@@ -610,6 +617,22 @@ export function AdminSurveysPage() {
                         <div className="font-medium text-slate-700 line-clamp-1" title={item.campaign_name}>
                           {item.campaign_name}
                         </div>
+                      </td>
+
+                      {/* CTV thu phiếu */}
+                      <td className="py-3 px-4">
+                        {item.collected_by_staff_name ? (
+                          <div>
+                            <div className="font-semibold text-slate-800 line-clamp-1" title={item.collected_by_staff_name}>
+                              {item.collected_by_staff_name}
+                            </div>
+                            {item.collected_by_username && (
+                              <div className="text-[10px] text-slate-400 font-mono">@{item.collected_by_username}</div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">Chưa gắn CTV</span>
+                        )}
                       </td>
 
                       {/* Ngành quan tâm */}
@@ -777,6 +800,22 @@ export function AdminSurveysPage() {
                     {selectedTicket.created_at || '--'}
                   </div>
                 </div>
+                {selectedTicket.birth_date && (
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Ngày sinh
+                    </span>
+                    <div className="font-semibold text-slate-800 mt-0.5">{selectedTicket.birth_date}</div>
+                  </div>
+                )}
+                {selectedTicket.email && (
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Email
+                    </span>
+                    <div className="font-semibold text-slate-800 mt-0.5 break-all">{selectedTicket.email}</div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1 pb-4 border-b border-slate-100">
@@ -790,6 +829,15 @@ export function AdminSurveysPage() {
                 <div className="text-xs text-slate-500 pl-6">
                   Chiến dịch: <strong>{selectedTicket.campaign_name}</strong>
                   {selectedTicket.trip_name && ` • Đợt: ${selectedTicket.trip_name}`}
+                </div>
+                <div className="text-xs text-slate-500 pl-6">
+                  CTV thu phiếu:{' '}
+                  <strong className="text-slate-800">
+                    {selectedTicket.collected_by_staff_name || 'Chưa gắn CTV'}
+                  </strong>
+                  {selectedTicket.collected_by_username && (
+                    <span className="text-slate-400 font-mono ml-1">(@{selectedTicket.collected_by_username})</span>
+                  )}
                 </div>
               </div>
 
@@ -813,6 +861,73 @@ export function AdminSurveysPage() {
                   )}
                 </div>
               </div>
+
+              {/* Ảnh phiếu đã scan (mặt trước & mặt sau nếu có) */}
+              {(selectedTicket.scan_image_url || selectedTicket.scan_back_image_url) && (
+                <div className="space-y-2 pb-4 border-b border-slate-100">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                    Ảnh phiếu đã scan
+                  </span>
+                  <div className={`grid gap-2.5 ${selectedTicket.scan_image_url && selectedTicket.scan_back_image_url ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                    {selectedTicket.scan_image_url && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-slate-600">
+                            {selectedTicket.scan_back_image_url ? 'Mặt trước' : 'Ảnh scan'}
+                          </span>
+                          <a
+                            href={selectedTicket.scan_image_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-bold text-[#0f3b7d] hover:underline"
+                          >
+                            Mở ảnh gốc ↗
+                          </a>
+                        </div>
+                        <a
+                          href={selectedTicket.scan_image_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block rounded-lg overflow-hidden border border-slate-200 bg-slate-50"
+                        >
+                          <img
+                            src={selectedTicket.scan_image_url}
+                            alt={`Ảnh mặt trước ${selectedTicket.student_name || ''}`}
+                            className="w-full max-h-56 object-contain mx-auto"
+                          />
+                        </a>
+                      </div>
+                    )}
+                    {selectedTicket.scan_back_image_url && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-slate-600">Mặt sau</span>
+                          <a
+                            href={selectedTicket.scan_back_image_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-bold text-[#0f3b7d] hover:underline"
+                          >
+                            Mở ảnh gốc ↗
+                          </a>
+                        </div>
+                        <a
+                          href={selectedTicket.scan_back_image_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block rounded-lg overflow-hidden border border-slate-200 bg-slate-50"
+                        >
+                          <img
+                            src={selectedTicket.scan_back_image_url}
+                            alt={`Ảnh mặt sau ${selectedTicket.student_name || ''}`}
+                            className="w-full max-h-56 object-contain mx-auto"
+                          />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Chi tiết câu trả lời tùy biến */}
               {selectedTicket.answers &&

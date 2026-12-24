@@ -374,6 +374,7 @@ export interface User {
   full_name?: string | null;
   avatar_url?: string | null;
   phone?: string | null;
+  position?: string | null;
   role: UserRole;
   is_admin: boolean;
   is_active: boolean;

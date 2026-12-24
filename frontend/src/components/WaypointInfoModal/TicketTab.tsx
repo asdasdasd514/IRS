@@ -216,19 +216,27 @@ export const TicketTab: React.FC<TicketTabProps> = ({ tickets, isLoading, readOn
                   </div>
                 )}
 
-                {/* Footer: Thời gian thu */}
-                {formattedDate && (
-                  <div className="flex items-center justify-between text-[10.5px] text-slate-400 pt-1.5 border-t border-slate-100">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3 h-3 text-slate-400" />
-                      Ngày thu: {formattedDate}
+                {/* Footer: Người thu & Thời gian thu */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-500 pt-1.5 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span>
+                      CTV thu:{' '}
+                      <strong className="text-slate-700">
+                        {(ticket as any).collected_by_staff_name || 'Chưa gắn CTV'}
+                      </strong>
                     </span>
-                    <span className="flex items-center gap-1 text-emerald-600 font-medium">
-                      <CheckCircle2 className="w-3 h-3" />
-                      Đã ghi nhận
-                    </span>
+                    {formattedDate && (
+                      <span className="flex items-center gap-1 text-slate-400">
+                        <Calendar className="w-3 h-3 text-slate-400" />
+                        Ngày thu: {formattedDate}
+                      </span>
+                    )}
                   </div>
-                )}
+                  <span className="flex items-center gap-1 text-emerald-600 font-medium">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Đã ghi nhận
+                  </span>
+                </div>
               </div>
             );
           })}

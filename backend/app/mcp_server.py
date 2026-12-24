@@ -415,8 +415,10 @@ async def allocate_trip(
     end_date: str = "",
     staff_ids: Optional[List[str]] = None,
     trip_name: str = "",
+    driver_name: str = "",
+    driver_phone: str = "",
 ) -> Dict[str, Any]:
-    """Phân công nhân sự vào chiến dịch và tạo chuyến đi triển khai thực địa (start_date định dạng YYYY-MM-DD)."""
+    """Phân công nhân sự vào chiến dịch và tạo chuyến đi triển khai thực địa (người 1 = Trưởng đoàn, người 2 = Phó đoàn, người 3 = Tài xế nếu không nhập driver_name ngoài)."""
     db = get_database()
     camp = await db.campaigns.find_one({"id": campaign_id, "is_deleted": {"$ne": True}})
     if not camp:
@@ -425,6 +427,8 @@ async def allocate_trip(
     assigned_staff: List[Dict[str, Any]] = []
     if staff_ids:
         users = await db.users.find({"id": {"$in": staff_ids}, "is_deleted": {"$ne": True}}).to_list(length=50)
+        by_id = {u.get("id"): u for u in users if u.get("id")}
+        ordered_users = [by_id[sid] for sid in staff_ids if sid in by_id]
         assigned_staff = [
             {
                 "id": u.get("id"),
@@ -432,8 +436,14 @@ async def allocate_trip(
                 "email": u.get("email"),
                 "phone": u.get("phone"),
             }
-            for u in users
+            for u in ordered_users
         ]
+
+    leader_name = assigned_staff[0]["name"] if len(assigned_staff) >= 1 else None
+    deputy_name = assigned_staff[1]["name"] if len(assigned_staff) >= 2 else None
+    driver_from_list = assigned_staff[2] if len(assigned_staff) >= 3 else None
+    resolved_driver_name = driver_name.strip() or (driver_from_list["name"] if driver_from_list else None)
+    resolved_driver_phone = driver_phone.strip() or (driver_from_list.get("phone") if driver_from_list else None)
 
     now = datetime.now(timezone.utc)
     trip_id = str(uuid.uuid4())
@@ -457,7 +467,15 @@ async def allocate_trip(
         "route_geometry": camp.get("route_geometry") or "",
         "estimated_distance_km": camp.get("estimated_distance_km") or 0,
         "estimated_duration_minutes": camp.get("estimated_duration_minutes") or 0,
-        "team": {"staff": assigned_staff},
+        "team": {
+            "leader_name": leader_name,
+            "deputy_leader_name": deputy_name,
+            "driver_name": resolved_driver_name,
+            "driver_phone": resolved_driver_phone,
+            "members_count": len(assigned_staff),
+            "members": assigned_staff,
+            "staff": assigned_staff,
+        },
         "is_deleted": False,
         "created_at": now,
         "updated_at": now,
@@ -542,23 +560,43 @@ async def get_trip_status(trip_id: str) -> Dict[str, Any]:
     if not trip:
         return {"error": f"Không tìm thấy chuyến đi '{trip_id}'"}
     wps = await db.campaign_waypoints.find({"trip_id": trip_id, "is_deleted": {"$ne": True}}).sort("visit_order", 1).to_list(length=200)
-    stops = [
-        {
+    stops = []
+    for w in wps:
+        raw_logs = w.get("visit_logs") or []
+        clean_logs = []
+        for vl in raw_logs:
+            imgs = [
+                img.get("cloudinary_url") or (f"/uploads/{img.get('file_path')}" if img.get("file_path") else None)
+                for img in (vl.get("images") or [])
+                if isinstance(img, dict) and not img.get("is_deleted")
+            ]
+            clean_logs.append({
+                "id": vl.get("id"),
+                "content": vl.get("content") or vl.get("notes"),
+                "staff_name": vl.get("staff_name") or vl.get("author_name"),
+                "created_at": vl.get("created_at").isoformat() if isinstance(vl.get("created_at"), datetime) else vl.get("created_at"),
+                "images": [u for u in imgs if u],
+            })
+        stops.append({
             "waypoint_id": w.get("id"),
             "order": w.get("visit_order"),
             "name": w.get("name"),
             "address": w.get("address"),
+            "lat": w.get("lat"),
+            "lng": w.get("lng"),
             "is_visited": bool(w.get("is_visited")),
             "visited_at": w.get("visited_at").isoformat() if isinstance(w.get("visited_at"), datetime) else w.get("visited_at"),
             "estimated_arrival_time": w.get("estimated_arrival_time"),
             "preferred_visit_time": w.get("preferred_visit_time"),
-        }
-        for w in wps
-    ]
+            "tickets_count": len([t for t in (w.get("tickets") or []) if not t.get("is_deleted")]),
+            "assigned_staff": w.get("assigned_staff") or [],
+            "visit_logs": clean_logs,
+        })
     return {
         "trip_id": trip.get("id"),
         "name": trip.get("name"),
         "status": trip.get("status"),
+        "team": trip.get("team") or {},
         "stops": stops,
     }
 
@@ -625,9 +663,10 @@ async def query_surveys(
     campaign_id: str = "",
     school_name: str = "",
     major: str = "",
+    staff_name: str = "",
     limit: int = 30,
 ) -> Dict[str, Any]:
-    """Tra cứu danh sách phiếu khảo sát học sinh (lọc theo campaign_id, tên trường hoặc ngành quan tâm)."""
+    """Tra cứu danh sách phiếu khảo sát học sinh (lọc theo campaign_id, tên trường, ngành quan tâm hoặc tên CTV thu phiếu)."""
     db = get_database()
     wp_query: Dict[str, Any] = {"is_deleted": {"$ne": True}, "tickets": {"$exists": True, "$ne": []}}
     if campaign_id.strip():
@@ -638,21 +677,35 @@ async def query_surveys(
     wps = await db.campaign_waypoints.find(wp_query).to_list(length=500)
     results: List[Dict[str, Any]] = []
     major_q = major.strip().lower()
+    staff_q = staff_name.strip().lower()
     safe_limit = max(1, min(int(limit), 200))
 
     for w in wps:
         for t in (w.get("tickets") or []):
+            if t.get("is_deleted"):
+                continue
             majors = t.get("interested_majors") or []
             if major_q and not any(major_q in str(m).lower() for m in majors):
+                continue
+            c_name = t.get("collected_by_staff_name") or ""
+            c_user = t.get("collected_by_username") or ""
+            if staff_q and staff_q not in c_name.lower() and staff_q not in c_user.lower():
                 continue
             results.append({
                 "school_name": w.get("name"),
                 "campaign_id": w.get("campaign_id"),
                 "student_name": t.get("student_name") or t.get("name"),
                 "phone": t.get("phone"),
+                "birth_date": t.get("birth_date"),
+                "email": t.get("email"),
                 "grade": t.get("grade"),
                 "interested_majors": majors,
                 "source": t.get("source") or "form",
+                "collected_by_staff_id": t.get("collected_by_staff_id"),
+                "collected_by_staff_name": c_name or None,
+                "collected_by_username": c_user or None,
+                "scan_image_url": t.get("scan_image_url"),
+                "scan_back_image_url": t.get("scan_back_image_url"),
                 "created_at": t.get("created_at").isoformat() if isinstance(t.get("created_at"), datetime) else t.get("created_at"),
             })
             if len(results) >= safe_limit:
@@ -728,19 +781,37 @@ async def add_survey_record(
     phone: str,
     grade: str = "Khối 12",
     interested_majors: Optional[List[str]] = None,
+    staff_id: str = "",
+    birth_date: str = "",
+    email: str = "",
 ) -> Dict[str, Any]:
-    """Thêm mới một phiếu khảo sát học sinh vào điểm dừng (waypoint_id)."""
+    """Thêm mới một phiếu khảo sát học sinh vào điểm dừng (waypoint_id), có thể gắn theo staff_id hoặc username của CTV."""
     if not student_name.strip() or not phone.strip():
         return {"error": "Cần nhập họ tên học sinh và số điện thoại."}
     db = get_database()
     now = datetime.now(timezone.utc)
+    c_staff_id = None
+    c_staff_name = None
+    c_username = None
+    if staff_id.strip():
+        sid = staff_id.strip()
+        staff_doc = await db.users.find_one({"$or": [{"id": sid}, {"username": sid}], "is_deleted": {"$ne": True}})
+        if staff_doc:
+            c_staff_id = str(staff_doc.get("id") or sid)
+            c_staff_name = staff_doc.get("full_name") or staff_doc.get("username")
+            c_username = staff_doc.get("username")
     ticket = {
         "id": str(uuid.uuid4()),
         "student_name": student_name.strip(),
         "phone": phone.strip(),
+        "birth_date": birth_date.strip(),
+        "email": email.strip().lower(),
         "grade": grade.strip() or "Khối 12",
         "interested_majors": [m.strip() for m in (interested_majors or []) if m.strip()],
         "source": "mcp_ai",
+        "collected_by_staff_id": c_staff_id,
+        "collected_by_staff_name": c_staff_name,
+        "collected_by_username": c_username,
         "created_at": now,
     }
     res = await db.campaign_waypoints.update_one(
@@ -838,3 +909,199 @@ async def list_system_logs(limit: int = 20) -> Dict[str, Any]:
     logs = await db.system_logs.find({}).sort("created_at", -1).to_list(length=safe_limit)
     items = [_clean_doc(l) for l in logs]
     return {"count": len(items), "logs": items}
+
+
+@irs_mcp.tool()
+async def get_staff_ticket_stats(campaign_id: str = "", trip_id: str = "") -> Dict[str, Any]:
+    """Thống kê tổng số phiếu khảo sát thu được theo từng CTV (lọc tùy chọn theo campaign_id hoặc trip_id)."""
+    db = get_database()
+    wp_query: Dict[str, Any] = {"is_deleted": {"$ne": True}, "tickets": {"$exists": True, "$ne": []}}
+    if campaign_id.strip():
+        wp_query["campaign_id"] = campaign_id.strip()
+    if trip_id.strip():
+        wp_query["trip_id"] = trip_id.strip()
+
+    wps = await db.campaign_waypoints.find(wp_query).to_list(length=1000)
+    from app.services.report_service import aggregate_staff_ticket_stats
+    stats = aggregate_staff_ticket_stats(wps)
+    total_tickets = sum(s.get("total_tickets", 0) for s in stats)
+    return {
+        "total_tickets": total_tickets,
+        "staff_count": len([s for s in stats if s.get("staff_id") != "__unassigned__"]),
+        "stats": stats,
+    }
+
+
+@irs_mcp.tool()
+async def get_daily_summary(date: str = "") -> Dict[str, Any]:
+    """Tổng hợp báo cáo cuối ngày: gom tất cả chuyến đi (lọc theo ngày YYYY-MM-DD, mặc định tất cả chuyến gần nhất), số trường đã ghé, tổng phiếu và thống kê theo từng CTV."""
+    db = get_database()
+    trip_q: Dict[str, Any] = {"is_deleted": {"$ne": True}}
+    if date.strip():
+        trip_q["start_date"] = {"$regex": f"^{date.strip()}"}
+    trips = await db.admission_trips.find(trip_q).sort("start_date", -1).to_list(length=100)
+    trip_ids = [t.get("id") for t in trips if t.get("id")]
+    wps = await db.campaign_waypoints.find({"trip_id": {"$in": trip_ids}, "is_deleted": {"$ne": True}}).to_list(length=2000) if trip_ids else []
+
+    wps_by_trip: Dict[str, List[Dict[str, Any]]] = {}
+    for w in wps:
+        wps_by_trip.setdefault(w.get("trip_id") or "", []).append(w)
+
+    trip_summaries = []
+    total_visited = 0
+    total_stops = 0
+    for t in trips:
+        tid = t.get("id")
+        twps = wps_by_trip.get(tid, [])
+        visited = sum(1 for w in twps if w.get("is_visited"))
+        tickets_cnt = sum(len([tk for tk in (w.get("tickets") or []) if not tk.get("is_deleted")]) for w in twps)
+        total_visited += visited
+        total_stops += len(twps)
+        trip_summaries.append({
+            "trip_id": tid,
+            "trip_code": t.get("trip_code"),
+            "name": t.get("name"),
+            "status": t.get("status"),
+            "start_date": t.get("start_date"),
+            "visited_stops": visited,
+            "total_stops": len(twps),
+            "tickets_collected": tickets_cnt,
+        })
+
+    from app.services.report_service import aggregate_staff_ticket_stats
+    staff_stats = aggregate_staff_ticket_stats(wps)
+    return {
+        "date_filter": date.strip() or "all",
+        "trips_count": len(trip_summaries),
+        "total_visited_stops": total_visited,
+        "total_stops": total_stops,
+        "total_tickets": sum(s.get("total_tickets", 0) for s in staff_stats),
+        "staff_stats": staff_stats,
+        "trips": trip_summaries,
+    }
+
+
+@irs_mcp.tool()
+async def add_trip_waypoint(
+    trip_id: str,
+    name: str,
+    lat: float,
+    lng: float,
+    address: str = "",
+    waypoint_type: str = "SCHOOL",
+    notes: str = "",
+) -> Dict[str, Any]:
+    """Thêm điểm dừng mới (trường học hoặc REST_STOP) vào chuyến đi đang triển khai và tự tính lại lịch trình."""
+    from app.schemas import WaypointCreate, WaypointType
+    wp_type = WaypointType.REST_STOP if str(waypoint_type).upper() == "REST_STOP" else WaypointType.SCHOOL
+    payload = WaypointCreate(
+        name=name.strip(),
+        lat=float(lat),
+        lng=float(lng),
+        address=address.strip() or None,
+        type=wp_type,
+        notes=notes.strip() or None,
+    )
+    created = await trip_service.add_waypoint(trip_id, payload)
+    if not created:
+        return {"error": f"Không tìm thấy chuyến đi '{trip_id}'"}
+    return {"success": True, "waypoint": _clean_doc(created)}
+
+
+@irs_mcp.tool()
+async def update_trip_waypoint(
+    waypoint_id: str,
+    visit_order: Optional[int] = None,
+    preferred_visit_time: Optional[str] = None,
+    visit_duration_minutes: Optional[int] = None,
+    notes: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Chỉnh sửa thứ tự (visit_order), giờ dự kiến, thời lượng ghé hoặc ghi chú của một điểm dừng và tự tính lại lịch trình."""
+    from app.schemas import WaypointUpdate
+    payload = WaypointUpdate(
+        visit_order=visit_order,
+        preferred_visit_time=preferred_visit_time,
+        visit_duration_minutes=visit_duration_minutes,
+        notes=notes,
+    )
+    updated = await trip_service.update_waypoint(waypoint_id, payload)
+    if not updated:
+        return {"error": f"Không tìm thấy điểm dừng '{waypoint_id}'"}
+    return {"success": True, "waypoint": _clean_doc(updated)}
+
+
+@irs_mcp.tool()
+async def delete_trip_waypoint(waypoint_id: str) -> Dict[str, Any]:
+    """Xóa mềm một điểm dừng (waypoint_id) khỏi chuyến đi đang triển khai và tính lại lịch trình."""
+    ok = await trip_service.delete_waypoint(waypoint_id)
+    if not ok:
+        return {"error": f"Không tìm thấy điểm dừng '{waypoint_id}'"}
+    return {"success": True, "waypoint_id": waypoint_id}
+
+
+@irs_mcp.tool()
+async def delete_survey_record(waypoint_id: str, ticket_id: str) -> Dict[str, Any]:
+    """Xóa mềm một phiếu khảo sát học sinh (ticket_id) trong điểm dừng (waypoint_id)."""
+    db = get_database()
+    res = await db.campaign_waypoints.update_one(
+        {"id": waypoint_id, "tickets.id": ticket_id},
+        {"$set": {"tickets.$.is_deleted": True, "updated_at": datetime.now(timezone.utc)}},
+    )
+    if res.matched_count == 0:
+        return {"error": f"Không tìm thấy phiếu '{ticket_id}' trong điểm dừng '{waypoint_id}'"}
+    return {"success": True, "waypoint_id": waypoint_id, "ticket_id": ticket_id}
+
+
+@irs_mcp.tool()
+async def generate_trip_report(trip_id: str) -> Dict[str, Any]:
+    """Tổng hợp và lưu báo cáo chi tiết cho một chuyến đi (trip_id), gồm số trường đã ghé, tổng phiếu và thống kê theo CTV."""
+    from app.services.report_service import generate_trip_report as _gen_report
+    try:
+        rep = await _gen_report(trip_id)
+        return {"success": True, "report": _clean_doc(rep)}
+    except ValueError as e:
+        return {"error": str(e)}
+
+
+@irs_mcp.tool()
+async def list_trip_reports(trip_id: str = "", limit: int = 20) -> Dict[str, Any]:
+    """Xem danh sách các báo cáo chuyến đi đã được lập (lọc tùy chọn theo trip_id)."""
+    db = get_database()
+    q: Dict[str, Any] = {"is_deleted": {"$ne": True}}
+    if trip_id.strip():
+        q["trip_id"] = trip_id.strip()
+    docs = await db.trip_reports.find(q).sort("created_at", -1).to_list(length=max(1, min(int(limit), 100)))
+    return {"count": len(docs), "reports": [_clean_doc(d) for d in docs]}
+
+
+@irs_mcp.tool()
+async def list_visit_history(school_id: str = "", limit: int = 30) -> Dict[str, Any]:
+    """Xem lịch sử các lần ghé thăm trường thực tế (giờ check-in, tọa độ, ảnh thực địa và CTV phụ trách)."""
+    db = get_database()
+    q: Dict[str, Any] = {"is_deleted": {"$ne": True}, "is_visited": True}
+    if school_id.strip():
+        q["school_id"] = school_id.strip()
+    wps = await db.campaign_waypoints.find(q).sort("visited_at", -1).to_list(length=max(1, min(int(limit), 100)))
+    items = []
+    for w in wps:
+        imgs = []
+        for vl in (w.get("visit_logs") or []):
+            for img in (vl.get("images") or []):
+                if isinstance(img, dict) and not img.get("is_deleted"):
+                    url = img.get("cloudinary_url") or (f"/uploads/{img.get('file_path')}" if img.get("file_path") else None)
+                    if url:
+                        imgs.append(url)
+        items.append({
+            "waypoint_id": w.get("id"),
+            "trip_id": w.get("trip_id"),
+            "school_id": w.get("school_id"),
+            "school_name": w.get("name"),
+            "address": w.get("address"),
+            "lat": w.get("lat"),
+            "lng": w.get("lng"),
+            "visited_at": w.get("visited_at").isoformat() if isinstance(w.get("visited_at"), datetime) else w.get("visited_at"),
+            "assigned_staff": w.get("assigned_staff") or [],
+            "tickets_count": len([t for t in (w.get("tickets") or []) if not t.get("is_deleted")]),
+            "images": imgs,
+        })
+    return {"count": len(items), "visits": items}

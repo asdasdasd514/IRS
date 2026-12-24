@@ -4,9 +4,10 @@ User Management API - Quản lý tài khoản người dùng (Admin & Staff)
 
 from typing import List, Optional
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 import secrets
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.config import settings
 from app.core.database import get_database
@@ -24,6 +25,25 @@ from app.services.auth_service import (
 )
 
 router = APIRouter(prefix="/users", tags=["Users"])
+
+
+def _resolve_frontend_base_url(request: Request) -> str:
+    """Ưu tiên FRONTEND_URL nếu đã cấu hình domain thật; fallback theo Origin/Referer của request."""
+    configured = (settings.FRONTEND_URL or "").strip().rstrip("/")
+    if configured and "localhost" not in configured and "127.0.0.1" not in configured:
+        return configured
+
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if origin.startswith("http://") or origin.startswith("https://"):
+        return origin
+
+    referer = (request.headers.get("referer") or "").strip()
+    if referer:
+        parsed = urlparse(referer)
+        if parsed.scheme and parsed.netloc:
+            return f"{parsed.scheme}://{parsed.netloc}"
+
+    return configured or "http://localhost:5173"
 
 
 @router.get("", response_model=List[UserResponse])
@@ -70,6 +90,7 @@ async def list_users(
 @router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     user_data: UserCreate,
+    request: Request,
     current_admin: dict = Depends(get_current_admin_user)
 ):
     """
@@ -90,23 +111,24 @@ async def create_user(
             detail=f"Tên đăng nhập '{user_data.username}' đã tồn tại trong hệ thống"
         )
 
-    # 2. Kiểm tra email (bắt buộc để gửi link đặt mật khẩu & tài liệu hướng dẫn)
-    clean_email = (user_data.email or "").strip()
-    if not clean_email:
+    # 2. Kiểm tra email (bắt buộc nếu không đặt mật khẩu trực tiếp)
+    clean_email = (user_data.email or "").strip() or None
+    if not clean_email and not user_data.password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Vui lòng nhập email để gửi link đặt mật khẩu và hướng dẫn sử dụng"
         )
 
-    existing_email = await db.users.find_one({
-        "email": clean_email,
-        "is_deleted": {"$ne": True}
-    })
-    if existing_email:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Email '{clean_email}' đã được sử dụng bởi tài khoản khác"
-        )
+    if clean_email:
+        existing_email = await db.users.find_one({
+            "email": clean_email,
+            "is_deleted": {"$ne": True}
+        })
+        if existing_email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Email '{clean_email}' đã được sử dụng bởi tài khoản khác"
+            )
 
     user_id = str(uuid.uuid4())
     is_admin = (user_data.role == UserRole.ADMIN)
@@ -120,6 +142,8 @@ async def create_user(
         "email": clean_email,
         "full_name": user_data.full_name,
         "avatar_url": user_data.avatar_url,
+        "phone": (user_data.phone or "").strip() or None,
+        "position": (user_data.position or "").strip() or None,
         "role": user_data.role.value,
         "hashed_password": get_password_hash(raw_password),
         "is_admin": is_admin,
@@ -135,15 +159,19 @@ async def create_user(
     await db.users.insert_one(user_doc)
 
     role_label = "Quản trị viên" if is_admin else "Cộng tác viên tuyển sinh (CTV)"
-    setup_link = f"{settings.FRONTEND_URL.rstrip('/')}/set-password?token={setup_token}"
-    email_sent, email_message = send_account_setup_email(
-        to_email=clean_email,
-        username=user_data.username,
-        full_name=user_data.full_name,
-        role_label=role_label,
-        setup_link=setup_link,
-        is_admin=is_admin,
-    )
+    frontend_base = _resolve_frontend_base_url(request)
+    setup_link = f"{frontend_base}/set-password?token={setup_token}"
+    if clean_email:
+        email_sent, email_message = send_account_setup_email(
+            to_email=clean_email,
+            username=user_data.username,
+            full_name=user_data.full_name,
+            role_label=role_label,
+            setup_link=setup_link,
+            is_admin=is_admin,
+        )
+    else:
+        email_sent, email_message = False, "Tạo tài khoản thành công (chưa gắn email)."
 
     try:
         from app.services.log_service import log_system_activity
@@ -238,23 +266,28 @@ async def update_user(
         update_dict["full_name"] = user_update.full_name
     if user_update.avatar_url is not None:
         update_dict["avatar_url"] = user_update.avatar_url
+    if user_update.phone is not None:
+        update_dict["phone"] = user_update.phone.strip() or None
+    if user_update.position is not None:
+        update_dict["position"] = user_update.position.strip() or None
     if user_update.is_active is not None:
         update_dict["is_active"] = user_update.is_active
 
     if user_update.email is not None:
+        new_email = user_update.email.strip() or None
         # Kiểm tra trùng email nếu đổi
-        if user_update.email != user.get("email"):
+        if new_email and new_email != user.get("email"):
             existing_email = await db.users.find_one({
-                "email": user_update.email,
+                "email": new_email,
                 "is_deleted": {"$ne": True},
                 "id": {"$ne": target_id}
             })
             if existing_email:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Email '{user_update.email}' đã được sử dụng bởi tài khoản khác"
+                    detail=f"Email '{new_email}' đã được sử dụng bởi tài khoản khác"
                 )
-        update_dict["email"] = user_update.email
+        update_dict["email"] = new_email
 
     if user_update.role is not None:
         update_dict["role"] = user_update.role.value
@@ -374,6 +407,7 @@ async def delete_user(
 @router.post("/{user_id}/reset-password-link")
 async def send_user_reset_password_link(
     user_id: str,
+    request: Request,
     current_admin: dict = Depends(get_current_admin_user),
 ):
     """Tạo link đặt lại mật khẩu mới (48h) và gửi qua Email cho nhân sự/CTV (Chỉ Admin)."""
@@ -407,7 +441,8 @@ async def send_user_reset_password_link(
         },
     )
 
-    reset_link = f"{settings.FRONTEND_URL.rstrip('/')}/set-password?token={setup_token}"
+    frontend_base = _resolve_frontend_base_url(request)
+    reset_link = f"{frontend_base}/set-password?token={setup_token}"
     target_is_admin = bool(user.get("is_admin") or user.get("role") == "admin")
     email_sent, email_message = send_password_reset_email(
         to_email=clean_email,

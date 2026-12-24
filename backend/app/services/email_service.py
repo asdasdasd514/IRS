@@ -3,6 +3,7 @@ Email Service - Gửi email cấp tài khoản & đặt lại mật khẩu kèm 
 """
 
 from email.message import EmailMessage
+from email.policy import default as default_email_policy
 from email.utils import make_msgid
 from pathlib import Path
 import smtplib
@@ -185,7 +186,7 @@ def send_account_setup_email(
     guide_title = "Tài liệu hướng dẫn sử dụng (Admin)" if is_admin else "Tài liệu hướng dẫn sử dụng (CTV)"
     display_name = full_name or username
 
-    msg = EmailMessage()
+    msg = EmailMessage(policy=default_email_policy.clone(max_line_length=998))
     from_name = settings.SMTP_FROM_NAME or "IRS Admissions System"
     msg["Subject"] = "[IRS Admissions] Cấp tài khoản & Hướng dẫn sử dụng"
     msg["From"] = f"{from_name} <{settings.SMTP_USER}>"
@@ -258,7 +259,7 @@ def send_password_reset_email(
     resolved_role = role_label or ("Quản trị viên" if is_admin else "Cộng tác viên tuyển sinh (CTV)")
     display_name = full_name or username
 
-    msg = EmailMessage()
+    msg = EmailMessage(policy=default_email_policy.clone(max_line_length=998))
     from_name = settings.SMTP_FROM_NAME or "IRS Admissions System"
     msg["Subject"] = "[IRS Admissions] Đặt lại mật khẩu tài khoản"
     msg["From"] = f"{from_name} <{settings.SMTP_USER}>"

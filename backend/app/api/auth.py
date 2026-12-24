@@ -243,6 +243,20 @@ async def update_profile(
 
     if profile_data.full_name is not None:
         update_fields["full_name"] = profile_data.full_name.strip()
+    if profile_data.email is not None:
+        clean_email = profile_data.email.strip() or None
+        if clean_email and clean_email != current_user.get("email"):
+            existing_email = await db.users.find_one({
+                "email": clean_email,
+                "is_deleted": {"$ne": True},
+                "id": {"$ne": current_user["id"]},
+            })
+            if existing_email:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Email '{clean_email}' đã được sử dụng bởi tài khoản khác",
+                )
+        update_fields["email"] = clean_email
     if profile_data.phone is not None:
         update_fields["phone"] = profile_data.phone.strip()
     if profile_data.avatar_url is not None:
