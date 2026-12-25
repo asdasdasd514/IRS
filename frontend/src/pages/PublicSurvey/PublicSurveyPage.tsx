@@ -256,13 +256,17 @@ export const PublicSurveyPage: React.FC = () => {
           customList.forEach((m) => {
             if (!majors.includes(m)) majors.push(m);
           });
-          if (answersMap[qId] !== undefined) {
-            const curAns = Array.isArray(answersMap[qId]) ? [...answersMap[qId]] : [];
-            customList.forEach((m) => {
-              if (!curAns.includes(m)) curAns.push(m);
-            });
-            answersMap[qId] = curAns;
-          }
+          const qObj = activeQuestions.find((q) => q.id === qId);
+          const ansKey = qObj ? qObj.title : qId;
+          const curAns = Array.isArray(answersMap[ansKey])
+            ? [...answersMap[ansKey]]
+            : answersMap[ansKey]
+            ? [String(answersMap[ansKey])]
+            : [];
+          customList.forEach((m) => {
+            if (!curAns.includes(m)) curAns.push(m);
+          });
+          answersMap[ansKey] = curAns;
         }
       });
 
@@ -300,7 +304,8 @@ export const PublicSurveyPage: React.FC = () => {
       // Validate required
       if (q.required) {
         if (q.type === 'checkbox') {
-          if (!Array.isArray(val) || val.length === 0) {
+          const hasOtherMajor = Boolean(otherMajorEnabled[q.id] && otherMajorText[q.id]?.trim());
+          if ((!Array.isArray(val) || val.length === 0) && !hasOtherMajor) {
             newErrors[q.id] = 'Vui lòng chọn ít nhất một lựa chọn.';
           }
         } else {
@@ -310,10 +315,12 @@ export const PublicSurveyPage: React.FC = () => {
         }
       }
 
-      // Validate số điện thoại
+      // Validate số điện thoại (hỗ trợ cả +84 / 84 tự điền trên điện thoại)
       if (q.id === 'phone' || q.title.toLowerCase().includes('điện thoại')) {
         const rawPhone = String(val || '');
-        const cleanPhone = rawPhone.replace(/[\s.\-()]/g, '');
+        let cleanPhone = rawPhone.replace(/[\s.\-()]/g, '');
+        if (cleanPhone.startsWith('+84')) cleanPhone = '0' + cleanPhone.slice(3);
+        else if (/^84\d{9}$/.test(cleanPhone)) cleanPhone = '0' + cleanPhone.slice(2);
         if (!cleanPhone && q.required) {
           newErrors[q.id] = 'Vui lòng nhập số điện thoại liên hệ.';
         } else if (cleanPhone && !/^0\d{9}$/.test(cleanPhone)) {
@@ -434,6 +441,9 @@ export const PublicSurveyPage: React.FC = () => {
               setIsSubmitted(false);
               setFormValues({});
               setFieldErrors({});
+              setOtherMajorEnabled({});
+              setOtherMajorText({});
+              setMajorSearch('');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             className="w-full py-3 px-4 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs sm:text-sm font-bold rounded-[5px] shadow-sm transition cursor-pointer"

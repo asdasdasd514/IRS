@@ -10,7 +10,7 @@ import {
   ExternalLink,
   ChevronDown,
   ChevronUp,
-  Layers,
+  FileBarChart2,
   Award,
   Filter,
   ArrowUpDown,
@@ -23,7 +23,7 @@ import {
   buildReportGoogleSheetPayload,
   buildCampaignSummaryGoogleSheetPayload,
 } from '../../utils/reportExcelExporter';
-import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../utils/googleSheetsExport';
+import { useGoogleConnected, exportAndOpenGoogleSheet, openGoogleSheetPopup } from '../../utils/googleSheetsExport';
 import { formatDate } from '../../utils/formatters';
 import { DatePicker } from '../../components/common/DatePicker';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
@@ -293,7 +293,7 @@ export const ReportsListPage: React.FC = () => {
   const toggleExpand = (campId: string) => {
     setExpandedCampIds((prev) => ({
       ...prev,
-      [campId]: prev[campId] === undefined ? false : !prev[campId],
+      [campId]: !Boolean(prev[campId]),
     }));
   };
 
@@ -306,17 +306,21 @@ export const ReportsListPage: React.FC = () => {
   // Xuất file Excel hoặc mở Google Sheets báo cáo từng đợt
   const handleDownloadRoundExcel = async (e: React.MouseEvent, reportId: string) => {
     e.stopPropagation();
+    const prePopup = googleConnected ? openGoogleSheetPopup() : null;
     try {
       setDownloadingId(reportId);
       const fullReport = await reportApi.getReport(reportId);
       if (fullReport) {
         if (googleConnected) {
-          await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(fullReport));
+          await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(fullReport), prePopup);
         } else {
           exportReportToExcel(fullReport);
         }
+      } else if (prePopup && !prePopup.closed) {
+        prePopup.close();
       }
     } catch (err) {
+      if (prePopup && !prePopup.closed) prePopup.close();
       console.error('Failed to export round:', err);
       if (!googleConnected) navigate(`/reports/${reportId}`);
     } finally {
@@ -327,6 +331,7 @@ export const ReportsListPage: React.FC = () => {
   // Xuất file Excel hoặc mở Google Sheets báo cáo tổng hợp toàn chiến dịch
   const handleDownloadCampaignSummaryExcel = async (e: React.MouseEvent, campId: string) => {
     e.stopPropagation();
+    const prePopup = googleConnected ? openGoogleSheetPopup() : null;
     try {
       setDownloadingCampId(campId);
       const summary = await campaignApi.getSummaryReport(campId);
@@ -338,12 +343,15 @@ export const ReportsListPage: React.FC = () => {
           )
         );
         if (googleConnected) {
-          await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(summary, roundReports));
+          await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(summary, roundReports), prePopup);
         } else {
           exportCampaignSummaryToExcel(summary, roundReports);
         }
+      } else if (prePopup && !prePopup.closed) {
+        prePopup.close();
       }
     } catch (err) {
+      if (prePopup && !prePopup.closed) prePopup.close();
       console.error('Failed to export campaign summary:', err);
       if (!googleConnected) navigate(`/reports/summary/${campId}`);
     } finally {
@@ -526,8 +534,8 @@ export const ReportsListPage: React.FC = () => {
                   className="p-3.5 sm:p-5 bg-white border-b border-slate-100 cursor-pointer hover:bg-slate-50/70 transition flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4"
                 >
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                    <div className="hidden sm:flex w-11 h-11 rounded-[5px] bg-[#0f3b7d] text-white items-center justify-center shrink-0 shadow-xs">
-                      <Layers className="w-5 h-5 text-white" />
+                    <div className="hidden sm:flex w-11 h-11 rounded-xl bg-gradient-to-br from-blue-50 via-sky-50 to-indigo-100/90 border border-blue-200/80 text-[#0f3b7d] items-center justify-center shrink-0 shadow-xs">
+                      <FileBarChart2 className="w-5 h-5" />
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -677,7 +685,7 @@ export const ReportsListPage: React.FC = () => {
                                 )}
                                 <div className="flex items-center gap-1 text-slate-700 font-medium">
                                   <School className="w-3.5 h-3.5 text-blue-600" />
-                                  <span><strong>{report.schools_visited || report.total_schools}</strong> trường</span>
+                                  <span><strong>{report.schools_visited ?? 0}/{report.total_schools ?? 0}</strong> trường</span>
                                 </div>
                                 <span
                                   className={`font-bold ${

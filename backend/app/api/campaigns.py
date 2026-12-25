@@ -395,7 +395,7 @@ async def preview_optimized_route(
     start_lng: Optional[float] = Query(None, description="Kinh độ điểm xuất phát"),
     start_name: Optional[str] = Query(None, description="Tên điểm xuất phát"),
     start_address: Optional[str] = Query(None, description="Địa chỉ điểm xuất phát"),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Tính toán và xem trước (Preview) lộ trình tối ưu đường đi:
@@ -598,6 +598,11 @@ async def allocate_campaign(
 
     # 1. Cập nhật chuyến đi hiện tại (nếu đang chỉnh sửa) HOẶC tạo chuyến đi MỚI (nếu phân bổ mới)
     if existing_trip:
+        if existing_trip.get("status") == "completed":
+            raise HTTPException(
+                status_code=400,
+                detail="Chuyến đi này đã hoàn thành nên không thể chỉnh sửa phân bổ."
+            )
         trip_id = existing_trip["id"]
         trip_code = existing_trip.get("trip_code") or f"TRIP-{campaign_id[:6].upper()}-01"
         resolved_trip_name = custom_trip_name or existing_trip.get("name") or f"Chuyến đi: {camp.get('name')}"
@@ -619,22 +624,33 @@ async def allocate_campaign(
                 "updated_at": now
             }}
         )
-        # Đồng bộ lại assigned_staff, notes, preferred_visit_time cho các campaign_waypoints đã tạo của chuyến đi này
+        # Đồng bộ đầy đủ campaign_waypoints (cập nhật thứ tự/thông tin, thêm điểm mới, xóa mềm điểm đã bỏ)
         existing_cws = await db.campaign_waypoints.find(
             {"trip_id": trip_id, "is_deleted": {"$ne": True}}
         ).to_list(length=500)
         if existing_cws:
-            for d in destinations:
+            matched_cw_ids = set()
+            for idx, d in enumerate(destinations, 1):
                 d_id = d.get("id")
                 d_sid = d.get("school_id")
                 match_cw = next(
-                    (w for w in existing_cws if (d_id and w.get("id") == d_id) or (d_sid and w.get("school_id") == d_sid)),
+                    (
+                        w for w in existing_cws
+                        if w.get("id") not in matched_cw_ids
+                        and ((d_id and w.get("id") == d_id) or (d_sid and w.get("school_id") == d_sid))
+                    ),
                     None
                 )
                 if match_cw:
+                    matched_cw_ids.add(match_cw["id"])
                     await db.campaign_waypoints.update_one(
                         {"id": match_cw["id"]},
                         {"$set": {
+                            "name": d.get("name") or match_cw.get("name"),
+                            "address": d.get("address") if d.get("address") is not None else match_cw.get("address"),
+                            "lat": d.get("lat") if d.get("lat") is not None else match_cw.get("lat"),
+                            "lng": d.get("lng") if d.get("lng") is not None else match_cw.get("lng"),
+                            "visit_order": idx,
                             "assigned_staff": d.get("assigned_staff") or [],
                             "notes": d.get("notes") or match_cw.get("notes") or "",
                             "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time") or match_cw.get("preferred_visit_time"),
@@ -644,6 +660,45 @@ async def allocate_campaign(
                             "updated_at": now
                         }}
                     )
+                else:
+                    new_cw_id = str(uuid.uuid4())
+                    await db.campaign_waypoints.insert_one({
+                        "id": new_cw_id,
+                        "campaign_id": existing_trip.get("campaign_id") or campaign_id,
+                        "trip_id": trip_id,
+                        "school_id": d_sid,
+                        "waypoint_id": d.get("waypoint_id") or d_id,
+                        "name": d.get("name") or "Điểm trường",
+                        "address": d.get("address") or "",
+                        "lat": d.get("lat"),
+                        "lng": d.get("lng"),
+                        "type": d.get("type") or WaypointType.SCHOOL.value,
+                        "visit_order": idx,
+                        "priority": d.get("priority"),
+                        "preferred_visit_time": d.get("preferred_visit_time") or d.get("preferred_time"),
+                        "estimated_arrival_time": d.get("estimated_arrival_time"),
+                        "departure_time": d.get("departure_time"),
+                        "visit_duration_minutes": d.get("visit_duration_minutes") if d.get("visit_duration_minutes") is not None else 0,
+                        "assigned_staff": d.get("assigned_staff") or [],
+                        "is_visited": False,
+                        "visited_at": None,
+                        "notes": d.get("notes") or "",
+                        "visit_logs": [],
+                        "tickets": [],
+                        "is_deleted": False,
+                        "created_at": now,
+                        "updated_at": now,
+                    })
+            removed_cw_ids = [
+                w["id"] for w in existing_cws
+                if w.get("id") not in matched_cw_ids and not w.get("is_visited")
+                and str(w.get("type", "SCHOOL")).upper() == "SCHOOL"
+            ]
+            if removed_cw_ids:
+                await db.campaign_waypoints.update_many(
+                    {"id": {"$in": removed_cw_ids}},
+                    {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
+                )
     else:
         # Cách 1: Nếu chiến dịch gốc đã có chuyến đi completed trước đó -> tách ra một campaign_id riêng (ẩn khỏi danh sách Chiến dịch gốc)
         # để Báo cáo và Phiếu khảo sát của chuyến mới hoàn toàn độc lập với chuyến cũ đã kết thúc.
@@ -782,23 +837,41 @@ async def unallocate_campaign(
             {"id": target_trip_id},
             {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
         )
+        await db.campaign_waypoints.update_many(
+            {"trip_id": target_trip_id, "is_deleted": {"$ne": True}},
+            {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
+        )
         if resolved_campaign_id:
-            remaining = await db.admission_trips.count_documents(
-                {"campaign_id": resolved_campaign_id, "is_deleted": {"$ne": True}}
+            remaining_trip = await db.admission_trips.find_one(
+                {"campaign_id": resolved_campaign_id, "is_deleted": {"$ne": True}},
+                sort=[("created_at", -1)]
             )
-            if remaining == 0:
+            if not remaining_trip:
+                parent_camp_doc = await db.campaigns.find_one({"id": resolved_campaign_id}, {"is_allocation_instance": 1})
+                if parent_camp_doc and parent_camp_doc.get("is_allocation_instance"):
+                    # Bản ghi chiến dịch tách riêng (clone từ lộ trình đã completed) -> xóa mềm luôn để không sót rác planning
+                    await db.campaigns.update_one(
+                        {"id": resolved_campaign_id},
+                        {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
+                    )
+                else:
+                    await db.campaigns.update_one(
+                        {"id": resolved_campaign_id},
+                        {
+                            "$set": {
+                                "start_date": None,
+                                "end_date": None,
+                                "status": "planning",
+                                "deployed_trip_id": None,
+                                "updated_at": now
+                            },
+                            "$unset": {"team": ""}
+                        }
+                    )
+            else:
                 await db.campaigns.update_one(
-                    {"id": resolved_campaign_id},
-                    {
-                        "$set": {
-                            "start_date": None,
-                            "end_date": None,
-                            "status": "planning",
-                            "deployed_trip_id": None,
-                            "updated_at": now
-                        },
-                        "$unset": {"team": ""}
-                    }
+                    {"id": resolved_campaign_id, "deployed_trip_id": target_trip_id},
+                    {"$set": {"deployed_trip_id": remaining_trip["id"], "updated_at": now}}
                 )
         return {"success": True, "message": "Đã hủy phân bổ chuyến đi thành công"}
 
@@ -806,24 +879,41 @@ async def unallocate_campaign(
     if not camp:
         raise HTTPException(status_code=404, detail="Chiến dịch tuyển sinh không tồn tại")
 
-    await db.campaigns.update_one(
-        {"id": campaign_id},
-        {
-            "$set": {
-                "start_date": None,
-                "end_date": None,
-                "status": "planning",
-                "deployed_trip_id": None,
-                "updated_at": now
-            },
-            "$unset": {"team": ""}
-        }
-    )
+    if camp.get("is_allocation_instance"):
+        await db.campaigns.update_one(
+            {"id": campaign_id},
+            {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
+        )
+    else:
+        await db.campaigns.update_one(
+            {"id": campaign_id},
+            {
+                "$set": {
+                    "start_date": None,
+                    "end_date": None,
+                    "status": "planning",
+                    "deployed_trip_id": None,
+                    "updated_at": now
+                },
+                "$unset": {"team": ""}
+            }
+        )
+
+    trips_to_del = await db.admission_trips.find(
+        {"campaign_id": campaign_id, "is_deleted": {"$ne": True}},
+        {"id": 1}
+    ).to_list(length=500)
+    trip_ids_to_del = [t["id"] for t in trips_to_del if t.get("id")]
 
     await db.admission_trips.update_many(
         {"campaign_id": campaign_id, "is_deleted": {"$ne": True}},
         {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
     )
+    if trip_ids_to_del:
+        await db.campaign_waypoints.update_many(
+            {"trip_id": {"$in": trip_ids_to_del}, "is_deleted": {"$ne": True}},
+            {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
+        )
 
     return {"success": True, "message": "Đã hủy phân bổ chiến dịch thành công"}
 
@@ -875,11 +965,21 @@ async def deploy_campaign_route(
 
     # 2. Tạo chuyến đi thực tế (admission_trips)
     trip_id = str(uuid.uuid4())
+    trip_count = await db.admission_trips.count_documents({"campaign_id": campaign_id})
+    trip_code = f"TRIP-{campaign_id[:6].upper()}-{trip_count + 1:02d}"
     trip_doc = {
         "id": trip_id,
         "campaign_id": campaign_id,
+        "trip_code": trip_code,
         "name": f"Lộ trình: {camp.get('name')}",
         "status": "active",
+        "start_date": camp.get("start_date"),
+        "end_date": camp.get("end_date"),
+        "team": camp.get("team") or {},
+        "start_point": start_point,
+        "destinations": ordered_dests,
+        "estimated_distance_km": dist_km,
+        "estimated_duration_minutes": dur_min,
         "current_lat": origin_lat,
         "current_lng": origin_lng,
         "polyline": encoded_polyline,
@@ -958,7 +1058,7 @@ async def deploy_campaign_route(
             }
             for idx, d in enumerate(ordered_dests)
         ],
-        "polyline": None,
+        "polyline": encoded_polyline,
         "status": "applied",
         "is_deleted": False,
         "created_at": now,
@@ -1061,7 +1161,7 @@ async def delete_campaign(
 @router.post("/{campaign_id}/complete")
 async def complete_campaign(
     campaign_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Đánh dấu chiến dịch hoàn thành, đồng thời cập nhật chuyến đi liên quan thành completed
@@ -1151,6 +1251,8 @@ async def generate_campaign_report(
 
     from app.services import report_service
     report = await report_service.generate_trip_report(trip_id)
+    if isinstance(report, dict):
+        report.pop("_id", None)
     return report
 
 

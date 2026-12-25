@@ -578,18 +578,38 @@ async def _fetch_trip_field_notes(db, trip_id: str) -> list:
     )
     schools = await cursor.to_list(length=200)
     notes_list = []
+    seen_nids = set()
     for sch in schools:
         sch_name = sch.get("name") or ""
         for fn in (sch.get("field_notes") or []):
-            if fn.get("trip_id") == trip_id:
+            if fn.get("trip_id") == trip_id and not fn.get("is_deleted"):
+                nid = fn.get("id")
+                if nid:
+                    seen_nids.add(nid)
                 notes_list.append({
-                    "id": fn.get("id"),
+                    "id": nid,
                     "school_name": fn.get("school_name") or sch_name,
                     "category": fn.get("category") or "Ghi chú thực địa",
                     "content": fn.get("content") or "",
                     "author_name": fn.get("author_name") or "",
                     "created_at": fn.get("created_at"),
                 })
+    # Đọc thêm ghi chú độc lập gắn với trip_id trong db.field_notes
+    standalone_docs = await db.field_notes.find(
+        {"trip_id": trip_id, "is_deleted": {"$ne": True}}
+    ).to_list(length=200)
+    for fn in standalone_docs:
+        nid = fn.get("id")
+        if nid and nid in seen_nids:
+            continue
+        notes_list.append({
+            "id": nid,
+            "school_name": fn.get("school_name") or "Điểm trường thực địa",
+            "category": fn.get("category") or "Ghi chú thực địa",
+            "content": fn.get("content") or "",
+            "author_name": fn.get("author_name") or "",
+            "created_at": fn.get("created_at"),
+        })
     notes_list.sort(key=lambda x: str(x.get("created_at") or ""))
     return notes_list
 
@@ -765,6 +785,56 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
             "notes": s.get("notes")
         })
 
+    # Bổ sung phiếu cấp chiến dịch (campaigns.tickets - VD: Google Form Tier-4 / QR cấp chiến dịch)
+    camp_id_for_tickets = trip.get("campaign_id")
+    if camp_id_for_tickets:
+        camp_doc_tk = await db.campaigns.find_one(
+            {"id": camp_id_for_tickets, "is_deleted": {"$ne": True}},
+            {"tickets": 1}
+        )
+        camp_level_tickets = [
+            t for t in ((camp_doc_tk or {}).get("tickets") or [])
+            if not t.get("is_deleted")
+        ]
+        if camp_level_tickets:
+            seen_tids = {
+                str(t.get("id")) for cs in clean_schools for t in (cs.get("tickets") or []) if t.get("id")
+            }
+            unmatched_camp_tickets = []
+            for ct in camp_level_tickets:
+                if ct.get("id") and str(ct.get("id")) in seen_tids:
+                    continue
+                ct_sid = ct.get("school_id")
+                ct_wid = ct.get("waypoint_id")
+                matched_cs = next(
+                    (
+                        cs for cs in clean_schools
+                        if (ct_sid and cs.get("school_id") == ct_sid)
+                        or (ct_wid and cs.get("id") == ct_wid)
+                    ),
+                    None
+                )
+                if matched_cs is not None:
+                    matched_cs["tickets"].append(ct)
+                    matched_cs["tickets_collected"] = matched_cs.get("tickets_collected", 0) + max(1, int(ct.get("tickets_collected", 1) or 1))
+                else:
+                    unmatched_camp_tickets.append(ct)
+            if unmatched_camp_tickets:
+                clean_schools.append({
+                    "id": f"camp-general-{camp_id_for_tickets}",
+                    "school_id": None,
+                    "name": "Phiếu chung chiến dịch",
+                    "address": "",
+                    "is_visited": True,
+                    "visited_at": None,
+                    "total_visits": 0,
+                    "visit_history": [],
+                    "tickets": unmatched_camp_tickets,
+                    "tickets_collected": sum(max(1, int(t.get("tickets_collected", 1) or 1)) for t in unmatched_camp_tickets),
+                    "visit_logs": [],
+                    "notes": "Phiếu thu ở cấp chiến dịch (không gắn điểm trường cụ thể)",
+                })
+
     # Cập nhật lại total_tickets chính xác theo clean_schools
     calc_total_tickets = sum(cs.get("tickets_collected", 0) for cs in clean_schools)
     if calc_total_tickets > 0:
@@ -817,8 +887,11 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
 
     await db.trip_reports.insert_one(report_doc)
 
-    # Tự động đồng bộ ngược thông tin thăm trường, phiếu thu và BGH vào collection schools & campaign_waypoints
+    # Tự động đồng bộ ngược thông tin thăm trường và BGH vào collection schools & campaign_waypoints
+    # (KHÔNG ghi đè campaign_waypoints.tickets từ clean_schools để tránh sao chép campaigns.tickets gây nhân đôi nhiều đợt)
     for cs in clean_schools:
+        if str(cs.get("id", "")).startswith("camp-general-"):
+            continue
         s_id = cs.get("school_id") or cs.get("id")
         if not s_id:
             continue
@@ -830,9 +903,6 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
             "visit_logs": cs.get("visit_logs") or [],
             "notes": cs.get("notes") or ""
         }
-        # Chỉ cập nhật tickets nếu có phiếu thực tế, không ghi đè rỗng [] nếu db đã có phiếu
-        if cs.get("tickets"):
-            update_cw["tickets"] = cs.get("tickets")
 
         await db.campaign_waypoints.update_one(
             {"trip_id": trip_id, "$or": [{"school_id": s_id}, {"id": cs.get("id")}]},
@@ -879,15 +949,179 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
     return report_doc
 
 
+def _count_active_tickets(tickets: list) -> int:
+    total = 0
+    for t in (tickets or []):
+        if isinstance(t, dict) and not t.get("is_deleted"):
+            total += max(1, int(t.get("tickets_collected", 1) or 1))
+    return total
+
+
+def _sync_report_schools_live(
+    report: dict,
+    live_cws: Optional[List[dict]] = None,
+    camp_tickets: Optional[List[dict]] = None,
+    include_camp_general: bool = True,
+) -> dict:
+    """
+    Đồng bộ real-time số phiếu, danh sách học sinh, trạng thái check-in và thống kê CTV
+    từ campaign_waypoints (+ campaigns.tickets) vào báo cáo đợt, đảm bảo 100% đồng nhất
+    giữa Danh sách báo cáo, Báo cáo đợt, Báo cáo tổng hợp và Xuất Excel/Google Sheets.
+    """
+    live_cws = live_cws or []
+    school_cws = [w for w in live_cws if str(w.get("type") or "SCHOOL").upper() != "REST_STOP"]
+    active_camp_tickets = [
+        t for t in (camp_tickets or [])
+        if isinstance(t, dict) and not t.get("is_deleted")
+    ]
+
+    schools_data = [dict(s) for s in (report.get("schools_data") or []) if not str(s.get("id", "")).startswith("camp-general-")]
+
+    # Nếu report chưa có schools_data nhưng live_cws có điểm trường -> dựng từ live_cws
+    if not schools_data and school_cws:
+        for cw in school_cws:
+            active_tks = [t for t in (cw.get("tickets") or []) if isinstance(t, dict) and not t.get("is_deleted")]
+            schools_data.append({
+                "id": cw.get("id"),
+                "school_id": cw.get("school_id") or cw.get("id"),
+                "name": cw.get("name") or "Trường học",
+                "address": cw.get("address") or "",
+                "is_visited": is_point_visited(cw),
+                "visited_at": cw.get("visited_at"),
+                "tickets": active_tks,
+                "tickets_collected": _count_active_tickets(active_tks),
+                "visit_logs": [l for l in (cw.get("visit_logs") or []) if isinstance(l, dict) and not l.get("is_deleted")],
+                "notes": cw.get("notes") or "",
+            })
+    elif school_cws:
+        matched_cw_ids = set()
+        for sch in schools_data:
+            sch_id = str(sch.get("id") or "")
+            sch_sid = str(sch.get("school_id") or "")
+            sch_name = str(sch.get("name") or "").strip().lower()
+            cw_match = next(
+                (
+                    w for w in school_cws
+                    if (sch_id and str(w.get("id") or "") == sch_id)
+                    or (sch_sid and str(w.get("school_id") or "") == sch_sid)
+                    or (sch_name and str(w.get("name") or "").strip().lower() == sch_name)
+                ),
+                None,
+            )
+            if cw_match:
+                matched_cw_ids.add(cw_match.get("id"))
+                active_tks = [
+                    t for t in (cw_match.get("tickets") or [])
+                    if isinstance(t, dict) and not t.get("is_deleted")
+                ]
+                sch["tickets"] = active_tks
+                sch["tickets_collected"] = _count_active_tickets(active_tks)
+                if cw_match.get("visit_logs") is not None:
+                    sch["visit_logs"] = [
+                        l for l in (cw_match.get("visit_logs") or [])
+                        if isinstance(l, dict) and not l.get("is_deleted")
+                    ]
+                if cw_match.get("is_visited") or cw_match.get("visited_at"):
+                    sch["is_visited"] = True
+                    sch["visited_at"] = cw_match.get("visited_at") or sch.get("visited_at")
+                else:
+                    sch["is_visited"] = False
+                    sch["visited_at"] = None
+            else:
+                # Lọc bỏ phiếu đã xóa mềm trong snapshot nếu không có live cw tương ứng
+                active_tks = [
+                    t for t in (sch.get("tickets") or [])
+                    if isinstance(t, dict) and not t.get("is_deleted")
+                ]
+                sch["tickets"] = active_tks
+                if active_tks or sch.get("tickets") is not None:
+                    sch["tickets_collected"] = _count_active_tickets(active_tks)
+
+        # Thêm các điểm trường mới bổ sung sau khi lập báo cáo (nếu có)
+        for cw in school_cws:
+            if cw.get("id") not in matched_cw_ids:
+                active_tks = [t for t in (cw.get("tickets") or []) if isinstance(t, dict) and not t.get("is_deleted")]
+                schools_data.append({
+                    "id": cw.get("id"),
+                    "school_id": cw.get("school_id") or cw.get("id"),
+                    "name": cw.get("name") or "Trường học",
+                    "address": cw.get("address") or "",
+                    "is_visited": is_point_visited(cw),
+                    "visited_at": cw.get("visited_at"),
+                    "tickets": active_tks,
+                    "tickets_collected": _count_active_tickets(active_tks),
+                    "visit_logs": [l for l in (cw.get("visit_logs") or []) if isinstance(l, dict) and not l.get("is_deleted")],
+                    "notes": cw.get("notes") or "",
+                })
+
+    # Gộp phiếu cấp chiến dịch (campaigns.tickets - VD: Google Form Tier-4 / QR cấp chiến dịch)
+    if include_camp_general and active_camp_tickets:
+        seen_tids = {
+            str(t.get("id"))
+            for sch in schools_data
+            for t in (sch.get("tickets") or [])
+            if isinstance(t, dict) and t.get("id")
+        }
+        unmatched_camp_tickets = []
+        for ct in active_camp_tickets:
+            if ct.get("id") and str(ct.get("id")) in seen_tids:
+                continue
+            ct_sid = str(ct.get("school_id") or "")
+            ct_wid = str(ct.get("waypoint_id") or "")
+            matched_sch = next(
+                (
+                    s for s in schools_data
+                    if (ct_sid and str(s.get("school_id") or "") == ct_sid)
+                    or (ct_wid and str(s.get("id") or "") == ct_wid)
+                ),
+                None,
+            )
+            if matched_sch is not None:
+                matched_sch.setdefault("tickets", []).append(ct)
+                matched_sch["tickets_collected"] = _count_active_tickets(matched_sch["tickets"])
+                if ct.get("id"):
+                    seen_tids.add(str(ct.get("id")))
+            else:
+                unmatched_camp_tickets.append(ct)
+        if unmatched_camp_tickets:
+            schools_data.append({
+                "id": f"camp-general-{report.get('campaign_id') or report.get('trip_id')}",
+                "school_id": None,
+                "name": "Phiếu chung chiến dịch",
+                "address": "",
+                "is_visited": True,
+                "visited_at": None,
+                "tickets": unmatched_camp_tickets,
+                "tickets_collected": _count_active_tickets(unmatched_camp_tickets),
+                "visit_logs": [],
+                "notes": "Phiếu thu ở cấp chiến dịch",
+            })
+
+    if schools_data:
+        real_schools = [s for s in schools_data if not str(s.get("id", "")).startswith("camp-general-")]
+        report["schools_data"] = schools_data
+        report["total_schools"] = len(real_schools)
+        report["schools_visited"] = sum(1 for s in real_schools if s.get("is_visited"))
+        report["total_tickets"] = sum(int(s.get("tickets_collected") or 0) for s in schools_data)
+        report["staff_ticket_stats"] = aggregate_staff_ticket_stats(schools_data)
+
+    return report
+
+
 async def get_trip_reports(trip_id: str) -> List[dict]:
     db = get_database()
     cursor = db.trip_reports.find({"trip_id": trip_id, "is_deleted": {"$ne": True}}).sort("created_at", -1)
     reports = await cursor.to_list(length=1000)
     trip = await db.admission_trips.find_one({"id": trip_id})
     trip_name = trip.get("name") if trip else "Chuyến đi"
+    live_cws = await db.campaign_waypoints.find({"trip_id": trip_id, "is_deleted": {"$ne": True}}).to_list(length=500)
+    camp_id = trip.get("campaign_id") if trip else (reports[0].get("campaign_id") if reports else None)
+    camp_doc = await db.campaigns.find_one({"id": camp_id, "is_deleted": {"$ne": True}}, {"tickets": 1}) if camp_id else None
+    camp_tickets = (camp_doc or {}).get("tickets") or []
     for r in reports:
         if not r.get("trip_name"):
             r["trip_name"] = trip_name
+        _sync_report_schools_live(r, live_cws=live_cws, camp_tickets=camp_tickets)
     return reports
 
 
@@ -896,16 +1130,43 @@ async def get_all_reports() -> List[dict]:
     cursor = db.trip_reports.find({"is_deleted": {"$ne": True}}).sort("created_at", -1)
     reports = await cursor.to_list(length=1000)
 
-    trips_cache = {}
-    camps_cache = {}
+    # Batch-fetch trips, campaigns, và live campaign_waypoints trong 3 truy vấn để đồng bộ real-time nhanh
+    trip_ids = list({r.get("trip_id") for r in reports if r.get("trip_id")})
+    trips_list = (
+        await db.admission_trips.find({"id": {"$in": trip_ids}, "is_deleted": {"$ne": True}}).to_list(length=1000)
+        if trip_ids else []
+    )
+    trips_cache = {t.get("id"): t for t in trips_list if t.get("id")}
 
+    cws_list = (
+        await db.campaign_waypoints.find({"trip_id": {"$in": trip_ids}, "is_deleted": {"$ne": True}}).to_list(length=5000)
+        if trip_ids else []
+    )
+    cws_by_trip: Dict[str, List[dict]] = {}
+    for w in cws_list:
+        wtid = w.get("trip_id")
+        if wtid:
+            cws_by_trip.setdefault(wtid, []).append(w)
+
+    camp_ids = set()
+    for r in reports:
+        if r.get("campaign_id"):
+            camp_ids.add(r["campaign_id"])
+        t_doc = trips_cache.get(r.get("trip_id"))
+        if t_doc and t_doc.get("campaign_id"):
+            camp_ids.add(t_doc["campaign_id"])
+
+    camps_list = (
+        await db.campaigns.find({"id": {"$in": list(camp_ids)}, "is_deleted": {"$ne": True}}).to_list(length=1000)
+        if camp_ids else []
+    )
+    camps_cache = {c.get("id"): c for c in camps_list if c.get("id")}
+
+    # Chỉ cộng camp-level tickets vào báo cáo mới nhất của mỗi chiến dịch để tránh nhân đôi khi chiến dịch có nhiều đợt
+    seen_camp_for_general = set()
     report_list = []
     for report in reports:
         t_id = report.get("trip_id")
-        if t_id and t_id not in trips_cache:
-            trip_doc = await db.admission_trips.find_one({"id": t_id, "is_deleted": {"$ne": True}})
-            trips_cache[t_id] = trip_doc
-        
         trip = trips_cache.get(t_id)
         if trip:
             if not report.get("trip_name"):
@@ -920,16 +1181,22 @@ async def get_all_reports() -> List[dict]:
                 report["leader_name"] = trip["assigned_staff"][0].get("name")
 
         c_id = report.get("campaign_id")
-        if c_id and c_id not in camps_cache:
-            camp_doc = await db.campaigns.find_one({"$or": [{"id": c_id}, {"_id": c_id}], "is_deleted": {"$ne": True}})
-            camps_cache[c_id] = camp_doc
-
         camp = camps_cache.get(c_id)
         if camp:
             report["campaign_name"] = camp.get("name")
             report["campaign_code"] = camp.get("code") or (f"CAMP-{c_id[:6].upper()}" if c_id else "")
             if not report.get("leader_name") and camp.get("team", {}).get("leader_name"):
                 report["leader_name"] = camp["team"]["leader_name"]
+
+        include_general = bool(c_id and c_id not in seen_camp_for_general)
+        if c_id:
+            seen_camp_for_general.add(c_id)
+        _sync_report_schools_live(
+            report,
+            live_cws=cws_by_trip.get(t_id, []),
+            camp_tickets=(camp.get("tickets") or []) if camp else [],
+            include_camp_general=include_general,
+        )
 
         report_list.append(report)
 
@@ -992,13 +1259,13 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         visited_schools = [s for s in schools if is_point_visited(s)]
         tickets_in_trip = sum(get_point_tickets(s) for s in schools)
 
-        # Ưu tiên lấy từ báo cáo đã lập nếu có
-        rep_doc = trip_report_doc_map.get(t_id)
-        if rep_doc and rep_doc.get("total_tickets") is not None:
-            if rep_doc.get("total_tickets") > tickets_in_trip:
+        # Chỉ fallback sang báo cáo cũ nếu chưa có campaign_waypoints thực tế (tránh giữ số phiếu cũ sau khi xóa phiếu)
+        if not trip_cws:
+            rep_doc = trip_report_doc_map.get(t_id)
+            if rep_doc and rep_doc.get("total_tickets") is not None:
                 tickets_in_trip = rep_doc.get("total_tickets", 0)
-        elif not tickets_in_trip and trip.get("total_tickets"):
-            tickets_in_trip = trip.get("total_tickets", 0)
+            elif not tickets_in_trip and trip.get("total_tickets"):
+                tickets_in_trip = trip.get("total_tickets", 0)
 
         t_date = to_vietnam_date(trip.get("start_date") or trip.get("created_at"))
 
@@ -1010,7 +1277,8 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
             "trip_name": trip.get("name") or f"Chuyến đi {r_name}",
             "date": t_date,
             "leader_name": leader,
-            "schools_count": len(visited_schools) if visited_schools else len(schools),
+            "schools_count": len(visited_schools),
+            "total_schools": len(schools),
             "tickets_collected": tickets_in_trip,
             "status": "Hoàn thành" if str(trip.get("status", "")).lower() in ["completed", "hoan_thanh", "hoàn thành"] else "Đang triển khai",
             "report_id": trip_report_map.get(t_id)
@@ -1053,7 +1321,66 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
             elif pt_tickets > 0:
                 schools_map[s_key]["total_tickets"] += pt_tickets
 
+    # Gộp phiếu cấp chiến dịch (campaigns.tickets) vào tổng hợp để đồng nhất hoàn toàn với báo cáo đợt
+    camp_level_tickets = [
+        t for t in ((camp or {}).get("tickets") or [])
+        if isinstance(t, dict) and not t.get("is_deleted")
+    ]
+    orphan_camp_ticket_total = 0
+    if camp_level_tickets:
+        seen_sum_tids = {
+            str(t.get("id"))
+            for s in all_schools_for_staff_stats
+            for t in (s.get("tickets") or [])
+            if isinstance(t, dict) and t.get("id")
+        }
+        unmatched_sum_tks = []
+        matched_camp_tk_total = 0
+        for ct in camp_level_tickets:
+            if ct.get("id") and str(ct.get("id")) in seen_sum_tids:
+                continue
+            ct_val = max(1, int(ct.get("tickets_collected", 1) or 1))
+            ct_sid = str(ct.get("school_id") or "")
+            ct_wid = str(ct.get("waypoint_id") or "")
+            matched_key = None
+            if ct_sid and ct_sid in schools_map:
+                matched_key = ct_sid
+            elif ct_wid and ct_wid in schools_map:
+                matched_key = ct_wid
+            if matched_key:
+                schools_map[matched_key]["total_tickets"] += ct_val
+                matched_camp_tk_total += ct_val
+                all_schools_for_staff_stats.append({
+                    "name": schools_map[matched_key].get("name") or "Điểm trường",
+                    "tickets": [ct],
+                })
+            else:
+                unmatched_sum_tks.append(ct)
+        if matched_camp_tk_total > 0:
+            if rounds_data:
+                rounds_data[-1]["tickets_collected"] += matched_camp_tk_total
+            else:
+                orphan_camp_ticket_total += matched_camp_tk_total
+        if unmatched_sum_tks:
+            unmatched_cnt = _count_active_tickets(unmatched_sum_tks)
+            all_schools_for_staff_stats.append({"name": "Phiếu chung chiến dịch", "tickets": unmatched_sum_tks})
+            schools_map[f"camp-general-{campaign_id}"] = {
+                "school_id": f"camp-general-{campaign_id}",
+                "name": "Phiếu chung chiến dịch",
+                "address": "",
+                "visited_rounds": [],
+                "total_visits": 0,
+                "total_tickets": unmatched_cnt,
+                "contact_person": "",
+                "notes": "Phiếu thu ở cấp chiến dịch",
+            }
+            if rounds_data:
+                rounds_data[-1]["tickets_collected"] += unmatched_cnt
+            else:
+                orphan_camp_ticket_total += unmatched_cnt
+
     schools_list = list(schools_map.values())
+    real_schools_count = sum(1 for s_item in schools_list if not str(s_item.get("school_id", "")).startswith("camp-general-"))
     for s_item in schools_list:
         v_rounds = s_item["visited_rounds"]
         if v_rounds:
@@ -1061,7 +1388,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         else:
             s_item["rounds_display"] = "Chưa ghé"
 
-    total_tickets_all = sum(r["tickets_collected"] for r in rounds_data)
+    total_tickets_all = sum(r["tickets_collected"] for r in rounds_data) + orphan_camp_ticket_total
 
     c_name = camp.get("name", "Chiến dịch tuyển sinh") if camp else "Chiến dịch tuyển sinh"
     c_code = camp.get("code") if camp and camp.get("code") else (f"CAMP-{campaign_id[:6].upper()}" if campaign_id else "CAMP")
@@ -1069,9 +1396,18 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
     start_d = camp.get("start_date") if camp else None
     end_d = camp.get("end_date") if camp else None
 
-    # Fallback ngày từ các chuyến đi nếu chiến dịch chưa lưu start_date / end_date
+    # Fallback ngày từ các chuyến đi nếu chiến dịch chưa lưu start_date / end_date (chuẩn hóa sang str trước khi sort tránh lỗi str vs datetime)
     if (not start_d or not end_d) and trips:
-        trip_dates = [t.get("start_date") or t.get("created_at") for t in trips if (t.get("start_date") or t.get("created_at"))]
+        def _norm_sort_date(val) -> str:
+            if isinstance(val, datetime):
+                dt_v = val.replace(tzinfo=timezone.utc) if val.tzinfo is None else val
+                return dt_v.astimezone(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+            return str(val or "").strip()[:10]
+        trip_dates = [
+            _norm_sort_date(t.get("start_date") or t.get("created_at"))
+            for t in trips if (t.get("start_date") or t.get("created_at"))
+        ]
+        trip_dates = [d for d in trip_dates if d]
         if trip_dates:
             trip_dates.sort()
             if not start_d:
@@ -1115,7 +1451,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         "start_date": to_vietnam_date(start_d) if start_d else "",
         "end_date": to_vietnam_date(end_d) if end_d else "",
         "total_rounds": len(rounds_data),
-        "total_schools": len(schools_list),
+        "total_schools": real_schools_count,
         "total_tickets": total_tickets_all,
         "rounds_data": rounds_data,
         "schools_data": schools_list,
@@ -1153,13 +1489,40 @@ async def get_report_by_id(report_id: str) -> Optional[dict]:
                 elif staff_list and len(staff_list) > 0 and isinstance(staff_list[0], dict):
                     report["leader_name"] = staff_list[0].get("name")
 
-        # Đảm bảo schools_data có tickets_collected chính xác và visited_at chuẩn ISO UTC
-        tot_tickets = report.get("total_tickets") or 0
-        schools_data = report.get("schools_data") or []
-        if len(schools_data) == 1 and tot_tickets > 0:
-            if not schools_data[0].get("tickets_collected"):
-                schools_data[0]["tickets_collected"] = tot_tickets
-        for sch in schools_data:
+        # Đồng bộ real-time phiếu, danh sách học sinh, trạng thái ghé & thống kê CTV từ campaign_waypoints + campaigns.tickets
+        t_id = report.get("trip_id")
+        c_id = report.get("campaign_id")
+        live_cws = (
+            await db.campaign_waypoints.find({"trip_id": t_id, "is_deleted": {"$ne": True}}).to_list(length=500)
+            if t_id else []
+        )
+        camp_doc = (
+            await db.campaigns.find_one({"id": c_id, "is_deleted": {"$ne": True}}, {"name": 1, "tickets": 1})
+            if c_id else None
+        )
+        if camp_doc and camp_doc.get("name") and not report.get("campaign_name"):
+            report["campaign_name"] = camp_doc.get("name")
+
+        # Chỉ cộng camp-level tickets vào báo cáo mới nhất của chiến dịch (khớp với get_all_reports & summary)
+        include_camp_general = True
+        if c_id:
+            latest_rep = await db.trip_reports.find_one(
+                {"campaign_id": c_id, "is_deleted": {"$ne": True}},
+                {"id": 1},
+                sort=[("created_at", -1)],
+            )
+            if latest_rep and latest_rep.get("id") and latest_rep["id"] != report.get("id"):
+                include_camp_general = False
+
+        _sync_report_schools_live(
+            report,
+            live_cws=live_cws,
+            camp_tickets=(camp_doc.get("tickets") or []) if camp_doc else [],
+            include_camp_general=include_camp_general,
+        )
+
+        # Đảm bảo visited_at chuẩn ISO UTC
+        for sch in (report.get("schools_data") or []):
             v_at = sch.get("visited_at")
             if v_at and isinstance(v_at, str) and not v_at.endswith("Z") and "+" not in v_at:
                 sch["visited_at"] = v_at.replace(" ", "T") + "Z"
@@ -1167,9 +1530,12 @@ async def get_report_by_id(report_id: str) -> Optional[dict]:
                 if v_at.tzinfo is None:
                     v_at = v_at.replace(tzinfo=timezone.utc)
                 sch["visited_at"] = v_at.isoformat()
-        if not report.get("field_notes") and report.get("trip_id"):
-            report["field_notes"] = await _fetch_trip_field_notes(db, report["trip_id"])
-        if not report.get("staff_ticket_stats") and report.get("schools_data"):
+
+        if t_id:
+            live_notes = await _fetch_trip_field_notes(db, t_id)
+            if live_notes is not None:
+                report["field_notes"] = live_notes
+        if report.get("schools_data"):
             report["staff_ticket_stats"] = aggregate_staff_ticket_stats(report["schools_data"])
     return report
 
@@ -1225,13 +1591,16 @@ async def get_report_job_status(job_id: str) -> Optional[dict]:
     db = get_database()
     report = await db.trip_reports.find_one({"id": job_id, "is_deleted": {"$ne": True}})
     if report:
+        fallback_dt = report.get("created_at") or datetime.now(timezone.utc)
         return {
             "id": job_id,
             "trip_id": report["trip_id"],
             "status": "completed",
             "progress": 100,
             "result_report_id": report["id"],
-            "error_message": None
+            "error_message": None,
+            "created_at": fallback_dt,
+            "updated_at": report.get("updated_at") or fallback_dt,
         }
     return None
 

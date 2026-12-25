@@ -567,24 +567,41 @@ async def send_via_bot(
                 await db.zalo_logs.insert_one(log_doc)
                 if recipient_uid:
                     acc_uid = str(acc.get("uid") or "")
+                    # Bảo lưu interested_majors & from_survey từ thread placeholder phone:* trước khi dọn
+                    phone_placeholders = [f"phone:{norm_phone}", f"phone:{phone.strip()}"]
+                    old_ph = await db.zalo_threads.find_one(
+                        {"$or": [{"thread_id": {"$in": phone_placeholders}}, {"account_id": "pending", "phone": {"$in": [phone.strip(), norm_phone]}}]}
+                    )
+                    thread_set: Dict[str, Any] = {
+                        "account_id": aid,
+                        "account_uid": acc_uid,
+                        "account_name": acc_name,
+                        "thread_id": recipient_uid,
+                        "student_name": log_doc["student_name"],
+                        "phone": norm_phone,
+                        "avatar": str(data.get("recipient_avatar") or ""),
+                        "last_message": msg_text,
+                        "last_message_at": now_msg,
+                    }
+                    if old_ph:
+                        if old_ph.get("interested_majors"):
+                            thread_set["interested_majors"] = old_ph["interested_majors"]
+                        if old_ph.get("from_survey"):
+                            thread_set["from_survey"] = True
                     await db.zalo_threads.update_one(
                         {"account_id": aid, "thread_id": recipient_uid},
                         {
-                            "$set": {
-                                "account_id": aid,
-                                "account_uid": acc_uid,
-                                "account_name": acc_name,
-                                "thread_id": recipient_uid,
-                                "student_name": log_doc["student_name"],
-                                "phone": norm_phone,
-                                "avatar": str(data.get("recipient_avatar") or ""),
-                                "last_message": msg_text,
-                                "last_message_at": now_msg,
-                            },
+                            "$set": thread_set,
                             "$setOnInsert": {"unread_count": 0},
                         },
                         upsert=True,
                     )
+                    await db.zalo_threads.delete_many({
+                        "$or": [
+                            {"thread_id": {"$in": phone_placeholders}},
+                            {"account_id": "pending", "phone": {"$in": [phone.strip(), norm_phone]}},
+                        ]
+                    })
                     await db.zalo_messages.insert_one({
                         "id": log_doc["id"],
                         "account_id": aid,
@@ -794,7 +811,7 @@ async def _zalo_worker_loop():
                     }},
                 )
                 if res.get("success") and item.get("phone"):
-                    norm_p = _normalize_phone(item["phone"])
+                    norm_p = normalize_vn_phone(item["phone"])
                     await db.zalo_threads.delete_many({
                         "account_id": "pending",
                         "phone": {"$in": [item["phone"], norm_p]},
@@ -841,23 +858,42 @@ def stop_zalo_worker():
 
 
 async def _is_survey_contact(db, phone: str = "", recipient_uid: str = "") -> bool:
-    """Kiểm tra người liên hệ có thuộc danh sách phiếu khảo sát (surveys) hay không."""
+    """Kiểm tra người liên hệ có thuộc danh sách phiếu khảo sát (campaign_waypoints / campaigns / waypoints / zalo_logs) hay không."""
     clean_phone = normalize_vn_phone(phone) if phone else ""
     if clean_phone:
         local_phone = "0" + clean_phone[2:] if clean_phone.startswith("84") else clean_phone
-        survey_match = await db.surveys.find_one(
-            {"$or": [{"phone": clean_phone}, {"phone": local_phone}, {"phone": phone.strip()}]},
-            {"_id": 1},
-        )
-        if survey_match:
+        phone_variants = list({p for p in [clean_phone, local_phone, phone.strip()] if p})
+        ticket_query = {
+            "is_deleted": {"$ne": True},
+            "tickets": {
+                "$elemMatch": {
+                    "phone": {"$in": phone_variants},
+                    "is_deleted": {"$ne": True},
+                }
+            },
+        }
+        if await db.campaign_waypoints.find_one(ticket_query, {"_id": 1}):
+            return True
+        if await db.campaigns.find_one(ticket_query, {"_id": 1}):
+            return True
+        if await db.waypoints.find_one(ticket_query, {"_id": 1}):
+            return True
+        if await db.admission_trips.find_one(ticket_query, {"_id": 1}):
             return True
     if recipient_uid:
         log_match = await db.zalo_logs.find_one(
-            {"recipient_uid": str(recipient_uid), "survey_id": {"$nin": ["", None]}},
-            {"_id": 0, "phone": 1},
+            {"recipient_uid": str(recipient_uid)},
+            {"_id": 0, "phone": 1, "campaign_id": 1, "source": 1},
         )
         if log_match:
-            return await _is_survey_contact(db, phone=str(log_match.get("phone") or ""))
+            if log_match.get("phone") and await _is_survey_contact(db, phone=str(log_match.get("phone"))):
+                return True
+            if log_match.get("campaign_id") or log_match.get("source") in (
+                "qr_survey", "QR_ONLINE", "google_form", "GOOGLE_FORM_API",
+                "GOOGLE_FORM_WEBHOOK", "GOOGLE_SHEET_IMPORT", "survey",
+                "PAPER_SCAN", "manual_inbox", "test",
+            ):
+                return True
     return False
 
 
@@ -888,9 +924,11 @@ async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str,
             "unread_count": 0,
         }
     elif not is_self:
-        in_surveys = await _is_survey_contact(db, phone=str(thread.get("phone") or ""), recipient_uid=thread_id)
-        if not in_surveys:
-            return {"ignored": True, "reason": "not_in_surveys"}
+        # Nếu thread đã được Admin mở chủ động (manual_inbox / from_survey) thì luôn nhận tin nhắn phản hồi
+        if not (thread.get("from_survey") or thread.get("manual_inbox")):
+            in_surveys = await _is_survey_contact(db, phone=str(thread.get("phone") or ""), recipient_uid=thread_id)
+            if not in_surveys:
+                return {"ignored": True, "reason": "not_in_surveys"}
 
     msg_id = str(payload.get("msg_id") or "")
     zalo_meta = payload.get("zalo_meta")
@@ -1168,36 +1206,109 @@ async def reply_inbox_thread(
             display_text = text or f"[Tệp: {file_name}]"
 
     now_msg = datetime.now(timezone.utc)
-    msg_doc = {
-        "id": str(uuid.uuid4()),
+    resolved_thread_id = thread_id
+    returned_uid = str(data.get("recipient_uid") or "").strip()
+    if str(thread_id).startswith("phone:") and returned_uid:
+        resolved_thread_id = returned_uid
+        # Chuyển lịch sử tin nhắn & bản ghi thread từ phone:... sang recipient_uid thật để đồng bộ 2 chiều
+        await db.zalo_messages.update_many(
+            {"account_id": {"$in": [account_id, send_account_id]}, "thread_id": thread_id},
+            {"$set": {"account_id": send_account_id, "thread_id": resolved_thread_id}},
+        )
+        existing_real = await db.zalo_threads.find_one(
+            {"account_id": send_account_id, "thread_id": resolved_thread_id}
+        )
+        if existing_real:
+            await db.zalo_threads.delete_many(
+                {"account_id": {"$in": [account_id, send_account_id]}, "thread_id": thread_id}
+            )
+            await db.zalo_threads.update_one(
+                {"_id": existing_real["_id"]},
+                {"$set": {
+                    "last_message": display_text,
+                    "last_message_at": now_msg,
+                    "unread_count": 0,
+                    "phone": existing_real.get("phone") or phone,
+                    "avatar": existing_real.get("avatar") or str(data.get("recipient_avatar") or ""),
+                }},
+            )
+        elif thread:
+            await db.zalo_threads.update_one(
+                {"_id": thread["_id"]},
+                {"$set": {
+                    "account_id": send_account_id,
+                    "account_name": acc_name,
+                    "account_uid": acc_uid,
+                    "thread_id": resolved_thread_id,
+                    "avatar": thread.get("avatar") or str(data.get("recipient_avatar") or ""),
+                    "last_message": display_text,
+                    "last_message_at": now_msg,
+                    "unread_count": 0,
+                }},
+            )
+    else:
+        await db.zalo_threads.update_one(
+            {"account_id": send_account_id, "thread_id": resolved_thread_id},
+            {"$set": {"last_message": display_text, "last_message_at": now_msg, "unread_count": 0}},
+        )
+
+    sent_msg_id = str(data.get("message_id") or "")
+    # Tránh trùng bong bóng tin nhắn khi selfListen webhook tới trước trong lúc đang upload Cloudinary
+    existing_echo = None
+    if sent_msg_id:
+        existing_echo = await db.zalo_messages.find_one({
+            "account_id": send_account_id,
+            "thread_id": resolved_thread_id,
+            "msg_id": sent_msg_id,
+        })
+
+    if existing_echo:
+        upd_echo: Dict[str, Any] = {}
+        if media_url and not existing_echo.get("media_url"):
+            upd_echo["media_url"] = media_url
+        if thumb_url and not existing_echo.get("thumb_url"):
+            upd_echo["thumb_url"] = thumb_url
+        if quote_doc and not existing_echo.get("quote"):
+            upd_echo["quote"] = quote_doc
+        if upd_echo:
+            await db.zalo_messages.update_one({"_id": existing_echo["_id"]}, {"$set": upd_echo})
+            existing_echo.update(upd_echo)
+        msg_doc = dict(existing_echo)
+        msg_doc.pop("_id", None)
+        if isinstance(msg_doc.get("created_at"), datetime):
+            msg_doc["created_at"] = msg_doc["created_at"].isoformat()
+    else:
+        msg_doc = {
+            "id": str(uuid.uuid4()),
+            "account_id": send_account_id,
+            "account_uid": acc_uid,
+            "thread_id": resolved_thread_id,
+            "msg_id": sent_msg_id,
+            "direction": "out",
+            "sender_name": acc_name,
+            "msg_type": msg_type,
+            "text": display_text,
+            "media_url": media_url,
+            "thumb_url": thumb_url,
+            "quote": quote_doc,
+            "created_at": now_msg,
+        }
+        await db.zalo_messages.insert_one(msg_doc)
+        msg_doc.pop("_id", None)
+        msg_doc["created_at"] = now_msg.isoformat()
+        publish_inbox_event({
+            "type": "new_message",
+            "account_id": send_account_id,
+            "thread_id": resolved_thread_id,
+            "is_self": True,
+            "message": msg_doc,
+        })
+    return {
+        "success": True,
         "account_id": send_account_id,
-        "account_uid": acc_uid,
-        "thread_id": thread_id,
-        "msg_id": str(data.get("message_id") or ""),
-        "direction": "out",
-        "sender_name": acc_name,
-        "msg_type": msg_type,
-        "text": display_text,
-        "media_url": media_url,
-        "thumb_url": thumb_url,
-        "quote": quote_doc,
-        "created_at": now_msg,
-    }
-    await db.zalo_messages.insert_one(msg_doc)
-    await db.zalo_threads.update_one(
-        {"account_id": send_account_id, "thread_id": thread_id},
-        {"$set": {"last_message": display_text, "last_message_at": now_msg, "unread_count": 0}},
-    )
-    msg_doc.pop("_id", None)
-    msg_doc["created_at"] = now_msg.isoformat()
-    publish_inbox_event({
-        "type": "new_message",
-        "account_id": send_account_id,
-        "thread_id": thread_id,
-        "is_self": True,
+        "thread_id": resolved_thread_id,
         "message": msg_doc,
-    })
-    return {"success": True, "message": msg_doc}
+    }
 
 
 async def recall_inbox_message(
@@ -1329,6 +1440,7 @@ async def open_or_create_inbox_thread(
             "student_name": student_name or phone,
             "phone": phone,
             "avatar": avatar,
+            "manual_inbox": True,
             "last_message": "",
             "last_message_at": now_dt,
             "unread_count": 0,
@@ -1337,7 +1449,7 @@ async def open_or_create_inbox_thread(
         doc.pop("_id", None)
         doc["last_message_at"] = now_dt.isoformat()
         return {"success": True, "thread": doc}
-    upd: Dict[str, Any] = {}
+    upd: Dict[str, Any] = {"manual_inbox": True}
     if avatar and not existing.get("avatar"):
         upd["avatar"] = avatar
     if student_name and not existing.get("student_name"):

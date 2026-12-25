@@ -55,24 +55,35 @@ export interface GoogleSheetExportRequest {
   sheets?: GoogleSheetTabSpec[];
 }
 
-/**
- * Đẩy dữ liệu lên Google Sheets trong thư mục Drive chỉ định và mở ngay ở tab mới.
- */
-export async function exportAndOpenGoogleSheet(payload: GoogleSheetExportRequest): Promise<void> {
-  // Mở trước tab trống trong event click để không bị trình duyệt chặn popup
+export function openGoogleSheetPopup(): Window | null {
   const popup = window.open('', '_blank');
   if (popup) {
     popup.document.write(
       '<div style="font-family:sans-serif;padding:32px;color:#0f3b7d;"><h3>Đang tạo Google Sheet và lưu vào Google Drive...</h3><p>Vui lòng chờ trong giây lát.</p></div>'
     );
   }
+  return popup;
+}
+
+/**
+ * Đẩy dữ liệu lên Google Sheets trong thư mục Drive chỉ định và mở ngay ở tab mới.
+ */
+export async function exportAndOpenGoogleSheet(
+  payload: GoogleSheetExportRequest,
+  existingPopup?: Window | null
+): Promise<void> {
+  // Mở trước tab trống trong event click để không bị trình duyệt chặn popup
+  const popup = existingPopup !== undefined ? existingPopup : openGoogleSheetPopup();
   try {
     const res = await googleFormsApi.exportToGoogleSheet(payload);
     if (res?.spreadsheet_url) {
       if (popup && !popup.closed) {
         popup.location.href = res.spreadsheet_url;
       } else {
-        window.open(res.spreadsheet_url, '_blank', 'noopener,noreferrer');
+        const opened = window.open(res.spreadsheet_url, '_blank', 'noopener,noreferrer');
+        if (!opened) {
+          window.prompt('Trình duyệt đã chặn cửa sổ bật lên. Sao chép link Google Sheet tại đây:', res.spreadsheet_url);
+        }
       }
     } else if (popup && !popup.closed) {
       popup.close();

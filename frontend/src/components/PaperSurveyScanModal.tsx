@@ -28,7 +28,7 @@ export interface ScannedSurveyRow {
   scan_back_image_url?: string | null;
 }
 
-/** Tự động gộp mặt sau vào phiếu mặt trước tương ứng khi chụp rời từng tấm hoặc trùng SĐT */
+/** Tự động gộp mặt sau vào phiếu mặt trước tương ứng khi chụp rời từng tấm (cả khi chụp mặt sau trước) hoặc trùng SĐT */
 function mergeScannedRows(prev: ScannedSurveyRow[], incoming: ScannedSurveyRow[]): ScannedSurveyRow[] {
   const next = [...prev];
   for (const row of incoming) {
@@ -53,6 +53,30 @@ function mergeScannedRows(prev: ScannedSurveyRow[], incoming: ScannedSurveyRow[]
       }
       next[targetIdx] = target;
       continue;
+    }
+
+    // Nếu trước đó có dòng mặt sau lẻ (chưa có tên/SĐT), gộp ngược mặt sau đó vào mặt trước mới đến
+    if (hasIdentity && next.length > 0) {
+      const prevLast = next[next.length - 1];
+      const prevIsOrphanBack = !prevLast.student_name.trim() && !prevLast.phone.trim();
+      if (prevIsOrphanBack) {
+        const mergedMajors = Array.from(
+          new Set(
+            `${row.majorsText || ''}, ${prevLast.majorsText || ''}`
+              .split(/[,;/]+/)
+              .map((m) => m.trim())
+              .filter(Boolean)
+          )
+        ).join(', ');
+        const mergedNotes = [row.notes?.trim(), prevLast.notes?.trim()].filter(Boolean).join('; ');
+        next[next.length - 1] = {
+          ...row,
+          majorsText: mergedMajors,
+          notes: mergedNotes,
+          scan_back_image_url: row.scan_back_image_url || prevLast.scan_image_url || prevLast.scan_back_image_url || null,
+        };
+        continue;
+      }
     }
 
     const cleanPhone = row.phone.replace(/\D/g, '');
@@ -182,6 +206,10 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [rows, setRows] = useState<ScannedSurveyRow[]>([]);
 
+  const fixedTargetKey = fixedTarget
+    ? `${fixedTarget.tripId}|${fixedTarget.waypointId}|${fixedTarget.campaignId || ''}`
+    : '';
+
   useEffect(() => {
     if (!isOpen) {
       setPreviewUrls((prev) => {
@@ -197,7 +225,7 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
     }
     setErrorMsg(null);
 
-    if (!fixedTarget) {
+    if (!fixedTargetKey) {
       setLoadingTargets(true);
       surveyApi
         .getScanTargets()
@@ -216,7 +244,7 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
         })
         .finally(() => setLoadingTargets(false));
     }
-  }, [isOpen, fixedTarget]);
+  }, [isOpen, fixedTargetKey]);
 
   const activeCampaign = useMemo(
     () => targets.find((t) => t.campaign_id === selectedCampaignId) || null,
@@ -245,10 +273,11 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
 
     let totalAdded = 0;
     let failedCount = 0;
+    let lastErrorDetail = '';
 
     try {
-      // Nếu chọn 2 ảnh (hoặc bội số của 2), gửi theo cặp 2 ảnh để AI tự nhận diện 2 mặt hoặc 2 phiếu riêng
-      const batchSize = files.length >= 2 && files.length % 2 === 0 ? 2 : 1;
+      // Gửi theo cặp 2 ảnh khi chọn từ 2 ảnh trở lên (kể cả số ảnh lẻ, cặp đầu ghép 2 mặt, ảnh lẻ cuối đi riêng)
+      const batchSize = files.length >= 2 ? 2 : 1;
       for (let i = 0; i < files.length; i += batchSize) {
         const slice = files.slice(i, i + batchSize);
         setScanProgress({ current: Math.min(i + slice.length, files.length), total: files.length });
@@ -272,15 +301,19 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
             totalAdded += extracted.length;
             setRows((prev) => mergeScannedRows(prev, extracted));
           }
-        } catch {
+        } catch (err: any) {
           failedCount += slice.length;
+          const detail = err?.response?.data?.detail || err?.message || '';
+          if (detail) lastErrorDetail = detail;
         }
       }
 
       if (totalAdded === 0 && failedCount === 0) {
         setErrorMsg('Không tìm thấy thông tin học sinh trong ảnh. Bạn có thể chụp rõ hơn hoặc thêm thủ công bên dưới.');
       } else if (failedCount > 0) {
-        setErrorMsg(`Đã quét xong (${totalAdded} phiếu). Có ${failedCount} ảnh không đọc được, bạn kiểm tra lại giúp nhé.`);
+        setErrorMsg(
+          `Đã quét xong (${totalAdded} phiếu). Có ${failedCount} ảnh bị lỗi${lastErrorDetail ? `: ${lastErrorDetail}` : ', bạn kiểm tra lại giúp nhé.'}`
+        );
       }
     } finally {
       setIsScanning(false);
@@ -309,7 +342,7 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
       if (extracted.length === 0) {
         setErrorMsg('Không trích xuất được thông tin học sinh từ đoạn văn bản trên.');
       } else {
-        setRows((prev) => [...prev, ...extracted]);
+        setRows((prev) => mergeScannedRows(prev, extracted));
         setRawText('');
       }
     } catch (err: any) {
@@ -385,10 +418,16 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
           scan_back_image_url: r.scan_back_image_url || null,
         })),
       });
+      const savedCount = res.saved_count ?? 0;
+      const skippedDup = (res as any).skipped_duplicates ?? 0;
+      if (savedCount === 0 && skippedDup > 0) {
+        setErrorMsg(res.message || `Bỏ qua ${skippedDup} phiếu do số điện thoại đã tồn tại ở điểm trường này.`);
+        return;
+      }
       setRows([]);
       setPreviewUrls([]);
       setRawText('');
-      onSaved?.(res.saved_count || validRows.length);
+      onSaved?.(savedCount);
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.response?.data?.detail || 'Không thể lưu phiếu khảo sát.');

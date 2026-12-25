@@ -1,3 +1,4 @@
+import asyncio
 import cloudinary
 import cloudinary.uploader
 import logging
@@ -45,14 +46,15 @@ class CloudinaryService:
         return configure_cloudinary()
 
     @staticmethod
-    async def upload_image(file_bytes: bytes, filename: str, folder: str = "irs_campaigns") -> Dict[str, Any]:
+    async def upload_image(file_bytes: bytes, filename: str, folder: str = "irs_campaigns") -> Optional[Dict[str, Any]]:
         """
-        Upload ảnh lên Cloudinary và trả về URL + metadata.
-        Nếu dùng Demo credentials hoặc chưa đủ config, tạo Mock Cloudinary response tiêu chuẩn.
+        Upload ảnh lên Cloudinary (chạy trong thread để không block event loop).
+        Trả về None nếu chưa cấu hình Cloudinary hoặc upload thất bại (không lưu ảnh demo sample.jpg).
         """
         if CloudinaryService.is_available():
             try:
-                response = cloudinary.uploader.upload(
+                response = await asyncio.to_thread(
+                    cloudinary.uploader.upload,
                     file_bytes,
                     folder=folder,
                     resource_type="image"
@@ -68,18 +70,10 @@ class CloudinaryService:
                 }
             except Exception as e:
                 logger.error(f"Cloudinary upload error: {e}")
+                return None
 
-        # Fallback Mock response cho môi trường Demo/Local
-        mock_id = f"{folder}/img_{int(datetime.utcnow().timestamp())}"
-        return {
-            "url": f"https://res.cloudinary.com/demo/image/upload/v1/sample.jpg",
-            "public_id": mock_id,
-            "format": "jpeg",
-            "width": 1200,
-            "height": 800,
-            "bytes": len(file_bytes),
-            "created_at": datetime.utcnow().isoformat()
-        }
+        logger.warning("Cloudinary chưa được cấu hình, bỏ qua upload ảnh lên Cloudinary.")
+        return None
 
     @staticmethod
     async def delete_image(public_id: str) -> bool:
@@ -87,7 +81,7 @@ class CloudinaryService:
         if not public_id or not CloudinaryService.is_available():
             return False
         try:
-            res = cloudinary.uploader.destroy(public_id, resource_type="image")
+            res = await asyncio.to_thread(cloudinary.uploader.destroy, public_id, resource_type="image")
             return res.get("result") in ("ok", "not found")
         except Exception as e:
             logger.error(f"Cloudinary delete error for {public_id}: {e}")

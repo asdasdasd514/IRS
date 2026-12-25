@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, FileResponse
 from app.core.database import get_database
 from app.core.config import settings
 from app.services.cloudinary_service import CloudinaryService
+from app.services.auth_service import get_current_user
 
 router = APIRouter(prefix="/upload", tags=["Upload"])
 
@@ -43,12 +44,19 @@ async def _write_file(path: Path, content: bytes):
 @router.post("/images/{visit_log_id}")
 async def upload_images(
     visit_log_id: str,
-    files: List[UploadFile] = File(...)
+    files: List[UploadFile] = File(...),
+    current_user: dict = Depends(get_current_user),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="No files provided")
     
     db = get_database()
+    # Xác nhận visit_log_id tồn tại trước khi ghi file lên ổ đĩa/Cloudinary tránh rác file
+    log_exists = await db.campaign_waypoints.find_one({"visit_logs.id": visit_log_id}, {"_id": 1})
+    if not log_exists:
+        log_exists = await db.waypoints.find_one({"visit_logs.id": visit_log_id}, {"_id": 1})
+    if not log_exists:
+        raise HTTPException(status_code=404, detail="Không tìm thấy nhật ký ghé thăm để đính kèm ảnh")
     image_ids = []
     
     for file in files:
@@ -164,27 +172,36 @@ async def get_image(image_id: str):
 
 
 @router.delete("/images/{image_id}")
-async def delete_image(image_id: str):
+async def delete_image(
+    image_id: str,
+    current_user: dict = Depends(get_current_user),
+):
     db = get_database()
     now = datetime.utcnow()
     
-    # 1. Xóa mềm trong campaign_waypoints hoặc waypoints
+    # 1. Xóa mềm chỉ trên phần tử visit_logs có mảng images hợp lệ (tránh WriteError khi sibling images=null)
     res = await db.campaign_waypoints.update_one(
         {"visit_logs.images.id": image_id},
         {"$set": {
-            "visit_logs.$[].images.$[img].is_deleted": True,
-            "visit_logs.$[].images.$[img].deleted_at": now
+            "visit_logs.$[vl].images.$[img].is_deleted": True,
+            "visit_logs.$[vl].images.$[img].deleted_at": now
         }},
-        array_filters=[{"img.id": image_id}]
+        array_filters=[
+            {"vl.images.id": image_id},
+            {"img.id": image_id},
+        ]
     )
     if res.matched_count == 0:
         res = await db.waypoints.update_one(
             {"visit_logs.images.id": image_id},
             {"$set": {
-                "visit_logs.$[].images.$[img].is_deleted": True,
-                "visit_logs.$[].images.$[img].deleted_at": now
+                "visit_logs.$[vl].images.$[img].is_deleted": True,
+                "visit_logs.$[vl].images.$[img].deleted_at": now
             }},
-            array_filters=[{"img.id": image_id}]
+            array_filters=[
+                {"vl.images.id": image_id},
+                {"img.id": image_id},
+            ]
         )
     
     # 2. Xóa mềm trong collection cũ nếu có

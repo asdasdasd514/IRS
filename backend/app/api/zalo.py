@@ -201,6 +201,11 @@ async def upload_quick_reply_image_endpoint(
         file.filename or "quick_reply.jpg",
         folder="zalo_quick_replies",
     )
+    if not res or not res.get("url"):
+        raise HTTPException(
+            status_code=502,
+            detail="Không thể tải ảnh lên Cloudinary. Vui lòng kiểm tra cấu hình Cloudinary hoặc thử lại."
+        )
     return {
         "success": True,
         "image_url": res.get("url") or "",
@@ -287,7 +292,26 @@ async def retry_zalo_log(
 
 
 @router.post("/webhook/incoming")
-async def incoming_webhook_endpoint(payload: IncomingWebhookPayload):
+async def incoming_webhook_endpoint(request: Request, payload: IncomingWebhookPayload):
+    # Chỉ chấp nhận gọi nội bộ từ máy chủ/mạng Docker (zalo-bot) hoặc có đúng ZALO_WEBHOOK_SECRET
+    import ipaddress
+    import os
+    expected_secret = (os.getenv("ZALO_WEBHOOK_SECRET") or "").strip()
+    client_host = request.client.host if request.client else ""
+    if expected_secret:
+        provided = (request.headers.get("x-zalo-webhook-secret") or "").strip()
+        if provided != expected_secret:
+            raise HTTPException(status_code=403, detail="Invalid Zalo webhook secret")
+    else:
+        is_internal = client_host in ("127.0.0.1", "::1", "localhost")
+        if not is_internal and client_host:
+            try:
+                ip_obj = ipaddress.ip_address(client_host)
+                is_internal = ip_obj.is_private or ip_obj.is_loopback
+            except ValueError:
+                is_internal = False
+        if not is_internal:
+            raise HTTPException(status_code=403, detail="Webhook chỉ chấp nhận kết nối nội bộ từ zalo-bot")
     db = get_database()
     return await handle_incoming_zalo_webhook(db, payload.model_dump())
 
@@ -301,7 +325,9 @@ async def inbox_stream_endpoint(request: Request, token: str = Query(...)):
             raise HTTPException(status_code=401, detail="Invalid token")
         db = get_database()
         user = await db.users.find_one({"username": username, "is_deleted": {"$ne": True}})
-        if not user or not (user.get("is_admin", False) or user.get("role") == "admin"):
+        if not user or user.get("is_active") is False:
+            raise HTTPException(status_code=403, detail="Tài khoản đã bị vô hiệu hóa")
+        if not (user.get("is_admin", False) or user.get("role") == "admin"):
             raise HTTPException(status_code=403, detail="Admin required")
     except HTTPException:
         raise

@@ -5,7 +5,7 @@ Hệ thống Hỗ trợ Ra quyết định Lộ trình và Quản lý Chiến d�
 
 from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends
 from fastapi.responses import RedirectResponse, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +15,7 @@ import uvicorn
 from app.core.config import settings
 from app.core.database import connect_to_mongo, close_mongo_connection
 from app.api.router import api_router
+from app.services.auth_service import get_current_admin_user
 from app.mcp_server import irs_mcp, build_mcp_asgi_app
 
 mcp_asgi_app = build_mcp_asgi_app()
@@ -128,7 +129,7 @@ async def health():
 
 
 @app.get("/api/cache/stats", tags=["Cache"])
-async def get_cache_stats():
+async def get_cache_stats(current_admin: dict = Depends(get_current_admin_user)):
     """Xem thống kê tỷ lệ trúng cache (hit ratio), số lượng key và dung lượng bộ nhớ đệm"""
     from app.core.cache import (
         distance_matrix_cache,
@@ -151,7 +152,7 @@ async def get_cache_stats():
 
 
 @app.post("/api/cache/clear", tags=["Cache"])
-async def clear_all_caches():
+async def clear_all_caches(current_admin: dict = Depends(get_current_admin_user)):
     """Làm sạch toàn bộ cache hệ thống"""
     from app.core.cache import (
         distance_matrix_cache,

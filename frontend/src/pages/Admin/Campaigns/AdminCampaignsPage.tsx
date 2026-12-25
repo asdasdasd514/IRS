@@ -1688,6 +1688,8 @@ export function AdminCampaignsPage() {
       camp.notes?.toLowerCase().includes(q) ||
       camp.description?.toLowerCase().includes(q) ||
       camp.destinations?.some((d: any) =>
+        d.name?.toLowerCase().includes(q) ||
+        d.address?.toLowerCase().includes(q) ||
         d.school_name?.toLowerCase().includes(q) ||
         d.school?.name?.toLowerCase().includes(q)
       );
@@ -1833,22 +1835,30 @@ export function AdminCampaignsPage() {
       setSelectedAllocationCampaign(null);
       return;
     }
+    // Khi đang chỉnh sửa một chuyến đi đã phân bổ cụ thể (editingTripId != null),
+    // giữ nguyên thông tin điểm dừng & phân công nhân sự của chính chuyến đó (không ghi đè bằng chuyến mới nhất của lộ trình gốc).
+    if (editingTripId) {
+      return;
+    }
     const found = campaigns.find(
       (c) => (c.id || c._id) === selectedAllocationCampaignId
     );
     if (found) {
       setSelectedAllocationCampaign(found);
     }
+    let cancelled = false;
     campaignApi
       .getById(selectedAllocationCampaignId)
       .then((full) => {
-        if (full) {
+        if (!cancelled && full) {
           setSelectedAllocationCampaign(full);
-          setStopAssignments(extractStopAssignments(full));
         }
       })
       .catch((err) => console.error('Error fetching full campaign for allocation:', err));
-  }, [selectedAllocationCampaignId, campaigns]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAllocationCampaignId, campaigns, editingTripId]);
 
   const totalAssignedStaffCount = useMemo(() => {
     const all = new Set<string>();
@@ -5365,18 +5375,20 @@ export function AdminCampaignsPage() {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const camp = viewingAllocatedTrip;
-                    setViewingAllocatedTrip(null);
-                    openAllocationModal(camp);
-                  }}
-                  className="w-9 h-9 rounded-lg bg-[#0f3b7d] hover:bg-[#0c2f64] text-white transition shadow-xs flex items-center justify-center cursor-pointer shrink-0"
-                  title="Chỉnh sửa phân bổ"
-                >
-                  <Edit className="w-4 h-4" />
-                </button>
+                {viewingAllocatedTrip.status !== 'completed' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const camp = viewingAllocatedTrip;
+                      setViewingAllocatedTrip(null);
+                      openAllocationModal(camp);
+                    }}
+                    className="w-9 h-9 rounded-lg bg-[#0f3b7d] hover:bg-[#0c2f64] text-white transition shadow-xs flex items-center justify-center cursor-pointer shrink-0"
+                    title="Chỉnh sửa phân bổ"
+                  >
+                    <Edit className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -23,6 +23,8 @@ export const CreateTripPage: React.FC = () => {
     lng: 0,
     type: 'SCHOOL',
   });
+  const [latText, setLatText] = useState('');
+  const [lngText, setLngText] = useState('');
 
   const createMutation = useMutation({
     mutationFn: (data: CreateTripInput) => tripApi.createTrip(data),
@@ -44,6 +46,8 @@ export const CreateTripPage: React.FC = () => {
       lng: 0,
       type: 'SCHOOL',
     });
+    setLatText('');
+    setLngText('');
   };
 
   const handlePasteGoogleMapsLink = async () => {
@@ -62,6 +66,8 @@ export const CreateTripPage: React.FC = () => {
           lat: result.latitude,
           lng: result.longitude,
         });
+        setLatText(String(result.latitude));
+        setLngText(String(result.longitude));
         
         setLinkInput('');
         alert('Lấy tọa độ thành công!');
@@ -217,13 +223,17 @@ export const CreateTripPage: React.FC = () => {
                 <input
                   type="text"
                   inputMode="decimal"
-                  value={newWaypoint.lat || ''}
+                  value={latText}
                   onChange={(e) => {
                     const value = e.target.value.replace(/,/g, '.');
-                    setNewWaypoint({
-                      ...newWaypoint,
-                      lat: parseFloat(value) || 0,
-                    });
+                    if (/^-?\d*\.?\d*$/.test(value)) {
+                      setLatText(value);
+                      const parsed = parseFloat(value);
+                      setNewWaypoint({
+                        ...newWaypoint,
+                        lat: Number.isFinite(parsed) ? parsed : 0,
+                      });
+                    }
                   }}
                   placeholder="Latitude *"
                   className="px-4 py-2 border border-gray-300 rounded-lg text-sm"
@@ -231,13 +241,17 @@ export const CreateTripPage: React.FC = () => {
                 <input
                   type="text"
                   inputMode="decimal"
-                  value={newWaypoint.lng || ''}
+                  value={lngText}
                   onChange={(e) => {
                     const value = e.target.value.replace(/,/g, '.');
-                    setNewWaypoint({
-                      ...newWaypoint,
-                      lng: parseFloat(value) || 0,
-                    });
+                    if (/^-?\d*\.?\d*$/.test(value)) {
+                      setLngText(value);
+                      const parsed = parseFloat(value);
+                      setNewWaypoint({
+                        ...newWaypoint,
+                        lng: Number.isFinite(parsed) ? parsed : 0,
+                      });
+                    }
                   }}
                   placeholder="Longitude *"
                   className="px-4 py-2 border border-gray-300 rounded-lg text-sm"

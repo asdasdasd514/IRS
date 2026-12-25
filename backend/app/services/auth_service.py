@@ -91,8 +91,15 @@ async def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
         db = get_database()
         if db is None:
             raise credentials_exception
-        user = await db.users.find_one({"username": token_data.username})
-        if user is not None:
+        user = await db.users.find_one({"username": token_data.username, "is_deleted": {"$ne": True}})
+        if user is None:
+            deleted_user = await db.users.find_one({"username": token_data.username, "is_deleted": True})
+            if deleted_user is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Tài khoản đã bị xóa khỏi hệ thống"
+                )
+        else:
             _USER_CACHE[token_data.username] = (now, user)
     if user is None:
         raise credentials_exception
@@ -136,4 +143,19 @@ async def get_current_user_optional(token: Optional[str] = Depends(OAuth2Passwor
         return user
     except Exception:
         return None
+
+
+async def get_current_user_from_header_or_query(
+    token: Optional[str] = None,
+    bearer_token: Optional[str] = Depends(OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)),
+) -> dict:
+    """Chấp nhận JWT từ header Authorization hoặc query ?token=... (dùng cho link tải Excel)."""
+    raw_token = bearer_token or token
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Không thể xác thực thông tin đăng nhập",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return await get_current_user(raw_token)
 

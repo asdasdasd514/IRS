@@ -5,6 +5,7 @@ User Management API - Quản lý tài khoản người dùng (Admin & Staff)
 from typing import List, Optional
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
+import re
 import secrets
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -21,7 +22,8 @@ from app.schemas.auth_schemas import (
 from app.services.auth_service import (
     get_password_hash,
     get_current_admin_user,
-    get_current_user
+    get_current_user,
+    invalidate_user_cache
 )
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -52,7 +54,7 @@ async def list_users(
     is_active: Optional[bool] = Query(None, description="Lọc theo trạng thái hoạt động"),
     search: Optional[str] = Query(None, description="Tìm kiếm theo username, họ tên, email, sđt"),
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
+    limit: int = Query(200, ge=1, le=500),
     current_admin: dict = Depends(get_current_admin_user)
 ):
     """
@@ -67,11 +69,12 @@ async def list_users(
     if is_active is not None:
         query["is_active"] = is_active
     if search:
-        search_regex = {"$regex": search.strip(), "$options": "i"}
+        search_regex = {"$regex": re.escape(search.strip()), "$options": "i"}
         query["$or"] = [
             {"username": search_regex},
             {"full_name": search_regex},
-            {"email": search_regex}
+            {"email": search_regex},
+            {"phone": search_regex}
         ]
 
     cursor = db.users.find(query).sort("created_at", -1).skip(skip).limit(limit)
@@ -293,12 +296,20 @@ async def update_user(
         update_dict["role"] = user_update.role.value
         update_dict["is_admin"] = (user_update.role == UserRole.ADMIN)
 
+    unset_dict = {}
     if user_update.password:
         update_dict["hashed_password"] = get_password_hash(user_update.password)
+        update_dict["pending_password_setup"] = False
+        unset_dict["set_password_token"] = ""
+        unset_dict["set_password_expires_at"] = ""
 
     if update_dict:
         update_dict["updated_at"] = now
-        await db.users.update_one({"id": target_id}, {"$set": update_dict})
+        update_ops: dict = {"$set": update_dict}
+        if unset_dict:
+            update_ops["$unset"] = unset_dict
+        await db.users.update_one({"id": target_id}, update_ops)
+        invalidate_user_cache(user.get("username"))
 
         try:
             from app.services.log_service import log_system_activity
@@ -382,6 +393,7 @@ async def delete_user(
             "updated_at": now
         }}
     )
+    invalidate_user_cache(user.get("username"))
 
     try:
         from app.services.log_service import log_system_activity

@@ -44,8 +44,17 @@ GOOGLE_SCOPES = [
 
 VN_TZ = timezone(timedelta(hours=7))
 
-# Cooldown tránh gọi Google API lặp liên tục khi mở nhiều tab (key -> epoch timestamp)
+# Cooldown & Lock chống đồng bộ Google Form trùng song song theo từng chiến dịch
 _sync_cooldown_map: Dict[str, float] = {}
+_sync_campaign_locks: Dict[str, asyncio.Lock] = {}
+
+
+def _get_campaign_sync_lock(camp_id: str) -> asyncio.Lock:
+    lock = _sync_campaign_locks.get(camp_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _sync_campaign_locks[camp_id] = lock
+    return lock
 
 # Cache danh sách thư mục / form Drive trong 60s để mở thư mục tức thì
 _drive_list_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
@@ -239,6 +248,14 @@ async def disconnect_user_google(db, user_id: str) -> None:
         {"id": user_id},
         {"$unset": {"google_oauth": ""}, "$set": {"updated_at": datetime.now(timezone.utc)}}
     )
+    # Xóa sạch cache thư mục/danh sách Google Drive gắn với user này
+    prefix = f"{user_id}::"
+    for k in list(_drive_folder_cache.keys()):
+        if k.startswith(prefix):
+            _drive_folder_cache.pop(k, None)
+    for k in list(_drive_list_cache.keys()):
+        if k.startswith(prefix) or user_id in k:
+            _drive_list_cache.pop(k, None)
 
 
 async def get_valid_access_token(db, user_id: str) -> Optional[str]:
@@ -284,6 +301,12 @@ async def get_valid_access_token(db, user_id: str) -> Optional[str]:
             resp = await client.post(GOOGLE_OAUTH_TOKEN_URL, data=data)
             if resp.status_code != 200:
                 logger.warning(f"Google token refresh failed for user {user_id}: {resp.status_code} {resp.text}")
+                # Nếu refresh token đã bị thu hồi / hết hạn vĩnh viễn -> đánh dấu connected = False để UI mở lại nút tải Excel & yêu cầu kết nối lại
+                if resp.status_code in (400, 401) and ("invalid_grant" in resp.text.lower() or "unauthorized" in resp.text.lower()):
+                    await db.users.update_one(
+                        {"id": user_id},
+                        {"$set": {"google_oauth.connected": False, "updated_at": datetime.now(timezone.utc)}}
+                    )
                 return None
             token_data = resp.json()
             new_access = token_data.get("access_token")
@@ -430,7 +453,7 @@ async def fetch_form_responses(access_token: str, form_id: str) -> List[Dict[str
             )
             if resp.status_code != 200:
                 logger.warning(f"Google Forms list responses failed: {resp.status_code} {resp.text}")
-                break
+                raise ValueError(f"Google Forms API trả về lỗi {resp.status_code} khi tải phản hồi.")
             payload = resp.json()
             responses.extend(payload.get("responses") or [])
             page_token = payload.get("nextPageToken")
@@ -521,21 +544,26 @@ def _extract_answer_fields(
         tl = title.lower()
         first_val = vals[0]
 
-        if not context_code and ("|" in first_val or "mã chuyến" in tl or "mã điểm trường" in tl):
+        is_context_code_val = (
+            "|" in first_val
+            and len(first_val.split("|")) == 2
+            and all(len(p.strip()) >= 8 and " " not in p.strip() for p in first_val.split("|"))
+        )
+        if not context_code and (is_context_code_val or "mã chuyến" in tl or "mã điểm trường" in tl):
             context_code = first_val
-        elif not school_hint and ("trường" in tl or "school" in tl):
-            school_hint = first_val
         elif not student_name and ("họ và tên" in tl or "họ tên" in tl or "tên học sinh" in tl or tl == "tên" or "name" in tl):
             student_name = first_val
         elif not phone and any(k in tl for k in ["điện thoại", "sđt", "sdt", "phone", "zalo", "liên hệ"]):
             phone = _clean_phone_optional(first_val)
-        elif not grade and any(k in tl for k in ["khối", "lớp", "grade", "class"]):
-            grade = first_val
         elif any(k in tl for k in ["ngành", "major", "nguyện vọng"]):
             for v in vals:
                 for sub in re.split(r"[,;]", v):
                     if sub.strip() and sub.strip() not in majors:
                         majors.append(sub.strip())
+        elif not grade and any(k in tl for k in ["khối", "lớp", "grade", "class"]):
+            grade = first_val
+        elif not school_hint and ("trường" in tl or "school" in tl):
+            school_hint = first_val
         elif not notes and any(k in tl for k in ["ghi chú", "câu hỏi", "thắc mắc", "note"]):
             notes = ", ".join(vals)
 
@@ -623,7 +651,8 @@ async def sync_campaign_google_forms(
     for w in school_wps:
         c_cfg = w.get("custom_survey_config") or {}
         if c_cfg.get("mode") == "google_form" and c_cfg.get("google_form_id"):
-            key = (w.get("id") or "", c_cfg["google_form_id"])
+            s_key = str(w.get("school_id") or w.get("id") or "")
+            key = (s_key, c_cfg["google_form_id"])
             if key not in seen_custom_forms:
                 seen_custom_forms.add(key)
                 sync_targets.append((w, c_cfg))
@@ -631,8 +660,8 @@ async def sync_campaign_google_forms(
     for d in camp.get("destinations") or []:
         c_cfg = d.get("custom_survey_config") or {}
         if c_cfg.get("mode") == "google_form" and c_cfg.get("google_form_id"):
-            d_id = d.get("id") or d.get("school_id") or ""
-            key = (d_id, c_cfg["google_form_id"])
+            s_key = str(d.get("school_id") or d.get("id") or "")
+            key = (s_key, c_cfg["google_form_id"])
             if key not in seen_custom_forms:
                 seen_custom_forms.add(key)
                 sync_targets.append((d, c_cfg))
@@ -640,198 +669,222 @@ async def sync_campaign_google_forms(
     if not sync_targets:
         return {"success": True, "imported": 0, "message": "Chiến dịch chưa gắn Google Form qua tài khoản Google."}
 
-    _sync_cooldown_map[cooldown_key] = now_ts
+    camp_lock = _get_campaign_sync_lock(camp_id)
+    if camp_lock.locked() and not force:
+        return {"success": True, "imported": 0, "skipped_cooldown": True, "message": "Đang có tiến trình đồng bộ khác đang chạy."}
 
-    # Chuẩn bị mốc đầu trên theo giờ VN (23:59:59+07:00)
-    end_cutoff_utc = parse_vn_end_of_day_utc(camp.get("end_date"))
-    global_existing_ids = await _load_all_existing_google_response_ids(db)
+    async with camp_lock:
+        _sync_cooldown_map[cooldown_key] = time.time()
 
-    valid_wp_ids = {w.get("id") for w in school_wps if w.get("id")} | {w.get("school_id") for w in school_wps if w.get("school_id")}
-    for d in camp.get("destinations") or []:
-        if d.get("id"):
-            valid_wp_ids.add(d["id"])
-        if d.get("school_id"):
-            valid_wp_ids.add(d["school_id"])
+        # Chuẩn bị mốc đầu trên theo giờ VN (23:59:59+07:00)
+        end_cutoff_utc = parse_vn_end_of_day_utc(camp.get("end_date"))
+        global_existing_ids = await _load_all_existing_google_response_ids(db)
 
-    valid_trip_ids = {camp_id, trip_id}
-    imported_count = 0
-    skipped_existing = 0
-    skipped_out_of_window = 0
-    skipped_other_campaign = 0
-    now_utc = datetime.now(timezone.utc)
+        valid_wp_ids = {w.get("id") for w in school_wps if w.get("id")} | {w.get("school_id") for w in school_wps if w.get("school_id")}
+        for d in camp.get("destinations") or []:
+            if d.get("id"):
+                valid_wp_ids.add(d["id"])
+            if d.get("school_id"):
+                valid_wp_ids.add(d["school_id"])
 
-    for scope_wp, cfg in sync_targets:
-        form_id = cfg.get("google_form_id")
-        owner_uid = cfg.get("google_owner_user_id") or fallback_user_id
-        if not form_id or not owner_uid:
-            continue
+        valid_trip_ids = {camp_id, trip_id}
+        imported_count = 0
+        skipped_existing = 0
+        skipped_out_of_window = 0
+        skipped_other_campaign = 0
+        sync_errors: List[str] = []
+        now_utc = datetime.now(timezone.utc)
 
-        access_token = await get_valid_access_token(db, owner_uid)
-        if not access_token and fallback_user_id and fallback_user_id != owner_uid:
-            access_token = await get_valid_access_token(db, fallback_user_id)
-        if not access_token:
-            continue
-
-        try:
-            structure = await get_form_structure(access_token, form_id)
-            raw_responses = await fetch_form_responses(access_token, form_id)
-        except Exception as e:
-            logger.warning(f"Google Form sync failed for campaign {camp_id}, form {form_id}: {e}")
-            continue
-
-        include_historical = bool(cfg.get("include_historical_responses", False))
-        sync_since_utc = None if include_historical else parse_iso_utc(cfg.get("google_sync_since"))
-
-        for raw_r in raw_responses:
-            parsed = _extract_answer_fields(raw_r, structure["question_map"])
-            resp_id = parsed["response_id"]
-            if not resp_id:
+        for scope_wp, cfg in sync_targets:
+            form_id = cfg.get("google_form_id")
+            owner_uid = cfg.get("google_owner_user_id") or fallback_user_id
+            if not form_id or not owner_uid:
                 continue
 
-            # LỚP 1: Khóa trùng chéo toàn hệ thống theo google_response_id
-            if resp_id in global_existing_ids:
-                skipped_existing += 1
+            access_token = await get_valid_access_token(db, owner_uid)
+            if not access_token and fallback_user_id and fallback_user_id != owner_uid:
+                access_token = await get_valid_access_token(db, fallback_user_id)
+            if not access_token:
+                sync_errors.append("Phiên Google đã hết hạn hoặc bị thu hồi. Vui lòng kết nối lại Google trong Cài đặt.")
                 continue
-
-            # LỚP 2: Chặn 2 đầu thời gian (UTC+7)
-            sub_dt = parsed["submitted_at"]
-            if sync_since_utc and sub_dt < sync_since_utc:
-                skipped_out_of_window += 1
-                continue
-            if end_cutoff_utc and sub_dt > end_cutoff_utc:
-                skipped_out_of_window += 1
-                continue
-
-            # LỚP 3 & 4 TẦNG ƯU TIÊN PHÂN BỔ ĐIỂM TRƯỜNG
-            target_wp = None
-            target_col = "campaigns"  # Fallback an toàn cấp chiến dịch
-
-            ctx = parsed["context_code"]
-            if ctx and "|" in ctx:
-                p_trip, p_wp = [p.strip() for p in ctx.split("|", 1)]
-                # Nếu Pre-filled thuộc chiến dịch/chuyến đi khác -> bỏ qua
-                if p_trip and p_trip not in valid_trip_ids and p_wp not in valid_wp_ids:
-                    skipped_other_campaign += 1
-                    continue
-                # Tầng 1: Khớp chính xác từ Pre-filled waypoint_id
-                for w in school_wps:
-                    if w.get("id") == p_wp or w.get("school_id") == p_wp:
-                        target_wp = w
-                        target_col = "campaign_waypoints"
-                        break
-                if not target_wp:
-                    for d in camp.get("destinations") or []:
-                        if d.get("id") == p_wp or d.get("school_id") == p_wp:
-                            target_wp = d
-                            target_col = "campaigns"
-                            break
-
-            # Tầng 2: Form riêng của 1 trường HOẶC chiến dịch chỉ có duy nhất 1 trường (kể cả qua nhiều đợt)
-            if not target_wp:
-                unique_school_keys = {w.get("school_id") or w.get("id") for w in school_wps if (w.get("school_id") or w.get("id"))}
-                if scope_wp is not None:
-                    target_wp = scope_wp
-                    target_col = "campaign_waypoints" if any(w.get("id") == scope_wp.get("id") for w in school_wps) else "campaigns"
-                elif len(unique_school_keys) == 1 and school_wps:
-                    target_wp = next((w for w in school_wps if w.get("trip_id") == trip_id), school_wps[-1])
-                    target_col = "campaign_waypoints"
-                elif len(school_wps) == 0 and len(camp.get("destinations") or []) == 1:
-                    target_wp = camp["destinations"][0]
-                    target_col = "campaigns"
-
-            # Tầng 3: Tự dò tên trường trong câu trả lời
-            if not target_wp and parsed["school_hint"]:
-                hint_lower = parsed["school_hint"].lower()
-                for w in school_wps:
-                    w_name = (w.get("name") or "").lower()
-                    if w_name and (hint_lower in w_name or w_name in hint_lower):
-                        target_wp = w
-                        target_col = "campaign_waypoints"
-                        break
-                if not target_wp:
-                    for d in camp.get("destinations") or []:
-                        d_name = (d.get("name") or "").lower()
-                        if d_name and (hint_lower in d_name or d_name in hint_lower):
-                            target_wp = d
-                            target_col = "campaigns"
-                            break
-
-            # Tầng 4: Fallback an toàn cấp chiến dịch (không gắn bừa vào trường số 1)
-            ticket_id = str(uuid.uuid4())
-            wp_id_val = (target_wp.get("id") if target_wp else None) or ""
-            school_id_val = (target_wp.get("school_id") or target_wp.get("id")) if target_wp else None
-            school_name_val = (target_wp.get("name") if target_wp else None) or "Chung chiến dịch"
-
-            ticket_doc = {
-                "id": ticket_id,
-                "google_response_id": resp_id,
-                "waypoint_id": wp_id_val,
-                "school_id": school_id_val,
-                "school_name": school_name_val,
-                "student_name": parsed["student_name"],
-                "phone": parsed["phone"],
-                "grade": parsed["grade"],
-                "interested_majors": parsed["interested_majors"],
-                "answers": parsed["answers"],
-                "notes": parsed["notes"],
-                "source": "GOOGLE_FORM_API",
-                "tickets_collected": 1,
-                "collection_date": sub_dt,
-                "created_at": sub_dt,
-                "is_deleted": False,
-            }
-
-            if target_col == "campaign_waypoints" and wp_id_val:
-                await db.campaign_waypoints.update_one(
-                    {"id": wp_id_val},
-                    {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now_utc}}
-                )
-            else:
-                await db.campaigns.update_one(
-                    {"$or": [{"id": camp_id}, {"_id": camp_id}]},
-                    {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now_utc}}
-                )
-
-            if school_id_val:
-                try:
-                    await increment_school_tickets(db, school_id_val, 1)
-                except Exception as e:
-                    logger.warning(f"Could not increment school tickets for {school_id_val}: {e}")
 
             try:
-                from app.services.zalo_service import enqueue_survey_zalo_message
-                await enqueue_survey_zalo_message(
-                    db=db,
-                    student_name=parsed["student_name"],
-                    phone=parsed["phone"],
-                    campaign_id=camp_id,
-                    source="google_form",
-                )
-            except Exception as ze:
-                logger.warning(f"Zalo enqueue skipped for Google Form {resp_id}: {ze}")
+                structure = await get_form_structure(access_token, form_id)
+                raw_responses = await fetch_form_responses(access_token, form_id)
+            except Exception as e:
+                logger.warning(f"Google Form sync failed for campaign {camp_id}, form {form_id}: {e}")
+                sync_errors.append(str(e))
+                continue
 
-            global_existing_ids.add(resp_id)
-            imported_count += 1
+            include_historical = bool(cfg.get("include_historical_responses", False))
+            sync_since_utc = None if include_historical else parse_iso_utc(cfg.get("google_sync_since"))
 
-    # Cập nhật mốc last_google_sync_at trên campaign
-    await db.campaigns.update_one(
-        {"$or": [{"id": camp_id}, {"_id": camp_id}]},
-        {"$set": {"survey_config.last_google_sync_at": now_utc.isoformat()}}
-    )
+            for raw_r in raw_responses:
+                parsed = _extract_answer_fields(raw_r, structure["question_map"])
+                resp_id = parsed["response_id"]
+                if not resp_id:
+                    continue
 
-    return {
-        "success": True,
-        "imported": imported_count,
-        "skipped_existing": skipped_existing,
-        "skipped_out_of_window": skipped_out_of_window,
-        "skipped_other_campaign": skipped_other_campaign,
-        "last_google_sync_at": now_utc.isoformat(),
-        "message": (
-            f"Đã đồng bộ thêm {imported_count} phiếu mới từ Google Form."
-            if imported_count > 0
-            else "Dữ liệu đã ở trạng thái mới nhất (0 phiếu mới)."
-        ),
-    }
+                # LỚP 1: Khóa trùng chéo toàn hệ thống theo google_response_id
+                if resp_id in global_existing_ids:
+                    skipped_existing += 1
+                    continue
+
+                # LỚP 2: Chặn 2 đầu thời gian (UTC+7)
+                sub_dt = parsed["submitted_at"]
+                if sync_since_utc and sub_dt < sync_since_utc:
+                    skipped_out_of_window += 1
+                    continue
+                if end_cutoff_utc and sub_dt > end_cutoff_utc:
+                    skipped_out_of_window += 1
+                    continue
+
+                # LỚP 3 & 4 TẦNG ƯU TIÊN PHÂN BỔ ĐIỂM TRƯỜNG
+                target_wp = None
+                target_col = "campaigns"  # Fallback an toàn cấp chiến dịch
+
+                ctx = parsed["context_code"]
+                if ctx and "|" in ctx:
+                    p_trip, p_wp = [p.strip() for p in ctx.split("|", 1)]
+                    # Nếu Pre-filled thuộc chiến dịch/chuyến đi khác -> bỏ qua
+                    if p_trip and p_trip not in valid_trip_ids and p_wp not in valid_wp_ids:
+                        skipped_other_campaign += 1
+                        continue
+                    # Tầng 1: Khớp chính xác từ Pre-filled waypoint_id
+                    for w in school_wps:
+                        if w.get("id") == p_wp or w.get("school_id") == p_wp:
+                            target_wp = w
+                            target_col = "campaign_waypoints"
+                            break
+                    if not target_wp:
+                        for d in camp.get("destinations") or []:
+                            if d.get("id") == p_wp or d.get("school_id") == p_wp:
+                                target_wp = d
+                                target_col = "campaigns"
+                                break
+
+                # Tầng 2: Form riêng của 1 trường HOẶC chiến dịch chỉ có duy nhất 1 trường (kể cả qua nhiều đợt)
+                if not target_wp:
+                    unique_school_keys = {w.get("school_id") or w.get("id") for w in school_wps if (w.get("school_id") or w.get("id"))}
+                    if scope_wp is not None:
+                        target_wp = scope_wp
+                        target_col = "campaign_waypoints" if any(w.get("id") == scope_wp.get("id") for w in school_wps) else "campaigns"
+                    elif len(unique_school_keys) == 1 and school_wps:
+                        target_wp = next((w for w in school_wps if w.get("trip_id") == trip_id), school_wps[-1])
+                        target_col = "campaign_waypoints"
+                    elif len(school_wps) == 0 and len(camp.get("destinations") or []) == 1:
+                        target_wp = camp["destinations"][0]
+                        target_col = "campaigns"
+
+                # Tầng 3: Tự dò tên trường trong câu trả lời
+                if not target_wp and parsed["school_hint"]:
+                    hint_lower = parsed["school_hint"].lower()
+                    for w in school_wps:
+                        w_name = (w.get("name") or "").lower()
+                        if w_name and (hint_lower in w_name or w_name in hint_lower):
+                            target_wp = w
+                            target_col = "campaign_waypoints"
+                            break
+                    if not target_wp:
+                        for d in camp.get("destinations") or []:
+                            d_name = (d.get("name") or "").lower()
+                            if d_name and (hint_lower in d_name or d_name in hint_lower):
+                                target_wp = d
+                                target_col = "campaigns"
+                                break
+
+                # Tầng 4: Fallback an toàn cấp chiến dịch (không gắn bừa vào trường số 1)
+                ticket_id = str(uuid.uuid4())
+                wp_id_val = (target_wp.get("id") if target_wp else None) or ""
+                school_id_val = (target_wp.get("school_id") or target_wp.get("id")) if target_wp else None
+                school_name_val = (target_wp.get("name") if target_wp else None) or "Chung chiến dịch"
+
+                ticket_doc = {
+                    "id": ticket_id,
+                    "google_response_id": resp_id,
+                    "waypoint_id": wp_id_val,
+                    "school_id": school_id_val,
+                    "school_name": school_name_val,
+                    "student_name": parsed["student_name"],
+                    "phone": parsed["phone"],
+                    "grade": parsed["grade"],
+                    "interested_majors": parsed["interested_majors"],
+                    "answers": parsed["answers"],
+                    "notes": parsed["notes"],
+                    "source": "GOOGLE_FORM_API",
+                    "tickets_collected": 1,
+                    "collection_date": sub_dt,
+                    "created_at": sub_dt,
+                    "is_deleted": False,
+                }
+
+                if target_col == "campaign_waypoints" and wp_id_val:
+                    await db.campaign_waypoints.update_one(
+                        {"id": wp_id_val},
+                        {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now_utc}}
+                    )
+                else:
+                    await db.campaigns.update_one(
+                        {"$or": [{"id": camp_id}, {"_id": camp_id}]},
+                        {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now_utc}}
+                    )
+
+                if school_id_val:
+                    try:
+                        await increment_school_tickets(db, school_id_val, 1)
+                    except Exception as e:
+                        logger.warning(f"Could not increment school tickets for {school_id_val}: {e}")
+
+                try:
+                    from app.services.zalo_service import enqueue_survey_zalo_message
+                    await enqueue_survey_zalo_message(
+                        db=db,
+                        student_name=parsed["student_name"],
+                        phone=parsed["phone"],
+                        campaign_id=camp_id,
+                        source="google_form",
+                        interested_majors=parsed.get("interested_majors") or [],
+                    )
+                except Exception as ze:
+                    logger.warning(f"Zalo enqueue skipped for Google Form {resp_id}: {ze}")
+
+                global_existing_ids.add(resp_id)
+                imported_count += 1
+
+        if sync_errors and imported_count == 0:
+            return {
+                "success": False,
+                "imported": 0,
+                "errors": sync_errors,
+                "message": f"Đồng bộ Google Form thất bại: {sync_errors[0]}",
+            }
+
+        # Cập nhật mốc last_google_sync_at trên campaign (xử lý an toàn cả khi survey_config đang là None)
+        if isinstance(camp.get("survey_config"), dict):
+            await db.campaigns.update_one(
+                {"$or": [{"id": camp_id}, {"_id": camp_id}]},
+                {"$set": {"survey_config.last_google_sync_at": now_utc.isoformat()}}
+            )
+        else:
+            await db.campaigns.update_one(
+                {"$or": [{"id": camp_id}, {"_id": camp_id}]},
+                {"$set": {"survey_config": {"last_google_sync_at": now_utc.isoformat()}}}
+            )
+
+        return {
+            "success": True,
+            "imported": imported_count,
+            "skipped_existing": skipped_existing,
+            "skipped_out_of_window": skipped_out_of_window,
+            "skipped_other_campaign": skipped_other_campaign,
+            "warnings": sync_errors or None,
+            "last_google_sync_at": now_utc.isoformat(),
+            "message": (
+                f"Đã đồng bộ thêm {imported_count} phiếu mới từ Google Form."
+                if imported_count > 0
+                else "Dữ liệu đã ở trạng thái mới nhất (0 phiếu mới)."
+            ),
+        }
 
 
 async def sync_all_active_google_campaigns(
@@ -901,23 +954,27 @@ async def save_user_export_folder(
 
     if folder_id:
         access_token = await get_valid_access_token(db, user_id)
-        if access_token:
-            client = _get_google_http_client()
-            resp = await client.get(
-                f"{GOOGLE_DRIVE_FILES_URL}/{folder_id}",
-                headers={"Authorization": f"Bearer {access_token}"},
-                params={"fields": "id,name,mimeType,trashed", "supportsAllDrives": "true"},
-            )
-            if resp.status_code == 404:
-                raise ValueError("Không tìm thấy thư mục Google Drive với ID này (hoặc tài khoản Google không có quyền truy cập).")
-            if resp.status_code == 200:
-                meta = resp.json()
-                if meta.get("trashed"):
-                    raise ValueError("Thư mục Google Drive này đang nằm trong thùng rác.")
-                if meta.get("mimeType") != "application/vnd.google-apps.folder":
-                    raise ValueError("ID bạn nhập không phải là thư mục Google Drive.")
-                if not resolved_name:
-                    resolved_name = meta.get("name") or folder_id
+        if not access_token:
+            raise ValueError("Phiên Google đã hết hạn. Vui lòng kết nối lại Google trong Cài đặt trước khi cấu hình thư mục.")
+        client = _get_google_http_client()
+        resp = await client.get(
+            f"{GOOGLE_DRIVE_FILES_URL}/{folder_id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"fields": "id,name,mimeType,trashed", "supportsAllDrives": "true"},
+        )
+        if resp.status_code == 401:
+            raise ValueError("Phiên Google đã hết hạn. Vui lòng kết nối lại Google trong Cài đặt.")
+        if resp.status_code in (400, 403, 404):
+            raise ValueError("Không tìm thấy thư mục Google Drive với ID này hoặc tài khoản Google không có quyền truy cập.")
+        if resp.status_code != 200:
+            raise ValueError(f"Không thể xác minh thư mục Google Drive (lỗi {resp.status_code}).")
+        meta = resp.json()
+        if meta.get("trashed"):
+            raise ValueError("Thư mục Google Drive này đang nằm trong thùng rác.")
+        if meta.get("mimeType") != "application/vnd.google-apps.folder":
+            raise ValueError("ID bạn nhập không phải là thư mục Google Drive.")
+        if not resolved_name:
+            resolved_name = meta.get("name") or folder_id
     else:
         resolved_name = ""
 
@@ -941,11 +998,12 @@ async def save_user_export_folder(
 async def _find_or_create_drive_folder(
     access_token: str,
     folder_name: str,
-    parent_id: Optional[str] = None
+    parent_id: Optional[str] = None,
+    user_id: str = "",
 ) -> str:
     """Tìm thư mục cùng tên trong parent_id; nếu chưa có thì tạo mới."""
     clean_name = (folder_name or "IRS Admissions").strip()[:120]
-    cache_key = f"{parent_id or 'root'}::{clean_name}"
+    cache_key = f"{user_id}::{parent_id or 'root'}::{clean_name}"
     now_ts = time.time()
     cached = _drive_folder_cache.get(cache_key)
     if cached and (now_ts - cached[0] < _DRIVE_FOLDER_CACHE_TTL):
@@ -1001,7 +1059,9 @@ async def _find_or_create_drive_folder(
         if create_resp.status_code == 403:
             raise ValueError("Tài khoản Google chưa được cấp quyền tạo thư mục/file. Vui lòng ngắt kết nối và kết nối lại Google trong Cài đặt.")
         raise ValueError(f"Không thể tạo thư mục trên Google Drive ({create_resp.status_code}): {detail}")
-    return create_resp.json()["id"]
+    new_fid = create_resp.json()["id"]
+    _drive_folder_cache[cache_key] = (now_ts, new_fid)
+    return new_fid
 
 
 def _sanitize_sheet_tab_title(raw: str, fallback: str, used: Set[str]) -> str:
@@ -1070,7 +1130,7 @@ async def export_data_to_google_sheet(
     if configured_folder_id:
         root_folder_id = configured_folder_id
     else:
-        root_folder_id = await _find_or_create_drive_folder(access_token, "IRS Admissions", parent_id="root")
+        root_folder_id = await _find_or_create_drive_folder(access_token, "IRS Admissions", parent_id="root", user_id=user_id)
 
     camp_clean = (campaign_name or "").strip()
     date_clean = (date_label or "").strip()
@@ -1079,7 +1139,7 @@ async def export_data_to_google_sheet(
     else:
         sub_folder_name = camp_clean or date_clean or "Dữ liệu xuất"
 
-    sub_folder_id = await _find_or_create_drive_folder(access_token, sub_folder_name, parent_id=root_folder_id)
+    sub_folder_id = await _find_or_create_drive_folder(access_token, sub_folder_name, parent_id=root_folder_id, user_id=user_id)
 
     client = _get_google_http_client()
     clean_file_name = (file_name or "IRS Export").strip()[:120]
@@ -1225,11 +1285,18 @@ async def export_data_to_google_sheet(
     if setup_resp.status_code != 200:
         raise ValueError(f"Không thể khởi tạo tab Google Sheet ({setup_resp.status_code}): {setup_resp.text}")
 
-    # 3. Ghi toàn bộ dữ liệu cho tất cả các tab trong 1 request
+    # 3. Ghi toàn bộ dữ liệu cho tất cả các tab trong 1 request (giữ nguyên số 0 đầu SĐT khi dùng USER_ENTERED)
+    def _preserve_leading_zero_cell(v: Any) -> Any:
+        if isinstance(v, str):
+            s = v.strip()
+            if re.match(r"^0\d{7,14}$", s):
+                return "'" + s
+        return v
+
     value_data = [
         {
-            "range": f"'{ns['title']}'!A1",
-            "values": ns["rows"],
+            "range": f"'{ns['title'].replace(chr(39), chr(39) * 2)}'!A1",
+            "values": [[_preserve_leading_zero_cell(c) for c in row] for row in ns["rows"]],
         }
         for ns in normalized_sheets
     ]

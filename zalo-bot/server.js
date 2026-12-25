@@ -201,9 +201,13 @@ function startAccountListener(acc, api) {
           }
         }
 
+        const webhookHeaders = { 'Content-Type': 'application/json' };
+        if (process.env.ZALO_WEBHOOK_SECRET) {
+          webhookHeaders['x-zalo-webhook-secret'] = process.env.ZALO_WEBHOOK_SECRET.trim();
+        }
         await fetch(BACKEND_WEBHOOK_URL, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: webhookHeaders,
           body: JSON.stringify({
             account_id: acc.account_id,
             account_uid: String(acc.uid || ''),
@@ -340,6 +344,9 @@ app.post('/accounts/login-qr', async (req, res) => {
   if (prev?.abortQr) {
     try { prev.abortQr(); } catch {}
   }
+  if (prev?.api?.listener) {
+    try { prev.api.listener.stop(); } catch {}
+  }
 
   const acc = {
     account_id: accountId,
@@ -362,11 +369,14 @@ app.post('/accounts/login-qr', async (req, res) => {
   const timeout = setTimeout(() => {
     if (!responded) {
       responded = true;
+      try { acc.abortQr?.(); } catch {}
+      acc.status = 'qr_expired';
+      acc.updated_at = new Date().toISOString();
       qrResolve({ ok: false, error: 'Hết thời gian chờ sinh mã QR từ Zalo.' });
     }
   }, 15000);
 
-  const zalo = new Zalo({ logging: false, selfListen: true });
+  const zalo = new Zalo({ logging: false, selfListen: true, imageMetadataGetter });
   zalo.loginQR({ language: 'vi' }, (event) => {
     if (event?.actions?.abort) {
       acc.abortQr = event.actions.abort;
@@ -554,101 +564,95 @@ app.post('/send', async (req, res) => {
     });
   }
 
-  if (recipient_uid) {
-    let tmpPath = '';
+  let targetUid = recipient_uid ? String(recipient_uid) : '';
+  let resolvedPhone = normalizePhone(phone);
+  let resolvedName = '';
+  let resolvedAvatar = '';
+  let resolvedIsFriend = true;
+
+  if (!targetUid) {
+    if (!resolvedPhone || resolvedPhone.length < 9) {
+      return res.status(400).json({
+        success: false,
+        error_code: 'INVALID_PHONE',
+        detail: 'Số điện thoại không hợp lệ.',
+      });
+    }
     try {
-      if (sticker && sticker.id) {
-        const stRes = await acc.api.sendSticker(
-          { id: Number(sticker.id), cateId: Number(sticker.cateId || 0), type: Number(sticker.type || 0) },
-          String(recipient_uid),
-          ThreadType.User
-        );
-        return res.json({
-          success: true,
-          account_id,
-          phone: normalizePhone(phone),
-          recipient_uid: String(recipient_uid),
-          recipient_name: '',
-          is_friend: true,
-          message_id: stRes?.msgId ? String(stRes.msgId) : null,
+      const user = await acc.api.findUser(resolvedPhone);
+      if (!user || !user.uid) {
+        return res.status(404).json({
+          success: false,
+          error_code: 'USER_NOT_FOUND',
+          detail: `Không tìm thấy tài khoản Zalo cho SĐT ${resolvedPhone}.`,
         });
       }
-
-      let sendRes;
-      const validQuote = quote && quote.msgId && quote.cliMsgId ? quote : undefined;
-      if (file_base64 && file_name) {
-        const cleanName = path.basename(String(file_name)).replace(/[^a-zA-Z0-9._-]/g, '_');
-        tmpPath = path.join(os.tmpdir(), `zalo_${Date.now()}_${cleanName}`);
-        fs.writeFileSync(tmpPath, Buffer.from(String(file_base64), 'base64'));
-        const attachPayload = { msg: String(message || ''), attachments: [tmpPath] };
-        if (validQuote) attachPayload.quote = validQuote;
-        sendRes = await acc.api.sendMessage(
-          attachPayload,
-          String(recipient_uid),
-          ThreadType.User
-        );
-      } else if (validQuote) {
-        sendRes = await acc.api.sendMessage(
-          { msg: String(message || ''), quote: validQuote },
-          String(recipient_uid),
-          ThreadType.User
-        );
-      } else {
-        sendRes = await acc.api.sendMessage(String(message || ''), String(recipient_uid), ThreadType.User);
-      }
-      const sentMsgId = sendRes?.message?.msgId || sendRes?.attachment?.[0]?.msgId || null;
-      return res.json({
-        success: true,
-        account_id,
-        phone: normalizePhone(phone),
-        recipient_uid: String(recipient_uid),
-        recipient_name: '',
-        is_friend: true,
-        message_id: sentMsgId ? String(sentMsgId) : null,
-      });
+      targetUid = String(user.uid);
+      resolvedName = user.display_name || user.zalo_name || '';
+      resolvedAvatar = user.avatar || '';
+      resolvedIsFriend = user.isFr === 1;
     } catch (err) {
       const errMsg = err?.message || String(err);
       return res.status(400).json({
         success: false,
-        error_code: 'SEND_FAILED',
+        error_code: 'FIND_USER_FAILED',
         detail: errMsg,
       });
-    } finally {
-      if (tmpPath && fs.existsSync(tmpPath)) {
-        try { fs.unlinkSync(tmpPath); } catch {}
-      }
     }
   }
 
-  const normPhone = normalizePhone(phone);
-  if (!normPhone || normPhone.length < 9) {
-    return res.status(400).json({
-      success: false,
-      error_code: 'INVALID_PHONE',
-      detail: 'Số điện thoại không hợp lệ.',
-    });
-  }
-
+  let tmpPath = '';
   try {
-    const user = await acc.api.findUser(normPhone);
-    if (!user || !user.uid) {
-      return res.status(404).json({
-        success: false,
-        error_code: 'USER_NOT_FOUND',
-        detail: `Không tìm thấy tài khoản Zalo cho SĐT ${normPhone}.`,
+    if (sticker && sticker.id) {
+      const stRes = await acc.api.sendSticker(
+        { id: Number(sticker.id), cateId: Number(sticker.cateId || 0), type: Number(sticker.type || 0) },
+        targetUid,
+        ThreadType.User
+      );
+      return res.json({
+        success: true,
+        account_id,
+        phone: resolvedPhone,
+        recipient_uid: targetUid,
+        recipient_name: resolvedName,
+        recipient_avatar: resolvedAvatar,
+        is_friend: resolvedIsFriend,
+        message_id: stRes?.msgId ? String(stRes.msgId) : null,
       });
     }
 
-    const sendRes = await acc.api.sendMessage(String(message || ''), user.uid, ThreadType.User);
+    let sendRes;
+    const validQuote = quote && quote.msgId && quote.cliMsgId ? quote : undefined;
+    if (file_base64 && file_name) {
+      const cleanName = path.basename(String(file_name)).replace(/[^a-zA-Z0-9._-]/g, '_');
+      tmpPath = path.join(os.tmpdir(), `zalo_${Date.now()}_${cleanName}`);
+      fs.writeFileSync(tmpPath, Buffer.from(String(file_base64), 'base64'));
+      const attachPayload = { msg: String(message || ''), attachments: [tmpPath] };
+      if (validQuote) attachPayload.quote = validQuote;
+      sendRes = await acc.api.sendMessage(
+        attachPayload,
+        targetUid,
+        ThreadType.User
+      );
+    } else if (validQuote) {
+      sendRes = await acc.api.sendMessage(
+        { msg: String(message || ''), quote: validQuote },
+        targetUid,
+        ThreadType.User
+      );
+    } else {
+      sendRes = await acc.api.sendMessage(String(message || ''), targetUid, ThreadType.User);
+    }
+    const sentMsgId = sendRes?.message?.msgId || sendRes?.attachment?.[0]?.msgId || null;
     return res.json({
       success: true,
       account_id,
-      phone: normPhone,
-      recipient_uid: user.uid,
-      recipient_name: user.display_name || user.zalo_name || '',
-      recipient_avatar: user.avatar || '',
-      is_friend: user.isFr === 1,
-      message_id: sendRes?.message?.msgId || null,
+      phone: resolvedPhone,
+      recipient_uid: targetUid,
+      recipient_name: resolvedName,
+      recipient_avatar: resolvedAvatar,
+      is_friend: resolvedIsFriend,
+      message_id: sentMsgId ? String(sentMsgId) : null,
     });
   } catch (err) {
     const errMsg = err?.message || String(err);
@@ -665,6 +669,10 @@ app.post('/send', async (req, res) => {
       error_code: 'SEND_FAILED',
       detail: errMsg,
     });
+  } finally {
+    if (tmpPath && fs.existsSync(tmpPath)) {
+      try { fs.unlinkSync(tmpPath); } catch {}
+    }
   }
 });
 

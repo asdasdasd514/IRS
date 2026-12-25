@@ -270,20 +270,25 @@ export function AdminLocationsPage() {
       return;
     }
 
+    // Khi sửa: gửi chuỗi rỗng "" thay vì undefined để backend có thể xóa trắng các trường tùy chọn
+    const optVal = (v: string) => {
+      const trimmed = v.trim();
+      return editingSchool ? trimmed : (trimmed || undefined);
+    };
     const payload = {
       location_type: formData.location_type,
       name: formData.name.trim(),
-      code: formData.code.trim() || undefined,
-      address: formData.address.trim() || undefined,
+      code: optVal(formData.code),
+      address: optVal(formData.address),
       lat: parseFloat(formData.lat),
       lng: parseFloat(formData.lng),
-      contact_phone: formData.contact_phone.trim() || undefined,
-      contact_email: formData.contact_email.trim() || undefined,
-      principal_name: formData.principal_name.trim() || undefined,
-      vice_principal_name: formData.vice_principal_name.trim() || undefined,
-      website: formData.website.trim() || undefined,
-      facebook: formData.facebook.trim() || undefined,
-      notes: formData.notes.trim() || undefined,
+      contact_phone: optVal(formData.contact_phone),
+      contact_email: optVal(formData.contact_email),
+      principal_name: optVal(formData.principal_name),
+      vice_principal_name: optVal(formData.vice_principal_name),
+      website: optVal(formData.website),
+      facebook: optVal(formData.facebook),
+      notes: optVal(formData.notes),
     };
 
     try {
@@ -677,7 +682,7 @@ export function AdminLocationsPage() {
                     )}
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <div className="grid grid-cols-3 gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => setSelectedSchoolForDetail(s)}
@@ -691,6 +696,13 @@ export function AdminLocationsPage() {
                     className="py-2 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold text-center transition cursor-pointer"
                   >
                     Sửa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSchool(s)}
+                    className="py-2 px-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-bold text-center transition cursor-pointer"
+                  >
+                    Xóa
                   </button>
                 </div>
               </div>

@@ -19,9 +19,13 @@ import {
 } from 'lucide-react';
 import { dashboardApi, campaignApi, visitApi } from '../../../services/api';
 import { AnimatedCounter } from '../../../components/common/AnimatedCounter';
+import { useAppStore } from '../../../store/useAppStore';
 
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAppStore();
+  const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
+  const campaignsTarget = isAdmin ? '/admin/campaigns' : '/staff/campaigns';
   const [hoveredMajor, setHoveredMajor] = useState<string | null>(null);
   const [trendPeriod, setTrendPeriod] = useState<'day' | 'month' | 'year'>('day');
 
@@ -611,7 +615,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => navigate('/admin/campaigns?tab=assignment')}
+                    onClick={() => navigate(isAdmin ? '/admin/campaigns?tab=assignment' : '/staff/campaigns')}
                     className="text-xs font-bold text-amber-700 hover:text-amber-900 transition cursor-pointer"
                   >
                     Xem tất cả
@@ -627,9 +631,11 @@ export const AdminDashboardPage: React.FC = () => {
                       key={camp.id || camp._id}
                       onClick={() =>
                         navigate(
-                          targetTripId
-                            ? `/admin/campaigns?tab=assignment&editTripId=${encodeURIComponent(String(targetTripId))}`
-                            : '/admin/campaigns?tab=assignment'
+                          isAdmin
+                            ? (targetTripId
+                                ? `/admin/campaigns?tab=assignment&editTripId=${encodeURIComponent(String(targetTripId))}`
+                                : '/admin/campaigns?tab=assignment')
+                            : '/staff/campaigns'
                         )
                       }
                       className="py-2.5 px-1.5 rounded-lg hover:bg-amber-50/50 transition-colors cursor-pointer group flex items-center justify-between gap-2"
@@ -678,7 +684,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => navigate('/admin/campaigns')}
+                    onClick={() => navigate(campaignsTarget)}
                     className="text-xs font-bold text-blue-700 hover:text-blue-900 transition cursor-pointer"
                   >
                     Xem tất cả
@@ -690,21 +696,23 @@ export const AdminDashboardPage: React.FC = () => {
               {runningCampaigns.length === 0 ? (
                 <div className="flex flex-col items-center justify-center min-h-[236px] text-center text-slate-400">
                   <p className="text-xs font-semibold text-slate-500 mb-2.5">Chưa có chiến dịch</p>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/admin/campaigns')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold rounded-lg shadow-xs transition cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Phân bổ chiến dịch</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/admin/campaigns')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold rounded-lg shadow-xs transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Phân bổ chiến dịch</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100 mt-2 min-h-[236px]">
                   {runningCampaigns.slice(0, 4).map((camp: any) => (
                     <div
                       key={camp.id || camp._id}
-                      onClick={() => navigate('/admin/campaigns')}
+                      onClick={() => navigate(campaignsTarget)}
                       className="py-2.5 px-1.5 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer group flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0 flex-1">
@@ -729,10 +737,10 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
               <button
                 type="button"
-                onClick={() => navigate('/admin/campaigns')}
+                onClick={() => navigate(campaignsTarget)}
                 className="text-blue-700 font-bold hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>Điều phối toàn bộ đoàn xe</span>
+                <span>{isAdmin ? 'Điều phối toàn bộ đoàn xe' : 'Xem chuyến đi triển khai'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -752,7 +760,7 @@ export const AdminDashboardPage: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => navigate('/admin/campaigns')}
+                  onClick={() => navigate(campaignsTarget)}
                   className="text-xs font-bold text-blue-700 hover:text-blue-900 transition cursor-pointer shrink-0"
                 >
                   Xem tất cả
@@ -774,7 +782,7 @@ export const AdminDashboardPage: React.FC = () => {
                     return (
                       <div
                         key={camp.id || camp._id}
-                        onClick={() => navigate('/admin/campaigns')}
+                        onClick={() => navigate(campaignsTarget)}
                         className="py-2.5 px-1.5 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer group flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0 flex-1">

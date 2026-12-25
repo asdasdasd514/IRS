@@ -18,8 +18,10 @@ from app.schemas.auth_schemas import (
 from app.services.auth_service import (
     authenticate_user,
     create_access_token,
+    get_current_admin_user,
     get_current_user,
     get_password_hash,
+    invalidate_user_cache,
     verify_password
 )
 
@@ -96,10 +98,12 @@ async def login(
 
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
-async def register(register_data: RegisterRequest):
+async def register(
+    register_data: RegisterRequest,
+    current_admin: dict = Depends(get_current_admin_user)
+):
     """
-    Đăng ký tài khoản người dùng mới (IRS).
-    Hỗ trợ phân quyền (Admin / Staff) và tự động tạo mã JWT Access Token.
+    Tạo tài khoản mới (Chỉ Quản trị viên; đã khóa đăng ký công khai).
     """
     db = get_database()
     if db is None:
@@ -205,6 +209,7 @@ async def change_password(
             "updated_at": now
         }}
     )
+    invalidate_user_cache(current_user.get("username"))
 
     try:
         from app.services.log_service import log_system_activity
@@ -265,6 +270,7 @@ async def update_profile(
     if update_fields:
         update_fields["updated_at"] = now
         await db.users.update_one({"id": current_user["id"]}, {"$set": update_fields})
+        invalidate_user_cache(current_user.get("username"))
 
     updated_user = await db.users.find_one({"id": current_user["id"]})
     return updated_user
@@ -335,4 +341,5 @@ async def set_password_by_token(payload: SetPasswordByTokenRequest):
             },
         },
     )
+    invalidate_user_cache(user.get("username"))
     return {"message": "Đặt mật khẩu thành công! Bạn có thể đăng nhập ngay."}

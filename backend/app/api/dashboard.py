@@ -38,11 +38,11 @@ async def get_dashboard_stats(
             clean_cid = val
 
     try:
-        # 1. Thiết lập bộ lọc truy vấn
-        school_filter: Dict[str, Any] = {"is_deleted": False}
-        campaign_filter: Dict[str, Any] = {"is_deleted": False}
-        trip_filter: Dict[str, Any] = {"is_deleted": False}
-        waypoint_filter: Dict[str, Any] = {"is_deleted": False}
+        # 1. Thiết lập bộ lọc truy vấn (dùng $ne: True để tương thích cả bản ghi cũ thiếu is_deleted)
+        school_filter: Dict[str, Any] = {"is_deleted": {"$ne": True}}
+        campaign_filter: Dict[str, Any] = {"is_deleted": {"$ne": True}}
+        trip_filter: Dict[str, Any] = {"is_deleted": {"$ne": True}}
+        waypoint_filter: Dict[str, Any] = {"is_deleted": {"$ne": True}}
 
         if clean_cid:
             campaign_filter["$or"] = [{"id": clean_cid}, {"_id": clean_cid}]
@@ -56,20 +56,32 @@ async def get_dashboard_stats(
         waypoints = await db.campaign_waypoints.find(waypoint_filter).to_list(length=2000)
 
         # 3. Tính toán KPI Điểm trường (Schools)
-        total_schools_count = len(schools)
+        if clean_cid:
+            camp_school_ids = set()
+            for wp in waypoints:
+                if str(wp.get("type") or "SCHOOL").upper() != "REST_STOP":
+                    camp_school_ids.add(str(wp.get("school_id") or wp.get("id")))
+            for c in campaigns:
+                for d in (c.get("destinations") or []):
+                    if str(d.get("type") or "SCHOOL").upper() != "REST_STOP":
+                        camp_school_ids.add(str(d.get("school_id") or d.get("id") or d.get("name")))
+            total_schools_count = len(camp_school_ids)
+        else:
+            total_schools_count = len(schools)
 
-        # Tập hợp các trường đã ghé thăm (từ check-in thực tế hoặc total_visits > 0)
+        # Tập hợp các trường đã ghé thăm (từ check-in thực tế hoặc total_visits > 0 khi không lọc theo chiến dịch)
         visited_school_ids = set()
         for wp in waypoints:
             if wp.get("is_visited") or wp.get("visited_at") or wp.get("status") == "visited":
-                sid = wp.get("school_id")
+                sid = wp.get("school_id") or wp.get("id")
                 if sid:
                     visited_school_ids.add(str(sid))
 
-        for s in schools:
-            if (s.get("total_visits") or 0) > 0 or s.get("last_visited_at"):
-                sid = s.get("id") or str(s.get("_id"))
-                visited_school_ids.add(str(sid))
+        if not clean_cid:
+            for s in schools:
+                if (s.get("total_visits") or 0) > 0 or s.get("last_visited_at"):
+                    sid = s.get("id") or str(s.get("_id"))
+                    visited_school_ids.add(str(sid))
 
         visited_schools_count = len(visited_school_ids)
 
@@ -99,14 +111,18 @@ async def get_dashboard_stats(
                             seen_dash_ticket_ids.add(tid)
                         extracted_tickets.append(t)
 
-        total_tickets_on_schools = sum((s.get("total_tickets") or 0) for s in schools)
-        total_surveys_count = max(len(extracted_tickets), total_tickets_on_schools)
+        if clean_cid:
+            total_surveys_count = len(extracted_tickets)
+        else:
+            total_tickets_on_schools = sum((s.get("total_tickets") or 0) for s in schools)
+            total_surveys_count = max(len(extracted_tickets), total_tickets_on_schools)
 
-        # 5. Đoàn xe & Chiến dịch
-        total_campaigns_count = len(campaigns)
+        # 5. Đoàn xe & Chiến dịch (loại bỏ các bản ghi clone nội bộ is_allocation_instance khỏi bộ đếm & danh sách hiển thị)
+        visible_campaigns = [c for c in campaigns if not c.get("is_allocation_instance")]
+        total_campaigns_count = len(visible_campaigns)
         # Số chiến dịch đang triển khai thực tế
         in_progress_campaigns_count = sum(
-            1 for c in campaigns if str(c.get("status", "")).lower() in ["assigned", "in_progress", "active", "ongoing", "deployed"]
+            1 for c in visible_campaigns if str(c.get("status", "")).lower() in ["assigned", "in_progress", "active", "ongoing", "deployed"]
         )
         active_bus_crews_count = sum(
             1 for t in trips if str(t.get("status", "")).lower() in ["assigned", "in_progress", "active", "ongoing", "deployed"]
@@ -117,12 +133,16 @@ async def get_dashboard_stats(
         if total_distance == 0:
             total_distance = sum(float(c.get("estimated_distance_km") or 0) for c in campaigns)
 
-        # 6b. Tài khoản người dùng hệ thống & Báo cáo thực địa
-        total_users_count = await db.users.count_documents({})
-        total_staff_count = await db.users.count_documents({"role": "staff"})
+        # 6b. Tài khoản người dùng hệ thống đang hoạt động (loại trừ xóa mềm & bị khóa) & Báo cáo thực địa
+        active_user_q = {"is_deleted": {"$ne": True}, "is_active": {"$ne": False}}
+        total_users_count = await db.users.count_documents(active_user_q)
+        total_staff_count = await db.users.count_documents({**active_user_q, "role": "staff"})
         if total_staff_count == 0:
             total_staff_count = total_users_count
-        total_reports_count = await db.trip_reports.count_documents({"is_deleted": False})
+        report_filter: Dict[str, Any] = {"is_deleted": {"$ne": True}}
+        if clean_cid:
+            report_filter["campaign_id"] = clean_cid
+        total_reports_count = await db.trip_reports.count_documents(report_filter)
 
         # 7. Phân tích Ngành học (Top Majors) từ phiếu khảo sát thực tế
         major_counter: Dict[str, int] = {}
@@ -360,7 +380,7 @@ async def get_dashboard_stats(
         active_statuses = {"assigned", "in_progress", "active", "ongoing", "deployed"}
         inactive_statuses = {"completed", "cancelled", "archived", "closed", "draft"}
         sorted_campaigns = sorted(
-            campaigns,
+            visible_campaigns,
             key=lambda x: str(x.get("start_date") or x.get("created_at") or ""),
             reverse=True
         )

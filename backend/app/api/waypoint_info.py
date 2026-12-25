@@ -7,9 +7,10 @@ Tách bạch hoàn toàn:
 """
 
 from fastapi import APIRouter, HTTPException, status, Query, Depends
-from app.services.auth_service import get_current_admin_user
+from app.services.auth_service import get_current_admin_user, get_current_user
 from typing import List, Optional
 from datetime import datetime, timezone, timedelta
+import re
 import uuid
 
 from app.core.database import get_database
@@ -94,7 +95,8 @@ async def list_waypoints(
     type: Optional[WaypointType] = Query(None, description="Lọc theo loại điểm dừng"),
     search: Optional[str] = Query(None, description="Tìm kiếm theo tên trường hoặc địa chỉ"),
     skip: int = Query(0, ge=0),
-    limit: int = Query(200, ge=1, le=1000)
+    limit: int = Query(200, ge=1, le=1000),
+    current_user: dict = Depends(get_current_user),
 ):
     """Lấy danh sách các điểm dừng / POI trên bản đồ"""
     db = get_database()
@@ -104,7 +106,7 @@ async def list_waypoints(
     if type:
         query["type"] = type.value if hasattr(type, "value") else str(type)
     if search:
-        search_regex = {"$regex": search.strip(), "$options": "i"}
+        search_regex = {"$regex": re.escape(search.strip()), "$options": "i"}
         query["$or"] = [
             {"name": search_regex},
             {"address": search_regex},
@@ -117,7 +119,10 @@ async def list_waypoints(
 
 
 @router.post("", response_model=WaypointResponse, status_code=status.HTTP_201_CREATED)
-async def create_waypoint(waypoint_data: WaypointCreate):
+async def create_waypoint(
+    waypoint_data: WaypointCreate,
+    current_admin: dict = Depends(get_current_admin_user),
+):
     """Thêm địa điểm / điểm dừng mới trên bản đồ"""
     db = get_database()
     wp_id = str(uuid.uuid4())
@@ -155,7 +160,10 @@ async def create_waypoint(waypoint_data: WaypointCreate):
 
 
 @router.get("/{waypoint_id}", response_model=WaypointResponse)
-async def get_waypoint_by_id(waypoint_id: str):
+async def get_waypoint_by_id(
+    waypoint_id: str,
+    current_user: dict = Depends(get_current_user),
+):
     """Lấy thông tin điểm dừng theo ID (hỗ trợ cả id, school_id, hoặc code)"""
     db = get_database()
     wp, _ = await find_any_point(db, waypoint_id)
@@ -165,7 +173,11 @@ async def get_waypoint_by_id(waypoint_id: str):
 
 
 @router.patch("/{waypoint_id}", response_model=WaypointResponse)
-async def update_waypoint(waypoint_id: str, waypoint_data: WaypointUpdate):
+async def update_waypoint(
+    waypoint_id: str,
+    waypoint_data: WaypointUpdate,
+    current_admin: dict = Depends(get_current_admin_user),
+):
     """Cập nhật tọa độ, tên hoặc ghi chú của điểm dừng"""
     db = get_database()
     wp = await db.waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}})
@@ -185,7 +197,10 @@ async def update_waypoint(waypoint_id: str, waypoint_data: WaypointUpdate):
 
 
 @router.delete("/{waypoint_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_waypoint(waypoint_id: str):
+async def delete_waypoint(
+    waypoint_id: str,
+    current_admin: dict = Depends(get_current_admin_user),
+):
     """Xóa mềm điểm dừng trên bản đồ"""
     db = get_database()
     now = datetime.now(timezone.utc)
@@ -202,7 +217,10 @@ async def delete_waypoint(waypoint_id: str):
 # ==================== 2. THÔNG TIN CHI TIẾT TRƯỜNG HỌC (TỪ SCHOOLS) ====================
 
 @router.get("/{waypoint_id}/detail", response_model=WaypointDetailResponse | None)
-async def get_waypoint_detail(waypoint_id: str):
+async def get_waypoint_detail(
+    waypoint_id: str,
+    current_user: dict = Depends(get_current_user),
+):
     """
     Xem chi tiết thông tin trường học:
     Truy vấn trực tiếp từ bảng `schools` theo `school_id` của điểm dừng.
@@ -296,13 +314,16 @@ async def update_waypoint_detail(
         col = db.campaign_waypoints if is_cw else db.waypoints
         await col.update_one({"id": waypoint_id}, {"$set": {"notes": update_dict["notes"]}})
 
-    return await get_waypoint_detail(waypoint_id)
+    return await get_waypoint_detail(waypoint_id, current_user=current_admin)
 
 
 # ==================== 3. LỊCH SỬ GHÉ THĂM (VISIT LOGS) ====================
 
 @router.get("/{waypoint_id}/visit-logs", response_model=List[VisitLogResponse])
-async def get_visit_logs(waypoint_id: str):
+async def get_visit_logs(
+    waypoint_id: str,
+    current_user: dict = Depends(get_current_user),
+):
     """
     Lấy danh sách nhật ký ghé thăm của trường qua TẤT CẢ các chuyến đi:
     Hiển thị rõ ràng: Ngày ghé, Giờ tới, Mã chuyến đi (trip_code), Tên chuyến đi (trip_name),
@@ -443,7 +464,11 @@ async def get_visit_logs(waypoint_id: str):
 
 
 @router.post("/{waypoint_id}/visit-logs", response_model=VisitLogResponse, status_code=status.HTTP_201_CREATED)
-async def create_visit_log(waypoint_id: str, log_data: VisitLogCreate):
+async def create_visit_log(
+    waypoint_id: str,
+    log_data: VisitLogCreate,
+    current_user: dict = Depends(get_current_user),
+):
     """Thêm nhật ký ghé thăm mới vào điểm dừng ($push)"""
     db = get_database()
     wp, is_cw = await find_any_point(db, waypoint_id)
@@ -526,7 +551,10 @@ async def delete_visit_log(log_id: str, current_admin: dict = Depends(get_curren
 # ==================== 4. PHIẾU THU THÔNG TIN (TICKETS) ====================
 
 @router.get("/{waypoint_id}/tickets", response_model=List[TicketResponse])
-async def get_tickets(waypoint_id: str):
+async def get_tickets(
+    waypoint_id: str,
+    current_user: dict = Depends(get_current_user),
+):
     """Lấy danh sách phiếu thu của điểm dừng và lịch sử phiếu của trường học từ trước tới nay"""
     db = get_database()
     wp, _ = await find_any_point(db, waypoint_id)
@@ -604,7 +632,11 @@ async def get_tickets(waypoint_id: str):
 
 
 @router.post("/{waypoint_id}/tickets", response_model=TicketResponse, status_code=status.HTTP_201_CREATED)
-async def create_ticket(waypoint_id: str, ticket_data: TicketCreate):
+async def create_ticket(
+    waypoint_id: str,
+    ticket_data: TicketCreate,
+    current_user: dict = Depends(get_current_user),
+):
     """Thêm phiếu thu mới vào điểm dừng ($push)"""
     db = get_database()
     wp, is_cw = await find_any_point(db, waypoint_id)

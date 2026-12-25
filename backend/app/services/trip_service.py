@@ -620,6 +620,36 @@ class TripService:
             if reloaded:
                 updated_wp = reloaded
 
+        # Đồng bộ ngược lại vào admission_trips.destinations để giao diện danh sách luôn khớp
+        if updated_wp and updated_wp.get("trip_id"):
+            t_id = updated_wp["trip_id"]
+            trip_doc = await db.admission_trips.find_one({"id": t_id, "is_deleted": {"$ne": True}})
+            if trip_doc and isinstance(trip_doc.get("destinations"), list):
+                dests = list(trip_doc["destinations"])
+                changed = False
+                for d in dests:
+                    if (
+                        d.get("id") == waypoint_id
+                        or (updated_wp.get("school_id") and d.get("school_id") == updated_wp.get("school_id"))
+                    ):
+                        for sync_k in (
+                            "name", "address", "lat", "lng", "notes", "type",
+                            "visit_order", "priority", "preferred_visit_time",
+                            "visit_duration_minutes", "estimated_arrival_time",
+                            "departure_time", "is_visited",
+                        ):
+                            if sync_k in updated_wp and updated_wp[sync_k] is not None:
+                                d[sync_k] = updated_wp[sync_k]
+                        changed = True
+                        break
+                if changed:
+                    if "visit_order" in update_dict:
+                        dests.sort(key=lambda x: x.get("visit_order") if x.get("visit_order") is not None else 9999)
+                    await db.admission_trips.update_one(
+                        {"id": t_id},
+                        {"$set": {"destinations": dests, "updated_at": now}}
+                    )
+
         # Ghi nhật ký hệ thống: Cập nhật điểm dừng
         try:
             if updated_wp:
@@ -661,7 +691,29 @@ class TripService:
             )
         api_response_cache.clear()
         if wp_to_delete and wp_to_delete.get("trip_id"):
-            await self.recalculate_trip_schedule(db, wp_to_delete["trip_id"])
+            t_id = wp_to_delete["trip_id"]
+            # Xóa khỏi admission_trips.destinations để không bị hiện lại hoặc hồi sinh khi tải lại chuyến đi
+            trip_doc = await db.admission_trips.find_one({"id": t_id, "is_deleted": {"$ne": True}})
+            if trip_doc and isinstance(trip_doc.get("destinations"), list):
+                wp_sid = wp_to_delete.get("school_id")
+                wp_name = wp_to_delete.get("name")
+                new_dests = []
+                removed = False
+                for d in trip_doc["destinations"]:
+                    if not removed and (
+                        d.get("id") == waypoint_id
+                        or (wp_sid and d.get("school_id") == wp_sid)
+                        or (not d.get("id") and wp_name and d.get("name") == wp_name)
+                    ):
+                        removed = True
+                        continue
+                    new_dests.append(d)
+                if removed:
+                    await db.admission_trips.update_one(
+                        {"id": t_id},
+                        {"$set": {"destinations": new_dests, "updated_at": now}}
+                    )
+            await self.recalculate_trip_schedule(db, t_id)
 
         # Ghi nhật ký hệ thống: Xóa điểm dừng
         try:

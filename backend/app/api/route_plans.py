@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.database import get_database
 from app.schemas import RoutePlanCreate, RoutePlanResponse
-from app.services.auth_service import get_current_user
+from app.services.auth_service import get_current_user, get_current_admin_user
 
 router = APIRouter(prefix="/route-plans", tags=["Route Plans"])
 
@@ -53,7 +53,7 @@ async def get_route_plan(
 @router.post("", response_model=RoutePlanResponse, status_code=status.HTTP_201_CREATED)
 async def create_route_plan(
     plan_data: RoutePlanCreate,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """Lưu một kế hoạch lộ trình mới"""
     db = get_database()
@@ -75,7 +75,7 @@ async def create_route_plan(
 @router.delete("/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_route_plan(
     plan_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """Xóa mềm kế hoạch định tuyến"""
     db = get_database()

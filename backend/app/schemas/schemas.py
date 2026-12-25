@@ -70,6 +70,9 @@ class TripTeamMember(BaseModel):
 class TripTeam(BaseModel):
     leader_name: Optional[str] = None
     leader_phone: Optional[str] = None
+    deputy_leader_name: Optional[str] = None
+    driver_name: Optional[str] = None
+    driver_phone: Optional[str] = None
     members_count: int = 1
     members: List[Union[TripTeamMember, str]] = []
     stop_assignments: Optional[dict] = None
@@ -276,7 +279,10 @@ class WaypointBase(BaseModel):
 
 
 class WaypointCreate(WaypointBase):
-    pass
+    visit_order: Optional[int] = None
+    priority: Optional[int] = None
+    preferred_visit_time: Optional[str] = None
+    visit_duration_minutes: Optional[int] = None
 
 
 class WaypointUpdate(BaseModel):
@@ -291,6 +297,11 @@ class WaypointUpdate(BaseModel):
     contact_email: Optional[str] = None
     type: Optional[WaypointType] = None
     notes: Optional[str] = None
+    visit_order: Optional[int] = None
+    priority: Optional[int] = None
+    preferred_visit_time: Optional[str] = None
+    visit_duration_minutes: Optional[int] = None
+    is_visited: Optional[bool] = None
 
 
 class WaypointResponse(WaypointBase):
@@ -546,11 +557,13 @@ class ReportResponse(BaseModel):
     trip_name: Optional[str] = None
     leader_name: Optional[str] = None
     campaign_id: Optional[str] = None
+    campaign_name: Optional[str] = None
     status: Optional[str] = None
     trip_status: Optional[str] = None
     trip_created_at: Optional[datetime] = None
     start_point: Optional[dict] = None
     assigned_staff: Optional[List[dict]] = None
+    staff_ticket_stats: Optional[List[dict]] = None
     report_content: str
     total_schools: int = 0
     schools_visited: int = 0
@@ -583,7 +596,11 @@ class ReportResponse(BaseModel):
 class ReportListResponse(BaseModel):
     id: str
     trip_id: str
+    trip_code: Optional[str] = None
+    leader_name: Optional[str] = None
     campaign_id: Optional[str] = None
+    campaign_name: Optional[str] = None
+    campaign_code: Optional[str] = None
     trip_name: str
     total_schools: int = 0
     schools_visited: int = 0

@@ -4,8 +4,9 @@ Lưu trữ TRỰC TIẾP bên trong hồ sơ Trường học (collection 'school
 Thay vì tách bảng riêng biệt, bảo toàn lịch sử thực địa tích lũy theo từng điểm trường đối tác.
 """
 
+import re
 import uuid
-from datetime import datetime, timezone, timedelta, timedelta
+from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any
 import io
 import openpyxl
@@ -15,7 +16,7 @@ from openpyxl.utils import get_column_letter
 from fastapi import APIRouter, HTTPException, Query, status, Response, Depends
 from pydantic import BaseModel, Field
 from app.core.database import get_database
-from app.services.auth_service import get_current_user
+from app.services.auth_service import get_current_user, get_current_user_from_header_or_query
 
 router = APIRouter(prefix="/notes", tags=["Field Notes"])
 
@@ -88,7 +89,7 @@ async def _get_all_embedded_notes(db) -> List[Dict[str, Any]]:
             note_item = {
                 "id": fn.get("id") or str(uuid.uuid4()),
                 "school_id": s_id,
-                "school_name": s_name,
+                "school_name": fn.get("school_name") or s_name,
                 "trip_id": fn.get("trip_id"),
                 "trip_name": fn.get("trip_name") or "Chuyến đi",
                 "campaign_id": fn.get("campaign_id"),
@@ -96,12 +97,41 @@ async def _get_all_embedded_notes(db) -> List[Dict[str, Any]]:
                 "waypoint_id": fn.get("waypoint_id"),
                 "category": raw_cat,
                 "content": fn.get("content", "").strip(),
+                "author_id": fn.get("author_id"),
                 "author_name": fn.get("author_name") or "Cán bộ tuyển sinh",
                 "created_at": c_at_str,
                 "updated_at": u_at_str,
                 "is_deleted": False
             }
             all_notes.append(note_item)
+
+    # Đọc thêm các ghi chú độc lập (không gắn trường có sẵn) từ collection field_notes để không tạo trường ảo
+    standalone_cursor = db.field_notes.find({"is_deleted": {"$ne": True}})
+    async for fn in standalone_cursor:
+        c_at = fn.get("created_at")
+        c_at_str = c_at.isoformat() if isinstance(c_at, datetime) else (str(c_at) if c_at else datetime.now(timezone.utc).isoformat())
+        u_at = fn.get("updated_at")
+        u_at_str = u_at.isoformat() if isinstance(u_at, datetime) else (str(u_at) if u_at else c_at_str)
+        raw_cat = fn.get("category") or "Ghi chú"
+        if raw_cat not in ["Tiềm năng", "Lưu ý", "Ghi chú"]:
+            raw_cat = "Ghi chú"
+        all_notes.append({
+            "id": fn.get("id") or str(fn.get("_id")),
+            "school_id": fn.get("school_id"),
+            "school_name": fn.get("school_name") or "Điểm trường thực địa",
+            "trip_id": fn.get("trip_id"),
+            "trip_name": fn.get("trip_name") or "Chuyến đi",
+            "campaign_id": fn.get("campaign_id"),
+            "campaign_name": fn.get("campaign_name") or "Chiến dịch tuyển sinh",
+            "waypoint_id": fn.get("waypoint_id"),
+            "category": raw_cat,
+            "content": str(fn.get("content") or "").strip(),
+            "author_id": fn.get("author_id"),
+            "author_name": fn.get("author_name") or "Cán bộ tuyển sinh",
+            "created_at": c_at_str,
+            "updated_at": u_at_str,
+            "is_deleted": False,
+        })
 
     # Sắp xếp mới nhất lên đầu
     all_notes.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
@@ -116,7 +146,8 @@ async def get_all_notes(
     category: Optional[str] = None,
     search: Optional[str] = None,
     limit: int = 100,
-    page: int = 1
+    page: int = 1,
+    current_user: dict = Depends(get_current_user),
 ):
     """Lấy danh sách ghi chú thực địa (được đọc trực tiếp từ hồ sơ các trường học)"""
     db = get_database()
@@ -202,14 +233,14 @@ async def create_note(data: CreateNoteRequest, current_user: dict = Depends(get_
             "$or": [{"id": data.school_id}, {"code": data.school_id}],
             "is_deleted": {"$ne": True}
         })
-    if not target_school and data.school_name:
+    if not target_school and data.school_name and data.school_name.strip():
         target_school = await db.schools.find_one({
-            "name": data.school_name.strip(),
+            "name": {"$regex": f"^{re.escape(data.school_name.strip())}$", "$options": "i"},
             "is_deleted": {"$ne": True}
         })
 
     s_id = (target_school.get("id") or str(target_school["_id"])) if target_school else data.school_id
-    s_name = target_school.get("name") if target_school else (data.school_name or "Điểm trường")
+    s_name = target_school.get("name") if target_school else (data.school_name or "Điểm trường thực địa")
 
     note_doc = {
         "id": note_id,
@@ -229,7 +260,7 @@ async def create_note(data: CreateNoteRequest, current_user: dict = Depends(get_
         "is_deleted": False
     }
 
-    # Lưu trực tiếp vào mảng 'field_notes' của trường
+    # Lưu trực tiếp vào mảng 'field_notes' của trường nếu khớp; ngược lại lưu vào db.field_notes (KHÔNG tạo trường ảo trong db.schools)
     if target_school:
         await db.schools.update_one(
             {"_id": target_school["_id"]},
@@ -242,20 +273,7 @@ async def create_note(data: CreateNoteRequest, current_user: dict = Depends(get_
             }
         )
     else:
-        # Nếu chưa có hồ sơ trường học, tạo mới hồ sơ trường tối giản
-        new_school = {
-            "id": s_id or str(uuid.uuid4()),
-            "name": s_name,
-            "address": "Chưa có địa chỉ",
-            "lat": 10.7769,
-            "lng": 106.7009,
-            "notes": data.content.strip(),
-            "field_notes": [note_doc],
-            "created_at": datetime.now(timezone.utc),
-            "updated_at": datetime.now(timezone.utc),
-            "is_deleted": False
-        }
-        await db.schools.insert_one(new_school)
+        await db.field_notes.insert_one(dict(note_doc))
 
     # Đồng bộ vào waypoint của chuyến đi nếu có
     if data.trip_id and (data.waypoint_id or data.school_id):
@@ -281,15 +299,66 @@ async def update_note(
     data: UpdateNoteRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    """Cập nhật nội dung ghi chú bên trong trường học (Admin hoặc chính tác giả)"""
+    """Cập nhật nội dung ghi chú bên trong trường học hoặc field_notes (Admin hoặc chính tác giả)"""
     db = get_database()
     now_iso = datetime.now(timezone.utc).isoformat()
+    is_admin = bool(current_user.get("is_admin") or current_user.get("role") == "admin")
+
+    # Hỗ trợ cập nhật ghi chú tổng hợp legacy (fn-{school_id})
+    if note_id.startswith("fn-"):
+        if not is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Chỉ Quản trị viên mới có quyền sửa ghi chú hồ sơ trường",
+            )
+        legacy_sid = note_id[3:]
+        legacy_school = await db.schools.find_one({"$or": [{"id": legacy_sid}, {"code": legacy_sid}], "is_deleted": {"$ne": True}})
+        if not legacy_school:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy ghi chú")
+        new_content = data.content.strip() if data.content is not None else str(legacy_school.get("notes") or "")
+        await db.schools.update_one(
+            {"_id": legacy_school["_id"]},
+            {"$set": {"notes": new_content, "updated_at": datetime.now(timezone.utc)}}
+        )
+        return {
+            "id": note_id,
+            "school_id": legacy_school.get("id") or str(legacy_school["_id"]),
+            "school_name": legacy_school.get("name"),
+            "category": data.category or "Ghi chú",
+            "content": new_content,
+            "author_name": "Quản Trị Viên Hệ Thống",
+            "updated_at": now_iso,
+        }
+
+    # Kiểm tra ghi chú độc lập trong db.field_notes
+    standalone_note = await db.field_notes.find_one({"id": note_id, "is_deleted": {"$ne": True}})
+    if standalone_note:
+        if not is_admin:
+            same_author_id = standalone_note.get("author_id") and standalone_note.get("author_id") == current_user.get("id")
+            same_author_name = standalone_note.get("author_name") and standalone_note.get("author_name") in (
+                current_user.get("full_name"),
+                current_user.get("username"),
+            )
+            if not (same_author_id or same_author_name):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Bạn chỉ có quyền sửa ghi chú do chính mình tạo")
+        st_set: Dict[str, Any] = {"updated_at": now_iso}
+        if data.content is not None:
+            st_set["content"] = data.content.strip()
+        if data.category is not None:
+            st_set["category"] = data.category
+        if data.school_name is not None and data.school_name.strip():
+            st_set["school_name"] = data.school_name.strip()
+        await db.field_notes.update_one({"id": note_id}, {"$set": st_set})
+        updated_st = await db.field_notes.find_one({"id": note_id})
+        if updated_st:
+            updated_st.pop("_id", None)
+            return updated_st
+        return {"message": "Đã cập nhật ghi chú", "id": note_id}
 
     school = await db.schools.find_one({"field_notes.id": note_id})
     if not school:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy ghi chú")
 
-    is_admin = bool(current_user.get("is_admin") or current_user.get("role") == "admin")
     target_note = next((fn for fn in (school.get("field_notes") or []) if fn.get("id") == note_id), None)
     if not is_admin and target_note:
         same_author_id = target_note.get("author_id") and target_note.get("author_id") == current_user.get("id")
@@ -309,8 +378,8 @@ async def update_note(
         set_fields["notes"] = data.content.strip()
     if data.category is not None:
         set_fields["field_notes.$.category"] = data.category
-    if data.school_name is not None:
-        set_fields["field_notes.$.school_name"] = data.school_name
+    if data.school_name is not None and data.school_name.strip():
+        set_fields["field_notes.$.school_name"] = data.school_name.strip()
 
     await db.schools.update_one(
         {"field_notes.id": note_id},
@@ -322,7 +391,7 @@ async def update_note(
     for fn in (updated_school.get("field_notes") or []):
         if fn.get("id") == note_id:
             fn["school_id"] = updated_school.get("id") or str(updated_school["_id"])
-            fn["school_name"] = updated_school.get("name")
+            fn["school_name"] = fn.get("school_name") or updated_school.get("name")
             return fn
 
     return {"message": "Đã cập nhật ghi chú", "id": note_id}
@@ -366,6 +435,20 @@ async def delete_note(note_id: str, current_user: dict = Depends(get_current_use
                         detail="Bạn chỉ có quyền xóa ghi chú do chính mình tạo",
                     )
 
+    # Hỗ trợ xóa ghi chú độc lập trong db.field_notes
+    standalone_note = await db.field_notes.find_one({"id": note_id, "is_deleted": {"$ne": True}})
+    if standalone_note:
+        if not is_admin:
+            same_author_id = standalone_note.get("author_id") and standalone_note.get("author_id") == current_user.get("id")
+            same_author_name = standalone_note.get("author_name") and standalone_note.get("author_name") in (
+                current_user.get("full_name"),
+                current_user.get("username"),
+            )
+            if not (same_author_id or same_author_name):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Bạn chỉ có quyền xóa ghi chú do chính mình tạo")
+        await db.field_notes.update_one({"id": note_id}, {"$set": {"is_deleted": True, "updated_at": now_iso}})
+        return {"message": "Đã xóa ghi chú thành công", "id": note_id}
+
     res = await db.schools.update_one(
         {"field_notes.id": note_id},
         {
@@ -386,7 +469,8 @@ async def export_notes_excel(
     campaign_id: Optional[str] = None,
     school_id: Optional[str] = None,
     category: Optional[str] = None,
-    search: Optional[str] = None
+    search: Optional[str] = None,
+    current_user: dict = Depends(get_current_user_from_header_or_query),
 ):
     """Xuất toàn bộ ghi chú thực địa từ các trường học ra file Excel"""
     db = get_database()

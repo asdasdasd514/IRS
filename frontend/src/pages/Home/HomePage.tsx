@@ -12,6 +12,7 @@ export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, startSplitTransition } = useAppStore();
+  const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
   const [showGuide, setShowGuide] = useState(false);
 
   const handleLogout = () => {
@@ -29,6 +30,9 @@ export const HomePage: React.FC = () => {
     mutationFn: (tripId: string) => tripApi.deleteTrip(tripId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['trips'] });
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.detail || 'Bạn không có quyền xóa chuyến đi này.');
     },
   });
 
@@ -171,13 +175,17 @@ export const HomePage: React.FC = () => {
                   <Play className="w-4 h-4" />
                   <span className="font-medium">Mở</span>
                 </button>
-                <div className="w-px bg-gray-200" />
-                <button
-                  onClick={() => handleDelete(trip)}
-                  className="flex items-center justify-center gap-2 px-4 py-3 text-red-500 hover:bg-red-50 transition-colors"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {isAdmin && (
+                  <>
+                    <div className="w-px bg-gray-200" />
+                    <button
+                      onClick={() => handleDelete(trip)}
+                      className="flex items-center justify-center gap-2 px-4 py-3 text-red-500 hover:bg-red-50 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}

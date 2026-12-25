@@ -128,26 +128,31 @@ export function AdminSurveysPage() {
     setSelectedYear('all');
   };
 
+  const extractResponseYear = (r: any): string | null => {
+    const raw = r.raw_date || r.submitted_at || r.created_at;
+    if (!raw) return null;
+    const str = String(raw).trim();
+    // Hỗ trợ định dạng DD/MM/YYYY HH:MM hoặc DD/MM/YYYY
+    const vnMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (vnMatch) return vnMatch[3];
+    const isoMatch = str.match(/^(\d{4})-\d{2}-\d{2}/);
+    if (isoMatch) return isoMatch[1];
+    const d = new Date(str);
+    return !isNaN(d.getTime()) ? String(d.getFullYear()) : null;
+  };
+
   const availableYears = useMemo(() => {
     const years = new Set<string>([String(new Date().getFullYear())]);
     data.responses.forEach((r: any) => {
-      const raw = r.created_at || r.submitted_at;
-      if (raw) {
-        const d = new Date(raw);
-        if (!isNaN(d.getTime())) years.add(String(d.getFullYear()));
-      }
+      const y = extractResponseYear(r);
+      if (y) years.add(y);
     });
     return Array.from(years).sort((a, b) => b.localeCompare(a));
   }, [data.responses]);
 
   const filteredResponses = useMemo(() => {
     if (selectedYear === 'all') return data.responses;
-    return data.responses.filter((r: any) => {
-      const raw = r.created_at || r.submitted_at;
-      if (!raw) return false;
-      const d = new Date(raw);
-      return !isNaN(d.getTime()) && String(d.getFullYear()) === selectedYear;
-    });
+    return data.responses.filter((r: any) => extractResponseYear(r) === selectedYear);
   }, [data.responses, selectedYear]);
 
   // Pagination calculation
@@ -164,10 +169,11 @@ export function AdminSurveysPage() {
       if (c) campaignLabel = c.name;
     }
     const label = campaignLabel || 'Toàn hệ thống';
+    const exportList = filteredResponses;
     if (googleConnected) {
       try {
         setExportingSheet(true);
-        const { title, headerRow, dataRows } = buildSurveyExportPayload(data.responses, label);
+        const { title, headerRow, dataRows } = buildSurveyExportPayload(exportList, label);
         const todayLabel = new Date().toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
         await exportAndOpenGoogleSheet({
           file_name: `Khao_sat_tuyen_sinh_${label}_${todayLabel}`,
@@ -184,7 +190,7 @@ export function AdminSurveysPage() {
       }
       return;
     }
-    exportSurveysToExcel(data.responses, label);
+    exportSurveysToExcel(exportList, label);
   };
 
   return (
@@ -244,14 +250,14 @@ export function AdminSurveysPage() {
           <button
             type="button"
             onClick={handleExport}
-            disabled={data.responses.length === 0 || exportingSheet}
+            disabled={filteredResponses.length === 0 || exportingSheet}
             className="px-3 py-2 sm:px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>
               {googleConnected
-                ? (exportingSheet ? 'Đang mở...' : `Google Sheets (${data.responses.length})`)
-                : `Xuất Excel (${data.responses.length})`}
+                ? (exportingSheet ? 'Đang mở...' : `Google Sheets (${filteredResponses.length})`)
+                : `Xuất Excel (${filteredResponses.length})`}
             </span>
           </button>
         </div>
@@ -334,7 +340,6 @@ export function AdminSurveysPage() {
                   type="button"
                   onClick={() => {
                     setSearchTerm('');
-                    setTimeout(fetchSurveys, 10);
                   }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
@@ -660,9 +665,13 @@ export function AdminSurveysPage() {
                           <span className="inline-block px-1.5 py-0.2 rounded-[5px] bg-blue-50 text-[#0f3b7d] font-bold text-[9px] mt-0.5">
                             Scan phiếu
                           </span>
-                        ) : item.source === 'GOOGLE_FORM' ? (
+                        ) : (item.source === 'GOOGLE_FORM_API' || item.source === 'GOOGLE_FORM_WEBHOOK' || item.source === 'GOOGLE_FORM') ? (
                           <span className="inline-block px-1.5 py-0.2 rounded-[5px] bg-amber-50 text-amber-700 font-bold text-[9px] mt-0.5">
                             Google Form
+                          </span>
+                        ) : item.source === 'GOOGLE_SHEET_IMPORT' ? (
+                          <span className="inline-block px-1.5 py-0.2 rounded-[5px] bg-purple-50 text-purple-700 font-bold text-[9px] mt-0.5">
+                            Import Sheet
                           </span>
                         ) : (
                           <span className="inline-block px-1.5 py-0.2 rounded-[5px] bg-emerald-50 text-emerald-700 font-bold text-[9px] mt-0.5">
@@ -699,9 +708,9 @@ export function AdminSurveysPage() {
             <div className="text-xs text-slate-500 font-medium">
               Hiển thị <span className="font-bold text-slate-800">{(currentPage - 1) * pageSize + 1}</span> -{' '}
               <span className="font-bold text-slate-800">
-                {Math.min(currentPage * pageSize, data.responses.length)}
+                {Math.min(currentPage * pageSize, filteredResponses.length)}
               </span>{' '}
-              trong tổng số <span className="font-bold text-slate-800">{data.responses.length}</span> phiếu
+              trong tổng số <span className="font-bold text-slate-800">{filteredResponses.length}</span> phiếu
             </div>
 
             <div className="flex items-center gap-1.5">

@@ -54,6 +54,28 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Handle 401 Unauthorized (expired/invalid JWT) safely without redirect loops
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const reqUrl = String(error?.config?.url || '');
+    if (
+      status === 401 &&
+      !reqUrl.includes('/auth/login') &&
+      !reqUrl.includes('/surveys/public') &&
+      localStorage.getItem('token')
+    ) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      if (window.location.pathname !== '/login' && !window.location.pathname.startsWith('/survey/')) {
+        window.location.href = '/login';
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 // Auth API
 export const authApi = {
   login: async (usernameOrEmail: string, password: string): Promise<LoginResponse> => {
@@ -112,7 +134,7 @@ export const authApi = {
     return data;
   },
 
-  listUsers: async (params?: { role?: string; search?: string }): Promise<User[]> => {
+  listUsers: async (params?: { role?: string; search?: string; limit?: number; skip?: number }): Promise<User[]> => {
     const token = localStorage.getItem('token');
     const { data } = await axios.get(`${API_BASE_URL}/users`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -429,7 +451,7 @@ export const waypointDetailApi = {
   },
 
   create: async (waypointId: string, formData: WaypointDetailFormData): Promise<WaypointDetail> => {
-    const { data } = await api.post(`/waypoints/${waypointId}/detail`, formData);
+    const { data } = await api.patch(`/waypoints/${waypointId}/detail`, formData);
     return data;
   },
 
@@ -451,11 +473,6 @@ export const visitLogApi = {
     return data;
   },
 
-  update: async (logId: string, formData: Partial<VisitLogFormData>): Promise<VisitLog> => {
-    const { data } = await api.patch(`/waypoints/visit-logs/${logId}`, formData);
-    return data;
-  },
-
   delete: async (logId: string): Promise<void> => {
     await api.delete(`/waypoints/visit-logs/${logId}`);
   },
@@ -470,11 +487,6 @@ export const ticketApi = {
 
   create: async (waypointId: string, formData: TicketFormData): Promise<Ticket> => {
     const { data } = await api.post(`/waypoints/${waypointId}/tickets`, formData);
-    return data;
-  },
-
-  update: async (ticketId: string, formData: Partial<TicketFormData>): Promise<Ticket> => {
-    const { data } = await api.patch(`/waypoints/tickets/${ticketId}`, formData);
     return data;
   },
 
@@ -1287,6 +1299,8 @@ export const noteApi = {
     if (params?.school_id) query.append('school_id', params.school_id);
     if (params?.category) query.append('category', params.category);
     if (params?.search) query.append('search', params.search);
+    const token = localStorage.getItem('token');
+    if (token) query.append('token', token);
     const qs = query.toString();
     return `${api.defaults.baseURL}/notes/export/excel${qs ? `?${qs}` : ''}`;
   },
@@ -1340,6 +1354,8 @@ export const visitApi = {
     if (params?.is_checkin !== undefined) query.append('is_checkin', String(params.is_checkin));
     if (params?.date) query.append('date', params.date);
     if (params?.search) query.append('search', params.search);
+    const token = localStorage.getItem('token');
+    if (token) query.append('token', token);
     const qs = query.toString();
     return `${api.defaults.baseURL}/visits/export/excel${qs ? `?${qs}` : ''}`;
   },

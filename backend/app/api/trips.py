@@ -139,6 +139,7 @@ async def update_trip(
     trip_data: TripUpdate,
     current_user: dict = Depends(get_current_user)
 ):
+    await _ensure_trip_not_completed(trip_id)
     trip = await trip_service.update_trip(trip_id, trip_data, actor_user=current_user)
     if not trip:
         raise HTTPException(
@@ -177,13 +178,26 @@ async def _ensure_trip_not_completed(trip_id: str) -> None:
         )
 
 
+async def _ensure_waypoint_belongs_to_trip(trip_id: str, waypoint_id: str) -> None:
+    from app.core.database import get_database
+    db = get_database()
+    wp = await db.campaign_waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}}, {"trip_id": 1})
+    if not wp:
+        wp = await db.waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}}, {"trip_id": 1})
+    if wp and wp.get("trip_id") and wp.get("trip_id") != trip_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Điểm dừng không thuộc chuyến đi này."
+        )
+
+
 # === Waypoint Endpoints ===
 
 @router.post("/{trip_id}/waypoints", response_model=WaypointResponse, status_code=status.HTTP_201_CREATED)
 async def add_waypoint(
     trip_id: str,
     waypoint_data: WaypointCreate,
-    current_user: Optional[dict] = Depends(get_current_user_optional)
+    current_user: dict = Depends(get_current_user)
 ):
     await _ensure_trip_not_completed(trip_id)
     waypoint = await trip_service.add_waypoint(trip_id, waypoint_data, actor_user=current_user)
@@ -201,9 +215,10 @@ async def update_waypoint(
     trip_id: str,
     waypoint_id: str,
     waypoint_data: WaypointUpdate,
-    current_user: Optional[dict] = Depends(get_current_user_optional)
+    current_user: dict = Depends(get_current_user)
 ):
     await _ensure_trip_not_completed(trip_id)
+    await _ensure_waypoint_belongs_to_trip(trip_id, waypoint_id)
     waypoint = await trip_service.update_waypoint(waypoint_id, waypoint_data, actor_user=current_user)
     if not waypoint:
         raise HTTPException(
@@ -218,9 +233,10 @@ async def update_waypoint(
 async def delete_waypoint(
     trip_id: str,
     waypoint_id: str,
-    current_user: Optional[dict] = Depends(get_current_user_optional)
+    current_user: dict = Depends(get_current_user)
 ):
     await _ensure_trip_not_completed(trip_id)
+    await _ensure_waypoint_belongs_to_trip(trip_id, waypoint_id)
     success = await trip_service.delete_waypoint(waypoint_id, actor_user=current_user)
     if not success:
         raise HTTPException(
@@ -235,7 +251,8 @@ async def delete_waypoint(
 @router.post("/{trip_id}/next-hop", response_model=NextHopResponse)
 async def get_next_hop(
     trip_id: str,
-    request: NextHopRequest
+    request: NextHopRequest,
+    current_user: dict = Depends(get_current_user)
 ):
     trip = await trip_service.get_trip(trip_id)
     if trip and (trip.get("status") == TripStatus.COMPLETED.value or trip.get("status") == "completed"):
@@ -289,7 +306,7 @@ async def get_next_hop(
 async def check_in(
     trip_id: str,
     request: CheckInRequest,
-    current_user: Optional[dict] = Depends(get_current_user_optional)
+    current_user: dict = Depends(get_current_user)
 ):
     await _ensure_trip_not_completed(trip_id)
     result = await trip_service.check_in(trip_id, request, actor_user=current_user)
@@ -325,7 +342,8 @@ async def undo_check_in(
 async def reset_day(
     trip_id: str,
     current_lat: Optional[float] = None,
-    current_lng: Optional[float] = None
+    current_lng: Optional[float] = None,
+    current_user: dict = Depends(get_current_user)
 ):
     """Đặt lại vị trí của đoàn khi bắt đầu ngày công tác mới"""
     await _ensure_trip_not_completed(trip_id)
@@ -345,7 +363,8 @@ async def get_directions(
     origin_lat: float = Query(...),
     origin_lng: float = Query(...),
     dest_lat: float = Query(...),
-    dest_lng: float = Query(...)
+    dest_lng: float = Query(...),
+    current_user: dict = Depends(get_current_user),
 ):
     return await routing_service.get_directions(origin_lat, origin_lng, dest_lat, dest_lng)
 
@@ -353,21 +372,44 @@ async def get_directions(
 # === Maps Parser Endpoint ===
 
 @router.post("/utils/parse-maps-link")
-async def parse_maps_link(request: dict):
+async def parse_maps_link(
+    request: dict,
+    current_user: dict = Depends(get_current_user),
+):
     try:
-        link = request.get("link")
+        import asyncio
+        import re
+        from urllib.parse import urlparse
+        link = str(request.get("link") or "").strip()
         if not link:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Vui lòng cung cấp link Google Maps"
             )
-        
-        latitude, longitude = parse_google_maps_link(link)
+        is_raw_coords = bool(re.match(r"^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$", link))
+        if not is_raw_coords:
+            parsed_u = urlparse(link)
+            host = (parsed_u.hostname or "").lower()
+            allowed_hosts = (
+                "google.com", "www.google.com", "maps.google.com",
+                "google.com.vn", "www.google.com.vn", "maps.google.com.vn",
+                "maps.app.goo.gl", "goo.gl",
+            )
+            if parsed_u.scheme not in ("http", "https") or not (
+                host in allowed_hosts or host.endswith(".google.com") or host.endswith(".goo.gl")
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Chỉ hỗ trợ đường dẫn Google Maps hợp lệ (google.com/maps, maps.app.goo.gl) hoặc tọa độ lat, lng."
+                )
+        latitude, longitude = await asyncio.to_thread(parse_google_maps_link, link)
         return {
             "success": True,
             "latitude": latitude,
             "longitude": longitude
         }
+    except HTTPException:
+        raise
     except GoogleMapsParseError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:
@@ -454,31 +496,23 @@ async def complete_trip(
         {"$set": {"status": TripStatus.COMPLETED.value, "updated_at": now}}
     )
 
-    # Đánh dấu toàn bộ điểm dừng còn lại (kể cả REST_STOP) thành đã ghé xong
-    await db.campaign_waypoints.update_many(
-        {"trip_id": trip_id},
-        {"$set": {"is_visited": True, "visited": True, "visited_at": now}}
-    )
-    trip_doc = await db.admission_trips.find_one({"id": trip_id})
-    if trip_doc and "destinations" in trip_doc:
-        dests = trip_doc.get("destinations", [])
-        for d in dests:
-            d["is_visited"] = True
-            d["visited"] = True
-            if not d.get("visited_at"):
-                d["visited_at"] = now
-        await db.admission_trips.update_one(
-            {"id": trip_id},
-            {"$set": {"destinations": dests}}
-        )
+    # Giữ nguyên trạng thái check-in thực tế và thời gian visited_at của từng điểm trường
+    # (không tự đánh dấu các trường chưa đi thành đã đến)
     api_response_cache.clear_prefix(f"nexthop:{trip_id}")
     
     campaign_id = trip.get("campaign_id")
     if campaign_id:
-        await db.campaigns.update_one(
-            {"id": campaign_id},
-            {"$set": {"status": CampaignStatus.COMPLETED.value, "updated_at": now}}
-        )
+        remaining_active = await db.admission_trips.count_documents({
+            "campaign_id": campaign_id,
+            "id": {"$ne": trip_id},
+            "status": {"$ne": TripStatus.COMPLETED.value},
+            "is_deleted": {"$ne": True},
+        })
+        if remaining_active == 0:
+            await db.campaigns.update_one(
+                {"id": campaign_id},
+                {"$set": {"status": CampaignStatus.COMPLETED.value, "updated_at": now}}
+            )
         
     report = await report_service.generate_trip_report(trip_id)
     

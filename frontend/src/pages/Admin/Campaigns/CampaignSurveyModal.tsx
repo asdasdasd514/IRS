@@ -265,7 +265,7 @@ export function CampaignSurveyModal({
   };
 
   useEffect(() => {
-    if (isOpen && campaignId && activeTab === 'config') {
+    if (isOpen && campaignId && (activeTab === 'config' || activeTab === 'responses')) {
       loadConfigForScope(selectedScope);
     }
   }, [isOpen, campaignId, selectedScope, activeTab]);

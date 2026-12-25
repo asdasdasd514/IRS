@@ -26,7 +26,7 @@ async def list_schools(
     db = get_database()
     query = {"is_deleted": {"$ne": True}}
     if search:
-        search_regex = {"$regex": search.strip(), "$options": "i"}
+        search_regex = {"$regex": re.escape(search.strip()), "$options": "i"}
         query["$or"] = [
             {"name": search_regex},
             {"code": search_regex},
@@ -218,6 +218,13 @@ async def delete_school(school_id: str, current_user: dict = Depends(get_current
         {"_id": school["_id"]},
         {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
     )
+    # Xóa mềm waypoint đồng bộ của trường trong db.waypoints
+    school_uid = school.get("id")
+    if school_uid:
+        await db.waypoints.update_many(
+            {"school_id": school_uid, "is_deleted": {"$ne": True}},
+            {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
+        )
 
     try:
         from app.services.log_service import log_system_activity
@@ -267,6 +274,11 @@ async def upload_school_image(
         filename=file.filename or "image.jpg",
         folder=folder
     )
+    if not upload_res or not upload_res.get("url"):
+        raise HTTPException(
+            status_code=502,
+            detail="Không thể tải ảnh lên Cloudinary. Vui lòng kiểm tra cấu hình Cloudinary hoặc thử lại."
+        )
     image_url = upload_res.get("url")
 
     # Lưu vào kho ảnh (media_library & images) của trường trong MongoDB
@@ -329,12 +341,12 @@ async def get_school_media_library(
             images_set.add(m["url"])
             media_list.append(m)
 
-    # 2. Từ mảng images
+    # 2. Từ mảng images (dùng id ổn định theo URL để thao tác xóa luôn khớp)
     for u in school.get("images", []):
         if isinstance(u, str) and u not in images_set:
             images_set.add(u)
             media_list.append({
-                "id": str(uuid.uuid4()),
+                "id": u,
                 "url": u,
                 "filename": u.split("/")[-1].split("?")[0] if "/" in u else "image.jpg",
                 "created_at": school.get("updated_at", datetime.now(timezone.utc)).isoformat() if hasattr(school.get("updated_at"), "isoformat") else str(school.get("updated_at", ""))
@@ -345,7 +357,7 @@ async def get_school_media_library(
         if u and u not in images_set:
             images_set.add(u)
             media_list.append({
-                "id": str(uuid.uuid4()),
+                "id": u,
                 "url": u,
                 "filename": "banner_image",
                 "created_at": datetime.now(timezone.utc).isoformat()
@@ -354,7 +366,7 @@ async def get_school_media_library(
     return media_list
 
 
-@router.delete("/{school_id}/media-library/{image_id}")
+@router.delete("/{school_id}/media-library/{image_id:path}")
 async def delete_school_media_image(
     school_id: str,
     image_id: str,
@@ -367,20 +379,34 @@ async def delete_school_media_image(
         raise HTTPException(status_code=404, detail="Không tìm thấy trường học")
 
     target_url = None
+    target_public_id = None
     for m in school.get("media_library", []):
         if m.get("id") == image_id or m.get("url") == image_id:
             target_url = m.get("url")
+            target_public_id = m.get("public_id")
             break
+    effective_url = target_url or image_id
 
     update_ops: dict = {
-        "$pull": {"media_library": {"$or": [{"id": image_id}, {"url": image_id}]}}
+        "$pull": {
+            "media_library": {"$or": [{"id": image_id}, {"url": effective_url}]},
+            "images": effective_url,
+        }
     }
-    if target_url:
-        update_ops["$pull"]["images"] = target_url
-    else:
-        update_ops["$pull"]["images"] = image_id
+    unset_fields: dict = {}
+    if school.get("banner_url") == effective_url:
+        unset_fields["banner_url"] = ""
+    if school.get("image_url") == effective_url:
+        unset_fields["image_url"] = ""
+    if unset_fields:
+        update_ops["$unset"] = unset_fields
 
     await db.schools.update_one({"_id": school["_id"]}, update_ops)
+    if target_public_id:
+        try:
+            await CloudinaryService.delete_image(target_public_id)
+        except Exception:
+            pass
     return {"success": True, "message": "Đã xóa ảnh khỏi kho"}
 
 

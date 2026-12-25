@@ -302,14 +302,15 @@ const _buildSingleReportTab = (
 
   if (schools.length > 0) {
     schools.forEach((s: any, idx: number) => {
+      const activeTickets = Array.isArray(s.tickets)
+        ? s.tickets.filter((t: any) => !t?.is_deleted)
+        : [];
       const ticketsCount =
-        s.tickets_collected != null && s.tickets_collected > 0
+        s.tickets_collected != null
           ? s.tickets_collected
-          : Array.isArray(s.tickets) && s.tickets.length > 0
-            ? (s.tickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || s.tickets.length)
-            : schools.length === 1 && totalTickets > 0
-              ? totalTickets
-              : s.tickets_collected || 0;
+          : activeTickets.length > 0
+            ? (activeTickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || activeTickets.length)
+            : 0;
       const visitedTime = s.visited_at
         ? formatDateTime(s.visited_at)
         : s.is_visited
@@ -451,7 +452,7 @@ const _buildStudentSurveyTab = (studentRows: any[][]): GoogleSheetTabSpec => {
   if (sortedMajors.length > 0) {
     rows.push([]);
     sectionIndices.push(rows.length);
-    rows.push(['', 'THỐNG KÊ NGÀNH HỌC ĐƯỢC QUAN TÂM NHẤT']);
+    rows.push(['THỐNG KÊ NGÀNH HỌC ĐƯỢC QUAN TÂM NHẤT']);
     const chartHeaderIdx = rows.length;
     headerIndices.push(chartHeaderIdx);
     rows.push(['', 'Ngành học', 'Số lượt quan tâm']);

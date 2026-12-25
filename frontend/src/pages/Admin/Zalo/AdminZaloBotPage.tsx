@@ -460,6 +460,7 @@ export function AdminZaloBotPage() {
           )
         );
       }
+      let latestRes: any = null;
       const textToSend = replyText.trim();
       if (pendingAttachment) {
         if (pendingAttachment.sendSeparately && textToSend) {
@@ -470,15 +471,19 @@ export function AdminZaloBotPage() {
             undefined,
             quoteId
           );
+          latestRes = textRes;
           appendMessage(textRes?.message);
           setReplyText('');
           setReplyingTo(null);
+          const nextAccId = textRes?.account_id || selectedThread.account_id;
+          const nextThId = textRes?.thread_id || selectedThread.thread_id;
           const mediaRes = await zaloApi.replyThreadMedia(
-            selectedThread.account_id,
-            selectedThread.thread_id,
+            nextAccId,
+            nextThId,
             pendingAttachment.file,
             ''
           );
+          latestRes = mediaRes || latestRes;
           appendMessage(mediaRes?.message);
         } else {
           const mediaRes = await zaloApi.replyThreadMedia(
@@ -488,6 +493,7 @@ export function AdminZaloBotPage() {
             textToSend,
             quoteId
           );
+          latestRes = mediaRes;
           appendMessage(mediaRes?.message);
           setReplyText('');
           setReplyingTo(null);
@@ -501,9 +507,21 @@ export function AdminZaloBotPage() {
           undefined,
           quoteId
         );
+        latestRes = textRes;
         appendMessage(textRes?.message);
         setReplyText('');
         setReplyingTo(null);
+      }
+      // Nếu thread pending/phone:* vừa được chuyển sang account_id & recipient_uid thật -> cập nhật selectedThread để không bị đóng khung chat
+      if (
+        latestRes &&
+        ((latestRes.account_id && latestRes.account_id !== selectedThread.account_id) ||
+          (latestRes.thread_id && latestRes.thread_id !== selectedThread.thread_id))
+      ) {
+        setSelectedThread({
+          account_id: latestRes.account_id || selectedThread.account_id,
+          thread_id: latestRes.thread_id || selectedThread.thread_id,
+        });
       }
       await loadInboxThreads();
     } catch (err: any) {
@@ -583,13 +601,23 @@ export function AdminZaloBotPage() {
           )
         );
       }
-      const res = await zaloApi.replyThread(selectedThread.account_id, selectedThread.thread_id, '', st);
+      const res: any = await zaloApi.replyThread(selectedThread.account_id, selectedThread.thread_id, '', st);
       if (res.message) {
         setThreadMessages((prev) => {
           if (prev.some((m) => m.id === res.message.id || (res.message.msg_id && m.msg_id === res.message.msg_id))) {
             return prev;
           }
           return [...prev, res.message];
+        });
+      }
+      if (
+        res &&
+        ((res.account_id && res.account_id !== selectedThread.account_id) ||
+          (res.thread_id && res.thread_id !== selectedThread.thread_id))
+      ) {
+        setSelectedThread({
+          account_id: res.account_id || selectedThread.account_id,
+          thread_id: res.thread_id || selectedThread.thread_id,
         });
       }
       await loadInboxThreads();
@@ -2713,7 +2741,7 @@ export function AdminZaloBotPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setShowStickers(false);
+                      setShowQuickReplies(false);
                       handleToggleStickers();
                     }}
                     disabled={sendingReply}
@@ -2861,6 +2889,15 @@ export function AdminZaloBotPage() {
                 ? 'Mã QR đã hết hạn, hãy bấm Lấy mã QR mới.'
                 : 'Mở ứng dụng Zalo → Quét mã QR để kết nối Bot'}
             </div>
+            {qrModal.status === 'qr_expired' && (
+              <button
+                type="button"
+                onClick={() => handleOpenLoginQr(qrModal.accountId)}
+                className="mt-2 px-4 py-2 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold transition cursor-pointer"
+              >
+                Lấy mã QR mới
+              </button>
+            )}
           </div>
         </div>
       )}

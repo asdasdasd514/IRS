@@ -22,6 +22,7 @@ from app.schemas.schemas import (
 from app.services.school_counter_service import increment_school_tickets
 from app.services.survey_ocr_service import extract_survey_entries
 from app.api.auth import get_current_user
+from app.services.auth_service import get_current_admin_user
 
 logger = logging.getLogger(__name__)
 
@@ -274,10 +275,15 @@ async def _persist_survey_ticket(
         )
     else:
         target_camp_id = wp.get("campaign_id") or trip_id
-        await db.campaigns.update_one(
+        res = await db.campaigns.update_one(
             {"$or": [{"id": target_camp_id}, {"_id": target_camp_id}]},
             {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
         )
+        if res.matched_count == 0 and trip_id:
+            await db.admission_trips.update_one(
+                {"id": trip_id},
+                {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
+            )
 
     school_id = wp.get("school_id")
     if school_id:
@@ -653,10 +659,10 @@ async def receive_google_form_webhook(
                     if sec:
                         expected_secrets.add(str(sec).strip())
 
-    if expected_secrets and provided_secret not in expected_secrets:
+    if not expected_secrets or provided_secret not in expected_secrets:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Webhook secret không hợp lệ."
+            detail="Webhook secret không hợp lệ hoặc chiến dịch chưa bật Google Form Webhook."
         )
 
     name = (data.student_name or "").strip() or "Học sinh"
@@ -824,7 +830,7 @@ async def update_campaign_survey_config(
     campaign_id: str,
     config: SurveyConfigSchema,
     school_id: Optional[str] = Query(None, description="ID của điểm trường nếu muốn cập nhật cấu hình riêng"),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Cập nhật cấu hình form khảo sát (hỗ trợ cả Form nội bộ và Google Form ngoài).
@@ -867,6 +873,12 @@ async def update_campaign_survey_config(
         g_form_id = (config_dict.get("google_form_id") or "").strip()
         if g_form_id:
             prev_cfg = camp.get("survey_config") or {}
+            scope_sid = school_id or config.school_id
+            if scope_sid and scope_sid != "default":
+                for d in camp.get("destinations") or []:
+                    if (d.get("school_id") == scope_sid or d.get("id") == scope_sid) and d.get("custom_survey_config"):
+                        prev_cfg = d["custom_survey_config"]
+                        break
             prev_form_id = (prev_cfg.get("google_form_id") or "").strip()
             config_dict["google_form_id"] = g_form_id
             config_dict["google_owner_user_id"] = (config_dict.get("google_owner_user_id") or "").strip() or current_user["id"]
@@ -920,7 +932,7 @@ async def import_campaign_surveys_csv(
     campaign_id: str,
     waypoint_id: str = Form(..., description="ID của điểm trường nhận phiếu"),
     file: UploadFile = File(...),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """
     Import kết quả khảo sát từ file CSV hoặc Excel (.xlsx) tải từ Google Sheets/Google Form.
@@ -1032,7 +1044,7 @@ async def import_campaign_surveys_csv(
 async def revert_school_survey_config(
     campaign_id: str,
     school_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """Khôi phục điểm trường về sử dụng form chung của chiến dịch."""
     db = get_database()
@@ -1252,8 +1264,11 @@ async def get_all_survey_responses(
     except Exception as e:
         logger.debug(f"Silent global Google Form sync skipped: {e}")
 
-    # 1. Tạo bản đồ tra cứu nhanh Tên Chiến Dịch, Tên Trường, Tên Chuyến Đi
-    camps = await db.campaigns.find({"is_deleted": {"$ne": True}}, {"id": 1, "_id": 1, "name": 1}).to_list(length=500)
+    # 1. Tạo bản đồ tra cứu nhanh Tên Chiến Dịch, Tên Trường, Tên Chuyến Đi (giữ cả tickets cấp chiến dịch)
+    camps = await db.campaigns.find(
+        {"is_deleted": {"$ne": True}},
+        {"id": 1, "_id": 1, "name": 1, "tickets": 1, "deployed_trip_id": 1, "trip_id": 1}
+    ).to_list(length=500)
     camps_map = {c.get("id") or str(c.get("_id")): c.get("name") for c in camps}
 
     schools = await db.schools.find({"is_deleted": {"$ne": True}}).to_list(length=1000)
@@ -1506,16 +1521,31 @@ async def get_survey_scan_targets(
         # Ưu tiên lấy từ campaign_waypoints, fallback sang destinations của trip/campaign
         school_options = []
         seen_wp = set()
-        for w in wps_by_camp.get(cid, []):
+        wps_list = wps_by_camp.get(cid, [])
+        # Kiểm tra trường nào xuất hiện ở nhiều đợt (trip_id khác nhau) để gắn nhãn mã chuyến phân biệt
+        name_counts: Dict[str, int] = {}
+        for w in wps_list:
+            nm = (w.get("name") or "Điểm trường").strip()
+            name_counts[nm] = name_counts.get(nm, 0) + 1
+        trip_code_by_id = {
+            t.get("id"): (t.get("trip_code") or t.get("name") or "")
+            for t in trips if t.get("id")
+        }
+        for w in wps_list:
             wid = w.get("id") or w.get("school_id")
             if not wid or wid in seen_wp:
                 continue
             seen_wp.add(wid)
+            base_name = (w.get("name") or "Điểm trường").strip()
+            w_tid = w.get("trip_id") or trip_id
+            display_name = base_name
+            if name_counts.get(base_name, 0) > 1 and w_tid and trip_code_by_id.get(w_tid):
+                display_name = f"{base_name} ({trip_code_by_id[w_tid]})"
             school_options.append({
                 "waypoint_id": wid,
                 "school_id": w.get("school_id") or wid,
-                "name": w.get("name") or "Điểm trường",
-                "trip_id": w.get("trip_id") or trip_id,
+                "name": display_name,
+                "trip_id": w_tid,
             })
 
         if not school_options:
@@ -1659,11 +1689,28 @@ async def save_scanned_surveys(
     effective_trip_id = payload.trip_id or wp.get("trip_id") or payload.campaign_id or ""
 
     saved_ids: List[str] = []
+    skipped_duplicates = 0
+    existing_phones = {
+        clean_phone_number(t.get("phone") or "")
+        for t in (wp.get("tickets") or [])
+        if not t.get("is_deleted") and t.get("phone")
+    }
+    seen_batch_phones: set = set()
     for item in payload.items:
         clean_name = (item.student_name or "").strip()
         clean_phone = clean_phone_number(item.phone or "")
         if not clean_name and not clean_phone:
             continue
+        if clean_phone and not re.match(r"^0\d{9}$", clean_phone):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Số điện thoại '{item.phone}' của '{clean_name or 'học sinh'}' chưa đúng 10 chữ số (bắt đầu bằng 0). Vui lòng chỉnh lại trước khi lưu."
+            )
+        if clean_phone and (clean_phone in existing_phones or clean_phone in seen_batch_phones):
+            skipped_duplicates += 1
+            continue
+        if clean_phone:
+            seen_batch_phones.add(clean_phone)
         if not clean_name:
             clean_name = f"Học sinh ({clean_phone})"
 
@@ -1689,12 +1736,17 @@ async def save_scanned_surveys(
         )
         saved_ids.append(tid)
 
-    if not saved_ids:
+    if not saved_ids and skipped_duplicates == 0:
         raise HTTPException(status_code=400, detail="Vui lòng nhập ít nhất Tên hoặc Số điện thoại.")
+
+    msg = f"Đã lưu {len(saved_ids)} phiếu khảo sát thành công."
+    if skipped_duplicates > 0:
+        msg += f" (Bỏ qua {skipped_duplicates} phiếu trùng SĐT đã tồn tại ở điểm trường này.)"
 
     return {
         "success": True,
         "saved_count": len(saved_ids),
+        "skipped_duplicates": skipped_duplicates,
         "ticket_ids": saved_ids,
-        "message": f"Đã lưu {len(saved_ids)} phiếu khảo sát thành công.",
+        "message": msg,
     }

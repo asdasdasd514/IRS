@@ -92,7 +92,7 @@ export function AdminLogsPage() {
 
   // Tải danh sách người dùng cho dropdown lọc
   useEffect(() => {
-    authApi.listUsers()
+    authApi.listUsers({ limit: 500 })
       .then((data) => setUsers(Array.isArray(data) ? data : []))
       .catch((err) => console.error('Error fetching users for filter:', err));
   }, []);
@@ -104,8 +104,8 @@ export function AdminLogsPage() {
 
     try {
       const params: any = {
-        limit: 100,
-        skip: 0,
+        page: 1,
+        page_size: 100,
       };
       if (search.trim()) params.search = search.trim();
       if (selectedUserId) params.user_id = selectedUserId;

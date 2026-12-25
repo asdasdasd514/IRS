@@ -14,6 +14,7 @@ import {
 import { noteApi } from '../../services/api';
 import type { Waypoint, FieldNote } from '../../types';
 import { Portal } from '../common/Portal';
+import { useAppStore } from '../../store/useAppStore';
 
 interface QuickNoteModalProps {
   isOpen: boolean;
@@ -38,6 +39,15 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
   allWaypoints = [],
   onNoteSaved,
 }) => {
+  const { user } = useAppStore();
+  const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
+  const canDeleteNote = (note: FieldNote) => {
+    if (isAdmin) return true;
+    if (!user) return false;
+    if (note.author_id && user.id && note.author_id === user.id) return true;
+    if (note.author_name && (note.author_name === user.full_name || note.author_name === user.username)) return true;
+    return false;
+  };
   const [selectedWaypointId, setSelectedWaypointId] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Ghi chú');
   const [content, setContent] = useState<string>('');
@@ -136,8 +146,9 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
       await noteApi.deleteNote(noteId);
       setTripNotes((prev) => prev.filter((n) => n.id !== noteId));
       if (onNoteSaved) onNoteSaved();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to delete note:', err);
+      alert(err?.response?.data?.detail || 'Bạn chỉ có quyền xóa ghi chú do chính mình tạo.');
     }
   };
 
@@ -363,14 +374,16 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
                           </span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteNote(note.id)}
-                        className="text-slate-400 hover:text-red-600 p-1 rounded transition cursor-pointer"
-                        title="Xóa ghi chú"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canDeleteNote(note) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteNote(note.id)}
+                          className="text-slate-400 hover:text-red-600 p-1 rounded transition cursor-pointer"
+                          title="Xóa ghi chú"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                     <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap font-normal">
                       {note.content}

@@ -60,7 +60,7 @@ export function AdminMembersPage() {
   const loadUsers = async () => {
     try {
       setLoading(true);
-      const data = await authApi.listUsers();
+      const data = await authApi.listUsers({ limit: 500 });
       setUsers(data);
     } catch (err) {
       console.error('Failed to load users:', err);

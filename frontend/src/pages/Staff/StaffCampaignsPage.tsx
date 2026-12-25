@@ -312,9 +312,10 @@ export function StaffCampaignsPage() {
       const startPt = camp.start_point
         ? { lat: Number(camp.start_point.lat), lng: Number(camp.start_point.lng) }
         : undefined;
-      const res = await campaignApi.deploy(campId, startPt);
-      if (res?.trip_id) {
-        navigate(`/trips/${res.trip_id}`);
+      const res: any = await campaignApi.deploy(campId, startPt);
+      const deployedId = res?.trip?.id || res?.campaign?.deployed_trip_id || res?.trip_id;
+      if (deployedId) {
+        navigate(`/trips/${deployedId}`);
         return;
       }
       alert('Không thể khởi tạo chuyến đi cho chiến dịch này.');
@@ -370,7 +371,7 @@ export function StaffCampaignsPage() {
 
     return campaigns.filter((camp) => {
       const hasTeam = Boolean(camp.team && (camp.team.leader_name || camp.team.members?.length > 0 || camp.team.stop_assignments));
-      const isAllocatedStatus = ['assigned', 'deployed', 'active', 'completed'].includes(camp.status);
+      const isAllocatedStatus = ['assigned', 'deployed', 'active', 'in_progress', 'completed'].includes(camp.status);
       return hasTeam || isAllocatedStatus;
     });
   }, [campaigns]);
@@ -409,16 +410,19 @@ export function StaffCampaignsPage() {
     if (activeTab === 'deploying') {
       const todayYmd = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
       const getPriority = (camp: any) => {
+        if (camp.status === 'in_progress' || camp.status === 'active' || camp.status === 'deployed') return 0;
         const sYmd = String(camp.start_date || '').slice(0, 10);
         const eYmd = String(camp.end_date || camp.start_date || '').slice(0, 10);
         const validS = /^\d{4}-\d{2}-\d{2}$/.test(sYmd);
         const validE = /^\d{4}-\d{2}-\d{2}$/.test(eYmd);
-        // 0: Đang diễn ra trong ngày hôm nay
-        if (validS && validE && sYmd <= todayYmd && todayYmd <= eYmd) return 0;
-        // 1: Sắp tới (gần nhất lên trước)
-        if (validS && sYmd > todayYmd) return 1;
-        // 2: Chưa đặt ngày hoặc quá hạn
-        return 2;
+        // 1: Đang diễn ra trong ngày hôm nay
+        if (validS && validE && sYmd <= todayYmd && todayYmd <= eYmd) return 1;
+        // 2: Sắp tới (ngày gần nhất lên trước)
+        if (validS && sYmd > todayYmd) return 2;
+        // 3: Quá hạn (gần nhất lên trước)
+        if (validS) return 3;
+        // 4: Chưa đặt ngày
+        return 4;
       };
       return [...filtered].sort((a, b) => {
         const pa = getPriority(a);
@@ -426,8 +430,10 @@ export function StaffCampaignsPage() {
         if (pa !== pb) return pa - pb;
         const da = String(a.start_date || '').slice(0, 10);
         const db = String(b.start_date || '').slice(0, 10);
-        if (pa === 1 && da !== db) return da.localeCompare(db);
-        return db.localeCompare(da);
+        if (da !== db) {
+          return pa <= 2 ? da.localeCompare(db) : db.localeCompare(da);
+        }
+        return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
       });
     }
 
@@ -615,20 +621,19 @@ export function StaffCampaignsPage() {
     );
   };
 
-  // Mở Google Maps chỉ đường bám sát lộ trình định tuyến
+  // Mở Google Maps chỉ đường trực tiếp tới điểm đang chọn (không chèn các điểm khác của cả chuyến)
   const handleOpenGoogleMapsDirection = (lat: number, lng: number) => {
-    const origin = myLocation
+    const samePoint = (a?: { lat: number; lng: number }) =>
+      Boolean(a && Math.abs(a.lat - lat) < 0.0001 && Math.abs(a.lng - lng) < 0.0001);
+
+    const candidateOrigin = myLocation
       ? { lat: myLocation[0], lng: myLocation[1] }
-      : currentCampaign?.start_location?.lat && currentCampaign?.start_location?.lng
-      ? { lat: Number(currentCampaign.start_location.lat), lng: Number(currentCampaign.start_location.lng) }
+      : currentCampaign?.start_point?.lat && currentCampaign?.start_point?.lng
+      ? { lat: Number(currentCampaign.start_point.lat), lng: Number(currentCampaign.start_point.lng) }
       : undefined;
 
-    const routeGeom = currentCampaign?.route_geometry && Array.isArray(currentCampaign.route_geometry)
-      ? currentCampaign.route_geometry.map((pt: any) => ({ lat: Number(pt[0]), lng: Number(pt[1]) }))
-      : undefined;
-
-    if (origin) {
-      const url = buildGoogleMapsDirectionsUrl(origin, { lat, lng }, routeGeom);
+    if (candidateOrigin && !samePoint(candidateOrigin)) {
+      const url = buildGoogleMapsDirectionsUrl(candidateOrigin, { lat, lng });
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
       const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
@@ -880,7 +885,7 @@ export function StaffCampaignsPage() {
                                 </span>
                               );
                             }
-                            if (camp.status === 'active' || camp.status === 'deployed') {
+                            if (camp.status === 'active' || camp.status === 'deployed' || camp.status === 'in_progress') {
                               return (
                                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold animate-pulse">
                                   Đang công tác
@@ -1199,10 +1204,12 @@ export function StaffCampaignsPage() {
                       {/* Nút hành động */}
                       <div className="flex items-center gap-1.5">
                         {(camp.status === 'completed' ||
+                          (camp.visited_count || 0) > 0 ||
+                          (camp.school_visited_count || 0) > 0 ||
                           (camp.destinations || []).some((d: any) => d.is_visited || d.visited)) && (
                           <button
                             type="button"
-                            onClick={() => navigate(`/reports?campaign_id=${camp.id || camp._id}`)}
+                            onClick={() => navigate(`/reports?campaign_id=${camp.campaign_id || camp.id || camp._id}`)}
                             className="px-2 sm:px-2.5 py-1 rounded-[5px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] sm:text-xs font-bold flex items-center gap-1 transition cursor-pointer"
                             title="Xem báo cáo chuyến đi và xuất file Excel"
                           >

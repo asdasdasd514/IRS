@@ -42,6 +42,9 @@ def _popup_result_html(success: bool, message: str, email: str = "") -> str:
     })
     safe_msg = html.escape(message)
     color = "#059669" if success else "#dc2626"
+    from app.core.config import settings
+    target_origin = (settings.FRONTEND_URL or "").strip().rstrip("/") or "*"
+    safe_origin_js = json.dumps(target_origin)
     return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -63,7 +66,12 @@ def _popup_result_html(success: bool, message: str, email: str = "") -> str:
     (function() {{
       try {{
         if (window.opener) {{
-          window.opener.postMessage({payload}, "*");
+          var targetOrigin = {safe_origin_js};
+          try {{
+            window.opener.postMessage({payload}, targetOrigin);
+          }} catch (err) {{
+            window.opener.postMessage({payload}, window.location.origin);
+          }}
         }}
       }} catch (e) {{}}
       setTimeout(function() {{ window.close(); }}, 1000);

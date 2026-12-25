@@ -168,6 +168,7 @@ export const AdminNotesPage: React.FC = () => {
     setFormCategory('Ghi chú');
     setFormTripId(trips.length > 0 ? trips[0].id : '');
     setFormContent('');
+    setFormAuthorName(user?.full_name || user?.username || 'Cán bộ tuyển sinh');
     setFormError(null);
     setIsModalOpen(true);
   };

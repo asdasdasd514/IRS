@@ -4,6 +4,8 @@ export interface SurveyExportItem {
   id?: string;
   student_name: string;
   phone: string;
+  birth_date?: string;
+  email?: string;
   grade?: string;
   school_name?: string;
   campaign_name?: string;
@@ -12,6 +14,7 @@ export interface SurveyExportItem {
   answers?: Record<string, any>;
   notes?: string;
   source?: string;
+  collected_by_staff_name?: string;
   created_at?: string;
 }
 
@@ -56,6 +59,8 @@ export const buildSurveyExportPayload = (
     'STT',
     'Họ và tên học sinh',
     'Số điện thoại',
+    'Ngày sinh',
+    'Email',
     'Lớp',
     'Điểm trường',
     'Chiến dịch tuyển sinh',
@@ -63,13 +68,26 @@ export const buildSurveyExportPayload = (
     'Ngành học quan tâm',
     ...customQuestionsList,
     'Ghi chú / Nguyện vọng khác',
+    'Người thu (CTV)',
     'Nguồn thu',
     'Thời gian gửi',
   ];
 
+  const formatSourceLabel = (src?: string) => {
+    if (!src || src === 'QR_ONLINE') return 'Mã QR Online';
+    if (src === 'PAPER_SCAN') return 'Scan phiếu giấy';
+    if (src === 'GOOGLE_FORM_API' || src === 'GOOGLE_FORM_WEBHOOK' || src === 'GOOGLE_FORM') return 'Google Form';
+    if (src === 'GOOGLE_SHEET_IMPORT') return 'Import Excel/Sheet';
+    return src;
+  };
+
   const dataRows: any[][] = items.map((item, index) => {
-    let phoneStr = item.phone || '';
-    if (phoneStr && !phoneStr.startsWith("'") && !phoneStr.startsWith('0')) {
+    let phoneStr = (item.phone || '').trim();
+    if (phoneStr.startsWith('+84')) {
+      phoneStr = '0' + phoneStr.slice(3).replace(/\D/g, '');
+    } else if (/^84\d{9}$/.test(phoneStr)) {
+      phoneStr = '0' + phoneStr.slice(2);
+    } else if (/^\d{9}$/.test(phoneStr)) {
       phoneStr = '0' + phoneStr;
     }
 
@@ -88,6 +106,8 @@ export const buildSurveyExportPayload = (
       index + 1,
       item.student_name || 'Học sinh',
       phoneStr,
+      item.birth_date || '',
+      item.email || '',
       item.grade || '',
       item.school_name || 'Chưa cập nhật',
       item.campaign_name || 'Chiến dịch tuyển sinh',
@@ -95,7 +115,8 @@ export const buildSurveyExportPayload = (
       majorsStr,
       ...customValues,
       item.notes || '',
-      item.source === 'QR_ONLINE' ? 'Mã QR Online' : (item.source || 'Trực tiếp'),
+      item.collected_by_staff_name || '',
+      formatSourceLabel(item.source),
       item.created_at || '',
     ];
   });
@@ -135,19 +156,24 @@ export const exportSurveysToExcel = (
 
   const ws = XLSX.utils.aoa_to_sheet(sheetRows);
 
-  // Định dạng độ rộng cột (Column Widths)
+  // Định dạng độ rộng cột khớp chính xác với 14 cột cố định (+ các cột câu hỏi tùy biến)
+  const customCount = Math.max(0, headerRow.length - 14);
   ws['!cols'] = [
     { wch: 6 },  // STT
-    { wch: 24 }, // Họ tên
-    { wch: 14 }, // SĐT
-    { wch: 8 },  // Lớp
+    { wch: 24 }, // Họ và tên học sinh
+    { wch: 15 }, // Số điện thoại
+    { wch: 14 }, // Ngày sinh
+    { wch: 26 }, // Email
+    { wch: 10 }, // Lớp
     { wch: 28 }, // Điểm trường
-    { wch: 26 }, // Chiến dịch
-    { wch: 20 }, // Đợt
-    { wch: 36 }, // Ngành quan tâm
-    { wch: 28 }, // Ghi chú
-    { wch: 15 }, // Nguồn
-    { wch: 18 }, // Thời gian
+    { wch: 26 }, // Chiến dịch tuyển sinh
+    { wch: 20 }, // Đợt thực địa
+    { wch: 36 }, // Ngành học quan tâm
+    ...Array.from({ length: customCount }, () => ({ wch: 24 })),
+    { wch: 28 }, // Ghi chú / Nguyện vọng khác
+    { wch: 22 }, // Người thu (CTV)
+    { wch: 16 }, // Nguồn thu
+    { wch: 18 }, // Thời gian gửi
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, 'Danh sách học sinh');

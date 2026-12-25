@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Navigation, ExternalLink, Pencil } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Waypoint } from '../../types';
@@ -67,11 +67,17 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
     }
   };
 
-  if (!isOpen || !waypoint || isRestStop) return null;
-
   // Chỉ SCHOOL (không phải Địa điểm khác) mới có tab Phiếu
-  const isOtherLocation = (waypoint as any).location_type === 'other';
-  const showTicketsTab = waypoint.type === 'SCHOOL' && !isOtherLocation;
+  const isOtherLocation = Boolean((waypoint as any)?.location_type === 'other');
+  const showTicketsTab = Boolean(waypoint && waypoint.type === 'SCHOOL' && !isOtherLocation);
+
+  useEffect(() => {
+    if (isOpen && !showTicketsTab && activeTab === 'tickets') {
+      setActiveTab('detail');
+    }
+  }, [isOpen, showTicketsTab, activeTab]);
+
+  if (!isOpen || !waypoint || isRestStop) return null;
 
   return (
     <Portal>

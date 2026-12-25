@@ -15,7 +15,11 @@ from openpyxl.utils import get_column_letter
 from fastapi import APIRouter, HTTPException, Query, status, Response, Depends
 from pydantic import BaseModel, Field
 from app.core.database import get_database
-from app.services.auth_service import get_current_admin_user
+from app.services.auth_service import (
+    get_current_admin_user,
+    get_current_user,
+    get_current_user_from_header_or_query,
+)
 
 router = APIRouter(prefix="/visits", tags=["Visit History"])
 
@@ -84,9 +88,18 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
     all_visits = []
     seen_ids = set()
 
-    # 2. Duyệt qua campaign_waypoints (loại bỏ mảng tickets nặng để load nhanh)
-    cw_cursor = db.campaign_waypoints.find({"is_deleted": {"$ne": True}}, {"tickets": 0})
-    async for item in cw_cursor:
+    # 2. Duyệt qua cả campaign_waypoints và waypoints (loại bỏ mảng tickets nặng để load nhanh)
+    cw_items = await db.campaign_waypoints.find({"is_deleted": {"$ne": True}}, {"tickets": 0}).to_list(length=5000)
+    wp_legacy_items = await db.waypoints.find({"is_deleted": {"$ne": True}, "visit_logs": {"$exists": True, "$ne": []}}, {"tickets": 0}).to_list(length=2000)
+    seen_wp_ids = set()
+    combined_items = []
+    for doc in cw_items + wp_legacy_items:
+        wid_key = doc.get("id") or str(doc.get("_id"))
+        if wid_key not in seen_wp_ids:
+            seen_wp_ids.add(wid_key)
+            combined_items.append(doc)
+
+    for item in combined_items:
         wp_id = item.get("id") or str(item.get("_id"))
         s_name = item.get("name") or "Điểm trường thực địa"
         s_id = item.get("school_id") or wp_id
@@ -101,16 +114,17 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
         camp_id = t_info.get("campaign_id") or item.get("campaign_id")
         camp_name = camps_cache.get(camp_id, "Chiến dịch tuyển sinh")
 
-        # Tất cả ảnh của waypoint này
-        wp_images = []
+        # Ảnh gắn trực tiếp trên waypoint (dùng cho check-in tự động; không trộn chéo sang visit_logs khác)
+        wp_direct_images = [
+            img for img in (item.get("images") or [])
+            if isinstance(img, dict) and not img.get("is_deleted")
+        ]
+        wp_images = list(wp_direct_images)
         for log in (item.get("visit_logs") or []):
             if isinstance(log, dict) and not log.get("is_deleted"):
                 for img in (log.get("images") or []):
                     if isinstance(img, dict) and not img.get("is_deleted"):
                         wp_images.append(img)
-        for img in (item.get("images") or []):
-            if isinstance(img, dict) and not img.get("is_deleted"):
-                wp_images.append(img)
 
         # Ghi chú thực địa của trường trong chiến dịch này
         all_school_notes = school_notes_cache.get(s_id, [])
@@ -134,8 +148,8 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
                     v_date = v_date.replace(tzinfo=timezone.utc)
                 v_date_str = v_date.isoformat()
             else:
-                v_date_str = str(v_date) if v_date else datetime.now(timezone.utc).isoformat()
-            if not (v_date_str.endswith("Z") or "+" in v_date_str):
+                v_date_str = str(v_date).strip() if v_date else datetime.now(timezone.utc).isoformat()
+            if "T" in v_date_str and not (v_date_str.endswith("Z") or "+" in v_date_str or "-" in v_date_str[10:]):
                 v_date_str = f"{v_date_str}Z"
 
             raw_images = log.get("images") or []
@@ -163,7 +177,7 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
                 "visit_date": v_date_str,
                 "visit_content": log.get("visit_content") or "Đoàn đã ghé làm việc tại trường",
                 "is_checkin": False,
-                "images": active_images or wp_images,
+                "images": active_images,
                 "school_notes": relevant_notes,
                 "created_at": v_date_str
             })
@@ -190,7 +204,7 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
                     except Exception:
                         v_date_dt = None
 
-                if not (v_date_str.endswith("Z") or "+" in v_date_str):
+                if "T" in v_date_str and not (v_date_str.endswith("Z") or "+" in v_date_str or "-" in v_date_str[10:]):
                     v_date_str = f"{v_date_str}Z"
 
                 time_display = ""
@@ -256,7 +270,8 @@ async def get_all_visits(
     date: Optional[str] = None,
     search: Optional[str] = None,
     limit: int = 100,
-    page: int = 1
+    page: int = 1,
+    current_user: dict = Depends(get_current_user),
 ):
     """Lấy danh sách lịch sử tham quan / ghé thăm trường của toàn hệ thống"""
     db = get_database()
@@ -320,7 +335,10 @@ async def get_all_visits(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_visit(data: CreateVisitRequest):
+async def create_visit(
+    data: CreateVisitRequest,
+    current_user: dict = Depends(get_current_user),
+):
     """Thêm một lượt ghi nhận tham quan thủ công"""
     db = get_database()
     now = datetime.now(timezone.utc)
@@ -423,7 +441,8 @@ async def export_visits_excel(
     campaign_id: Optional[str] = None,
     is_checkin: Optional[bool] = None,
     date: Optional[str] = None,
-    search: Optional[str] = None
+    search: Optional[str] = None,
+    current_user: dict = Depends(get_current_user_from_header_or_query),
 ):
     """Xuất danh sách lịch sử tham quan thực địa ra file Excel (.xlsx)"""
     db = get_database()
@@ -478,7 +497,8 @@ async def export_visits_excel(
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 32
 
-    now_vn = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M")
+    vn_tz = timezone(timedelta(hours=7))
+    now_vn = datetime.now(vn_tz).strftime("%d/%m/%Y %H:%M")
     ws.merge_cells("A2:H2")
     ws["A2"] = f"Thời điểm xuất file: {now_vn} | Tổng số lượt ghé: {len(filtered)}"
     ws["A2"].font = Font(name="Calibri", size=10, italic=True, color="555555")
@@ -510,10 +530,14 @@ async def export_visits_excel(
 
         v_time = v.get("visit_date")
         if isinstance(v_time, datetime):
-            time_str = v_time.strftime("%d/%m/%Y %H:%M")
+            dt_v = v_time.replace(tzinfo=timezone.utc) if v_time.tzinfo is None else v_time
+            time_str = dt_v.astimezone(vn_tz).strftime("%d/%m/%Y %H:%M")
         elif isinstance(v_time, str):
             try:
-                time_str = datetime.fromisoformat(v_time).strftime("%d/%m/%Y %H:%M")
+                dt_v = datetime.fromisoformat(v_time.replace("Z", "+00:00"))
+                if dt_v.tzinfo is None:
+                    dt_v = dt_v.replace(tzinfo=timezone.utc)
+                time_str = dt_v.astimezone(vn_tz).strftime("%d/%m/%Y %H:%M")
             except Exception:
                 time_str = v_time
         else:

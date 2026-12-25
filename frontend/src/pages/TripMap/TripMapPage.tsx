@@ -149,12 +149,12 @@ export const TripMapPage: React.FC = () => {
           lng,
           type: waypoint.type || 'SCHOOL',
           visit_order: waypoint.visit_order || waypoint.order || (index + 1),
-          is_visited: isTripCompleted ? true : Boolean(waypoint.is_visited || waypoint.visited),
+          is_visited: Boolean(waypoint.is_visited || waypoint.visited),
         };
       })
       .filter((waypoint: any) => Number.isFinite(waypoint.lat) && Number.isFinite(waypoint.lng))
       .sort((a: any, b: any) => (a.visit_order || 0) - (b.visit_order || 0));
-  }, [rawWaypointsSource, isTripCompleted]);
+  }, [rawWaypointsSource]);
 
   // Giải mã toàn bộ tuyến đường tổng thể (Trip Route Polyline)
   const tripRoute = useMemo(() => {
@@ -700,32 +700,32 @@ export const TripMapPage: React.FC = () => {
     }
   }, [tripId, queryClient, refetchTrip, fetchNextHop, setBottomSheetExpanded]);
 
-  const handleCompleteTripAndReport = async () => {
+  const [showCompleteTripModal, setShowCompleteTripModal] = useState(false);
+  const [isCompletingTrip, setIsCompletingTrip] = useState(false);
+
+  const handleCompleteTripAndReport = () => {
     if (!tripId) return;
     // Nếu chuyến đi đã hoàn thành -> chuyển thẳng sang xem báo cáo, không gọi lại API tạo báo cáo mới
     if (isTripCompleted) {
       navigate(`/reports?campaign_id=${(trip as any)?.campaign_id || tripId}`);
       return;
     }
-    if (!window.confirm('Xác nhận hoàn thành chuyến đi và lập báo cáo tổng kết tuyển sinh?')) {
-      return;
-    }
+    setMenuOpen(false);
+    setShowCompleteTripModal(true);
+  };
 
-    const loadingToast = document.createElement('div');
-    loadingToast.id = 'report-loading-toast';
-    loadingToast.className = 'fixed top-4 right-4 z-[9999] bg-[#0F3A66] text-white px-5 py-3.5 rounded-[5px] shadow-lg flex items-center gap-3 text-xs max-w-sm';
-    loadingToast.innerHTML = `
-      <div class="animate-spin rounded-full h-4 w-4 border-2 border-white/30 border-t-white"></div>
-      <div>
-        <div class="font-bold">Đang hoàn thành & lập báo cáo...</div>
-        <div class="opacity-80 text-[11px]">Vui lòng đợi trong giây lát</div>
-      </div>
-    `;
-    document.body.appendChild(loadingToast);
+  const handleConfirmCompleteTrip = async () => {
+    if (!tripId || isCompletingTrip) return;
+    setIsCompletingTrip(true);
 
     try {
       const res = await tripApi.completeTrip(tripId);
-      loadingToast.remove();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['trip', tripId] }),
+        queryClient.invalidateQueries({ queryKey: ['trips'] }),
+        queryClient.invalidateQueries({ queryKey: ['reports'] }),
+      ]);
+      setShowCompleteTripModal(false);
       if (res && res.report_id) {
         navigate(`/reports/${res.report_id}`);
       } else {
@@ -736,17 +736,20 @@ export const TripMapPage: React.FC = () => {
       try {
         const { job_id } = await reportApi.generateReport(tripId);
         const jobStatus = await reportApi.getJobStatus(job_id);
-        loadingToast.remove();
+        await queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
+        setShowCompleteTripModal(false);
         if (jobStatus.result_report_id) {
           navigate(`/reports/${jobStatus.result_report_id}`);
         } else {
           navigate('/reports');
         }
       } catch (e) {
-        loadingToast.remove();
+        setShowCompleteTripModal(false);
         alert('Có lỗi khi tạo báo cáo. Vui lòng kiểm tra trong danh sách báo cáo.');
         navigate('/reports');
       }
+    } finally {
+      setIsCompletingTrip(false);
     }
   };
 
@@ -818,7 +821,11 @@ export const TripMapPage: React.FC = () => {
   const unvisitedWaypoints = displayWaypoints.filter((w: any) => !w.is_visited);
   const visitedWaypoints = displayWaypoints
     .filter((w: any) => w.is_visited)
-    .sort((a: any, b: any) => new Date(b.visited_at!).getTime() - new Date(a.visited_at!).getTime());
+    .sort((a: any, b: any) => {
+      const tb = b.visited_at ? new Date(b.visited_at).getTime() : 0;
+      const ta = a.visited_at ? new Date(a.visited_at).getTime() : 0;
+      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    });
   // Chỉ đếm trường chưa đi (SCHOOL), không tính các loại khác
   const unvisitedSchools = unvisitedWaypoints.filter((w: any) => w.type === 'SCHOOL');
   const tripCode = (trip as any)?.trip_code;
@@ -1210,8 +1217,8 @@ export const TripMapPage: React.FC = () => {
           onNavigate={handleNavigate}
           onCheckIn={handleCheckIn}
           onSelectWaypoint={handleWaypointClick}
-          onCompleteRestStop={handleCompleteRestStop}
-          onRemoveRestStop={handleRemoveRestStop}
+          onCompleteRestStop={isTripCompleted ? undefined : handleCompleteRestStop}
+          onRemoveRestStop={isTripCompleted ? undefined : handleRemoveRestStop}
           onCompleteTripAndReport={handleCompleteTripAndReport}
           currentLocation={currentLocation}
           allWaypoints={displayWaypoints}
@@ -1385,12 +1392,107 @@ export const TripMapPage: React.FC = () => {
         isOpen={showQuickNoteModal}
         onClose={() => setShowQuickNoteModal(false)}
         trip={trip}
-        currentWaypoint={nextHop || (displayWaypoints && displayWaypoints[0])}
+        currentWaypoint={nextHop?.waypoint || (displayWaypoints && displayWaypoints[0])}
         allWaypoints={displayWaypoints}
         onNoteSaved={() => {
           queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
         }}
       />
+
+      {/* Modal xác nhận hoàn thành chuyến đi & tạo báo cáo */}
+      {showCompleteTripModal && (() => {
+        const schoolWps = (displayWaypoints || []).filter(
+          (w: any) => !w.type || String(w.type).toUpperCase() === 'SCHOOL'
+        );
+        const visitedWps = schoolWps.filter((w: any) => w.is_visited);
+        const unvisitedWps = schoolWps.filter((w: any) => !w.is_visited);
+        const hasUnvisited = unvisitedWps.length > 0;
+        return (
+          <Portal>
+            <div className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-lg shadow-2xl max-w-md w-full border border-slate-100 overflow-hidden animate-scale-up">
+                <div className={`px-4 sm:px-5 py-3.5 text-white flex items-center justify-between ${
+                  hasUnvisited ? 'bg-gradient-to-r from-amber-600 to-orange-600' : 'bg-gradient-to-r from-emerald-600 to-teal-700'
+                }`}>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-base shrink-0">
+                      {hasUnvisited ? '⚠️' : '✅'}
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-sm sm:text-base leading-tight">
+                        {hasUnvisited ? 'Xác nhận hoàn thành sớm' : 'Xác nhận hoàn thành chuyến đi'}
+                      </h3>
+                      <p className="text-[11px] text-white/85">
+                        Đã ghé thăm {visitedWps.length}/{schoolWps.length} điểm trường
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => !isCompletingTrip && setShowCompleteTripModal(false)}
+                    disabled={isCompletingTrip}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition disabled:opacity-50 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-4 sm:p-5 space-y-3">
+                  {hasUnvisited ? (
+                    <>
+                      <p className="text-slate-700 text-xs sm:text-sm leading-relaxed">
+                        Chuyến đi vẫn còn <strong>{unvisitedWps.length} điểm trường chưa check-in</strong>. Khi hoàn thành, các trường chưa ghé sẽ giữ nguyên trạng thái <strong>"Chưa đến"</strong> trong báo cáo và giờ check-in thực tế của các trường đã đi sẽ được giữ nguyên.
+                      </p>
+                      <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 max-h-40 overflow-y-auto">
+                        <div className="text-[11px] font-bold text-amber-800 uppercase mb-1.5">
+                          Danh sách trường chưa ghé ({unvisitedWps.length}):
+                        </div>
+                        <ul className="space-y-1 text-xs text-amber-900 list-disc pl-4">
+                          {unvisitedWps.map((w: any) => (
+                            <li key={w.id}>{w.name}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-slate-700 text-xs sm:text-sm leading-relaxed">
+                      Đoàn đã hoàn thành ghé thăm toàn bộ <strong>{visitedWps.length}/{schoolWps.length} điểm trường</strong>. Hệ thống sẽ khóa chuyến đi và tự động lập báo cáo tổng kết tuyển sinh.
+                    </p>
+                  )}
+                </div>
+
+                <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowCompleteTripModal(false)}
+                    disabled={isCompletingTrip}
+                    className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-100 transition cursor-pointer disabled:opacity-50 text-sm"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmCompleteTrip}
+                    disabled={isCompletingTrip}
+                    className={`px-4 py-2 rounded-lg text-white font-semibold shadow transition flex items-center gap-2 cursor-pointer disabled:opacity-50 text-sm ${
+                      hasUnvisited ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
+                  >
+                    {isCompletingTrip ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Đang tạo báo cáo...</span>
+                      </>
+                    ) : (
+                      <span>{hasUnvisited ? 'Vẫn hoàn thành & Tạo báo cáo' : 'Hoàn thành & Tạo báo cáo'}</span>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </Portal>
+        );
+      })()}
 
       {/* Modal Lịch sử chỉnh sửa lộ trình */}
       <TripAuditHistoryModal

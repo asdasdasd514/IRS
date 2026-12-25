@@ -15,7 +15,7 @@ import {
   buildReportGoogleSheetPayload,
   buildCampaignSummaryGoogleSheetPayload,
 } from '../../utils/reportExcelExporter';
-import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../utils/googleSheetsExport';
+import { useGoogleConnected, exportAndOpenGoogleSheet, openGoogleSheetPopup } from '../../utils/googleSheetsExport';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 import { MobileAccordionList } from '../../components/MobileAccordionList/MobileAccordionList';
 
@@ -211,6 +211,7 @@ export const ReportPage: React.FC = () => {
 
   // Xuất file Excel hoặc Google Sheets thích ứng với chế độ đang xem
   const handleExportExcel = async () => {
+    const prePopup = googleConnected ? openGoogleSheetPopup() : null;
     try {
       setDownloading(true);
       let roundReports: any[] = [];
@@ -225,9 +226,11 @@ export const ReportPage: React.FC = () => {
 
       if (googleConnected) {
         if (viewMode === 'summary' && campaignSummary) {
-          await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(campaignSummary, roundReports));
+          await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(campaignSummary, roundReports), prePopup);
         } else if (currentReport) {
-          await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(currentReport));
+          await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(currentReport), prePopup);
+        } else if (prePopup && !prePopup.closed) {
+          prePopup.close();
         }
         setDownloading(false);
         return;
@@ -244,6 +247,7 @@ export const ReportPage: React.FC = () => {
       }
       setTimeout(() => setDownloading(false), 800);
     } catch (err) {
+      if (prePopup && !prePopup.closed) prePopup.close();
       console.error('Failed to export:', err);
       setDownloading(false);
     }
@@ -782,7 +786,7 @@ export const ReportPage: React.FC = () => {
                     <div className="min-w-0">
                       <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase block truncate">Trường tiếp cận</span>
                       <p className="text-base sm:text-xl font-black text-slate-900">
-                        {currentReport.schools_visited || currentReport.total_schools}{' '}
+                        {currentReport.schools_visited ?? 0}{' '}
                         <span className="text-[11px] sm:text-xs font-medium text-slate-500">/ {currentReport.total_schools}</span>
                       </p>
                     </div>
@@ -819,14 +823,15 @@ export const ReportPage: React.FC = () => {
                   getKey={(sch: any, idx: number) => sch.school_id || idx}
                   emptyText="Chưa có thông tin điểm trường"
                   renderSummary={(sch: any) => {
+                    const activeTickets = Array.isArray(sch.tickets)
+                      ? sch.tickets.filter((t: any) => !t?.is_deleted)
+                      : [];
                     const ticketsCount =
-                      sch.tickets_collected != null && sch.tickets_collected > 0
+                      sch.tickets_collected != null
                         ? sch.tickets_collected
-                        : Array.isArray(sch.tickets) && sch.tickets.length > 0
-                          ? (sch.tickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || sch.tickets.length)
-                          : currentReport.schools_data && currentReport.schools_data.length === 1 && (currentReport.total_tickets || 0) > 0
-                            ? currentReport.total_tickets
-                            : sch.tickets_collected || 0;
+                        : activeTickets.length > 0
+                          ? (activeTickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || activeTickets.length)
+                          : 0;
                     const visitedTime = sch.visited_at
                       ? formatDateTime(sch.visited_at)
                       : sch.is_visited
@@ -870,14 +875,15 @@ export const ReportPage: React.FC = () => {
                     <tbody className="divide-y divide-slate-100 text-slate-700">
                       {(currentReport.schools_data && currentReport.schools_data.length > 0) ? (
                         currentReport.schools_data.map((sch: any, idx: number) => {
+                          const activeTickets = Array.isArray(sch.tickets)
+                            ? sch.tickets.filter((t: any) => !t?.is_deleted)
+                            : [];
                           const ticketsCount =
-                            sch.tickets_collected != null && sch.tickets_collected > 0
+                            sch.tickets_collected != null
                               ? sch.tickets_collected
-                              : Array.isArray(sch.tickets) && sch.tickets.length > 0
-                                ? ((sch.tickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0)) || sch.tickets.length)
-                                : (currentReport.schools_data && currentReport.schools_data.length === 1 && (currentReport.total_tickets || 0) > 0)
-                                  ? currentReport.total_tickets
-                                  : (sch.tickets_collected || 0);
+                              : activeTickets.length > 0
+                                ? (activeTickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || activeTickets.length)
+                                : 0;
                           const visitedTime = sch.visited_at
                             ? formatDateTime(sch.visited_at)
                             : (sch.is_visited ? 'Đã hoàn tất' : 'Chưa tiếp cận');
@@ -950,13 +956,23 @@ export const ReportPage: React.FC = () => {
             <div className="py-16 text-center bg-white rounded-[5px] border border-slate-200/80 p-6">
               <p className="text-slate-700 font-bold mb-2">Chưa chọn đợt báo cáo nào</p>
               <p className="text-xs text-slate-500 mb-4">Vui lòng chọn một đợt trên menu hoặc chuyển sang Báo cáo tổng hợp.</p>
-              <button
-                type="button"
-                onClick={() => setViewMode('summary')}
-                className="px-4 py-2 bg-[#0f3b7d] text-white text-xs font-bold rounded-[5px] transition cursor-pointer"
-              >
-                Xem báo cáo tổng hợp toàn chiến dịch
-              </button>
+              {campaignSummary ? (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('summary')}
+                  className="px-4 py-2 bg-[#0f3b7d] text-white text-xs font-bold rounded-[5px] transition cursor-pointer"
+                >
+                  Xem báo cáo tổng hợp toàn chiến dịch
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigate('/reports')}
+                  className="px-4 py-2 bg-[#0f3b7d] text-white text-xs font-bold rounded-[5px] transition cursor-pointer"
+                >
+                  Quay lại danh sách báo cáo
+                </button>
+              )}
             </div>
           )}
         </>

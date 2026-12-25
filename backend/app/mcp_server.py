@@ -5,6 +5,7 @@ Cho phép AI Agent kết nối qua HTTP (/mcp) để tra cứu dữ liệu và t
 
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+import re
 import uuid
 
 from mcp.server.mcpserver import MCPServer
@@ -47,7 +48,7 @@ async def list_schools(search: str = "", limit: int = 20) -> Dict[str, Any]:
     db = get_database()
     query: Dict[str, Any] = {"is_deleted": {"$ne": True}}
     if search.strip():
-        pattern = {"$regex": search.strip(), "$options": "i"}
+        pattern = {"$regex": re.escape(search.strip()), "$options": "i"}
         query["$or"] = [{"name": pattern}, {"code": pattern}, {"address": pattern}]
     safe_limit = max(1, min(int(limit), 100))
     docs = await db.schools.find(query).sort("name", 1).to_list(length=safe_limit)
@@ -170,7 +171,7 @@ async def list_staff(search: str = "", limit: int = 50) -> Dict[str, Any]:
     db = get_database()
     query: Dict[str, Any] = {"is_deleted": {"$ne": True}, "is_active": {"$ne": False}}
     if search.strip():
-        pattern = {"$regex": search.strip(), "$options": "i"}
+        pattern = {"$regex": re.escape(search.strip()), "$options": "i"}
         query["$or"] = [{"full_name": pattern}, {"username": pattern}, {"email": pattern}]
     safe_limit = max(1, min(int(limit), 100))
     docs = await db.users.find(query).sort("full_name", 1).to_list(length=safe_limit)
@@ -196,9 +197,9 @@ async def list_staff(search: str = "", limit: int = 50) -> Dict[str, Any]:
 async def list_campaigns(search: str = "", status: str = "", limit: int = 20) -> Dict[str, Any]:
     """Liệt kê các chiến dịch tuyển sinh (lọc theo từ khóa hoặc trạng thái)."""
     db = get_database()
-    query: Dict[str, Any] = {"is_deleted": {"$ne": True}, "is_hidden_clone": {"$ne": True}}
+    query: Dict[str, Any] = {"is_deleted": {"$ne": True}, "is_allocation_instance": {"$ne": True}}
     if search.strip():
-        query["name"] = {"$regex": search.strip(), "$options": "i"}
+        query["name"] = {"$regex": re.escape(search.strip()), "$options": "i"}
     if status.strip():
         query["status"] = status.strip()
     safe_limit = max(1, min(int(limit), 100))
@@ -268,10 +269,12 @@ async def preview_optimized_route(
         }
         for s in schools
     ]
-    res = routing_service.preview_campaign_route(start_point, destinations)
+    ordered_dests, total_dist_m, total_dur_s, _, _, dur_text = (
+        routing_service.plan_dynamic_next_hop_route(start_point, destinations)
+    )
     ordered = [
         {
-            "order": d.get("order"),
+            "order": idx + 1,
             "school_id": d.get("school_id"),
             "name": d.get("name"),
             "address": d.get("address"),
@@ -279,12 +282,13 @@ async def preview_optimized_route(
             "distance_text": d.get("distance_text"),
             "duration_text": d.get("duration_text"),
         }
-        for d in (res.get("destinations") or [])
+        for idx, d in enumerate(ordered_dests or [])
     ]
     return {
         "total_destinations": len(ordered),
-        "estimated_distance_km": res.get("estimated_distance_km"),
-        "estimated_duration_text": res.get("estimated_duration_text"),
+        "estimated_distance_km": round(total_dist_m / 1000, 2),
+        "estimated_duration_minutes": int(total_dur_s / 60),
+        "estimated_duration_text": dur_text,
         "destinations": ordered,
     }
 
@@ -327,22 +331,25 @@ async def create_campaign(
         }
         for s in schools
     ]
-    preview = routing_service.preview_campaign_route(start_point, destinations)
+    ordered_dests, total_dist_m, total_dur_s, route_geom, poly, dur_text = (
+        routing_service.plan_dynamic_next_hop_route(start_point, destinations)
+    )
     now = datetime.now(timezone.utc)
     camp_id = str(uuid.uuid4())
     doc = {
         "id": camp_id,
         "name": name.strip(),
         "description": description.strip(),
-        "status": "draft",
+        "status": "planning",
         "start_point": start_point,
-        "destinations": preview.get("destinations") or destinations,
-        "route_geometry": preview.get("route_geometry") or "",
-        "total_distance_meters": preview.get("total_distance_meters") or 0,
-        "estimated_distance_km": preview.get("estimated_distance_km") or 0,
-        "total_duration_seconds": preview.get("total_duration_seconds") or 0,
-        "estimated_duration_minutes": preview.get("estimated_duration_minutes") or 0,
-        "estimated_duration_text": preview.get("estimated_duration_text") or "",
+        "destinations": ordered_dests or destinations,
+        "route_geometry": route_geom if isinstance(route_geom, list) else [],
+        "polyline": poly,
+        "total_distance_meters": int(total_dist_m or 0),
+        "estimated_distance_km": round((total_dist_m or 0) / 1000, 2),
+        "total_duration_seconds": int(total_dur_s or 0),
+        "estimated_duration_minutes": int((total_dur_s or 0) / 60),
+        "estimated_duration_text": dur_text or "",
         "assigned_staff": [],
         "is_deleted": False,
         "created_at": now,
@@ -374,7 +381,11 @@ async def update_campaign(
     if description is not None:
         updates["description"] = description.strip()
     if status is not None:
-        updates["status"] = status.strip()
+        valid_camp_statuses = {"planning", "assigned", "deployed", "in_progress", "active", "completed", "paused"}
+        st_val = status.strip().lower()
+        if st_val not in valid_camp_statuses:
+            return {"error": f"Trạng thái chiến dịch không hợp lệ. Chỉ chấp nhận: {', '.join(sorted(valid_camp_statuses))}"}
+        updates["status"] = st_val
 
     res = await db.campaigns.update_one({"id": campaign_id, "is_deleted": {"$ne": True}}, {"$set": updates})
     if res.matched_count == 0:
@@ -447,7 +458,8 @@ async def allocate_trip(
 
     now = datetime.now(timezone.utc)
     trip_id = str(uuid.uuid4())
-    trip_code = f"TRIP-{campaign_id[:6].upper()}-01"
+    existing_trip_count = await db.admission_trips.count_documents({"campaign_id": campaign_id})
+    trip_code = f"TRIP-{campaign_id[:6].upper()}-{existing_trip_count + 1:02d}"
     resolved_name = trip_name.strip() or f"Chuyến đi: {camp.get('name')}"
     destinations = camp.get("destinations") or []
     start_pt = camp.get("start_point") or {}
@@ -457,14 +469,15 @@ async def allocate_trip(
         "trip_code": trip_code,
         "campaign_id": campaign_id,
         "name": resolved_name,
-        "status": "pending",
+        "status": "assigned",
         "start_date": start_date.strip(),
         "end_date": (end_date.strip() or start_date.strip()),
         "start_point": start_pt,
         "current_lat": start_pt.get("lat"),
         "current_lng": start_pt.get("lng"),
         "destinations": destinations,
-        "route_geometry": camp.get("route_geometry") or "",
+        "route_geometry": camp.get("route_geometry") if isinstance(camp.get("route_geometry"), list) else [],
+        "polyline": camp.get("polyline"),
         "estimated_distance_km": camp.get("estimated_distance_km") or 0,
         "estimated_duration_minutes": camp.get("estimated_duration_minutes") or 0,
         "team": {
@@ -513,7 +526,14 @@ async def allocate_trip(
 
     await db.campaigns.update_one(
         {"id": campaign_id},
-        {"$set": {"status": "scheduled", "start_date": start_date.strip(), "end_date": (end_date.strip() or start_date.strip()), "assigned_staff": assigned_staff, "updated_at": now}},
+        {"$set": {
+            "status": "assigned",
+            "deployed_trip_id": trip_id,
+            "start_date": start_date.strip(),
+            "end_date": (end_date.strip() or start_date.strip()),
+            "assigned_staff": assigned_staff,
+            "updated_at": now,
+        }},
     )
     return {
         "success": True,
@@ -565,6 +585,8 @@ async def get_trip_status(trip_id: str) -> Dict[str, Any]:
         raw_logs = w.get("visit_logs") or []
         clean_logs = []
         for vl in raw_logs:
+            if vl.get("is_deleted"):
+                continue
             imgs = [
                 img.get("cloudinary_url") or (f"/uploads/{img.get('file_path')}" if img.get("file_path") else None)
                 for img in (vl.get("images") or [])
@@ -572,8 +594,8 @@ async def get_trip_status(trip_id: str) -> Dict[str, Any]:
             ]
             clean_logs.append({
                 "id": vl.get("id"),
-                "content": vl.get("content") or vl.get("notes"),
-                "staff_name": vl.get("staff_name") or vl.get("author_name"),
+                "content": vl.get("visit_content") or vl.get("content") or vl.get("notes"),
+                "staff_name": vl.get("created_by_name") or vl.get("staff_name") or vl.get("author_name"),
                 "created_at": vl.get("created_at").isoformat() if isinstance(vl.get("created_at"), datetime) else vl.get("created_at"),
                 "images": [u for u in imgs if u],
             })
@@ -603,8 +625,8 @@ async def get_trip_status(trip_id: str) -> Dict[str, Any]:
 
 @irs_mcp.tool()
 async def update_trip_status(trip_id: str, status: str) -> Dict[str, Any]:
-    """Đổi trạng thái chuyến đi (pending, in_progress, completed, cancelled)."""
-    valid = {"pending", "in_progress", "completed", "cancelled"}
+    """Đổi trạng thái chuyến đi (pending, assigned, active, in_progress, paused, completed, cancelled)."""
+    valid = {"pending", "assigned", "active", "in_progress", "paused", "completed", "cancelled"}
     st = status.strip().lower()
     if st not in valid:
         return {"error": f"Trạng thái không hợp lệ. Chỉ chấp nhận: {', '.join(sorted(valid))}"}
@@ -672,7 +694,7 @@ async def query_surveys(
     if campaign_id.strip():
         wp_query["campaign_id"] = campaign_id.strip()
     if school_name.strip():
-        wp_query["name"] = {"$regex": school_name.strip(), "$options": "i"}
+        wp_query["name"] = {"$regex": re.escape(school_name.strip()), "$options": "i"}
 
     wps = await db.campaign_waypoints.find(wp_query).to_list(length=500)
     results: List[Dict[str, Any]] = []
@@ -730,29 +752,35 @@ def build_mcp_asgi_app():
 @irs_mcp.tool()
 async def toggle_user_lock(user_id: str, lock: bool) -> Dict[str, Any]:
     """Khóa (lock=True) hoặc mở khóa (lock=False) một tài khoản người dùng theo user_id."""
+    from app.services.auth_service import invalidate_user_cache
     db = get_database()
-    res = await db.users.update_one(
+    target_u = await db.users.find_one({"id": user_id, "is_deleted": {"$ne": True}}, {"username": 1})
+    if not target_u:
+        return {"error": f"Không tìm thấy tài khoản '{user_id}'"}
+    await db.users.update_one(
         {"id": user_id, "is_deleted": {"$ne": True}},
         {"$set": {"is_active": not bool(lock), "updated_at": datetime.now(timezone.utc)}},
     )
-    if res.matched_count == 0:
-        return {"error": f"Không tìm thấy tài khoản '{user_id}'"}
+    invalidate_user_cache(target_u.get("username"))
     return {"success": True, "user_id": user_id, "is_active": not bool(lock)}
 
 
 @irs_mcp.tool()
 async def update_user_role(user_id: str, role: str) -> Dict[str, Any]:
     """Đổi vai trò tài khoản ('admin' hoặc 'staff') theo user_id."""
+    from app.services.auth_service import invalidate_user_cache
     r = role.strip().lower()
     if r not in {"admin", "staff"}:
         return {"error": "Vai trò chỉ chấp nhận 'admin' hoặc 'staff'."}
     db = get_database()
-    res = await db.users.update_one(
+    target_u = await db.users.find_one({"id": user_id, "is_deleted": {"$ne": True}}, {"username": 1})
+    if not target_u:
+        return {"error": f"Không tìm thấy tài khoản '{user_id}'"}
+    await db.users.update_one(
         {"id": user_id, "is_deleted": {"$ne": True}},
         {"$set": {"role": r, "is_admin": r == "admin", "updated_at": datetime.now(timezone.utc)}},
     )
-    if res.matched_count == 0:
-        return {"error": f"Không tìm thấy tài khoản '{user_id}'"}
+    invalidate_user_cache(target_u.get("username"))
     return {"success": True, "user_id": user_id, "role": r}
 
 
@@ -809,17 +837,27 @@ async def add_survey_record(
         "grade": grade.strip() or "Khối 12",
         "interested_majors": [m.strip() for m in (interested_majors or []) if m.strip()],
         "source": "mcp_ai",
+        "tickets_collected": 1,
         "collected_by_staff_id": c_staff_id,
         "collected_by_staff_name": c_staff_name,
         "collected_by_username": c_username,
+        "is_deleted": False,
+        "collection_date": now,
         "created_at": now,
     }
-    res = await db.campaign_waypoints.update_one(
+    wp_doc = await db.campaign_waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}})
+    if not wp_doc:
+        return {"error": f"Không tìm thấy điểm dừng '{waypoint_id}'"}
+    await db.campaign_waypoints.update_one(
         {"id": waypoint_id, "is_deleted": {"$ne": True}},
         {"$push": {"tickets": ticket}, "$set": {"updated_at": now}},
     )
-    if res.matched_count == 0:
-        return {"error": f"Không tìm thấy điểm dừng '{waypoint_id}'"}
+    if wp_doc.get("school_id"):
+        try:
+            from app.services.school_counter_service import increment_school_tickets
+            await increment_school_tickets(db, wp_doc["school_id"], 1)
+        except Exception:
+            pass
     return {"success": True, "waypoint_id": waypoint_id, "ticket_id": ticket["id"], "student_name": ticket["student_name"]}
 
 
@@ -835,6 +873,8 @@ async def list_notes(school_id: str = "", limit: int = 20) -> Dict[str, Any]:
     safe_limit = max(1, min(int(limit), 100))
     for s in schools:
         for fn in (s.get("field_notes") or []):
+            if fn.get("is_deleted"):
+                continue
             notes.append({
                 "note_id": fn.get("id"),
                 "school_id": s.get("id"),
@@ -881,7 +921,8 @@ async def create_note(
 async def get_zalo_status() -> Dict[str, Any]:
     """Xem trạng thái tổng quan của Zalo Bot (bật/tắt, số nick hoạt động, hàng đợi tin nhắn)."""
     from app.services.zalo_service import get_zalo_overview
-    overview = await get_zalo_overview()
+    db = get_database()
+    overview = await get_zalo_overview(db)
     return {"zalo": _clean_doc(overview) if isinstance(overview, dict) else overview}
 
 
@@ -889,7 +930,8 @@ async def get_zalo_status() -> Dict[str, Any]:
 async def toggle_zalo_bot(enabled: bool) -> Dict[str, Any]:
     """Bật (enabled=True) hoặc tắt (enabled=False) chế độ tự động gửi tin nhắn của Zalo Bot."""
     from app.services.zalo_service import update_zalo_config
-    res = await update_zalo_config({"enabled": bool(enabled)})
+    db = get_database()
+    res = await update_zalo_config(db, {"enabled": bool(enabled)})
     return {"success": True, "enabled": bool(enabled), "config": _clean_doc(res) if isinstance(res, dict) else res}
 
 
@@ -897,8 +939,21 @@ async def toggle_zalo_bot(enabled: bool) -> Dict[str, Any]:
 async def list_zalo_threads(search: str = "", limit: int = 20) -> Dict[str, Any]:
     """Xem danh sách hộp thư học sinh trên Zalo Bot."""
     from app.services.zalo_service import list_inbox_threads
-    res = await list_inbox_threads(search=search, limit=max(1, min(int(limit), 100)))
-    return res if isinstance(res, dict) else {"threads": res}
+    db = get_database()
+    safe_limit = max(1, min(int(limit), 100))
+    raw_res = await list_inbox_threads(db, limit=200 if search.strip() else safe_limit)
+    threads = (raw_res.get("threads") or []) if isinstance(raw_res, dict) else (list(raw_res) if isinstance(raw_res, list) else [])
+    if search.strip():
+        q = search.strip().lower()
+        threads = [
+            t for t in threads
+            if isinstance(t, dict) and (
+                q in str(t.get("student_name") or "").lower()
+                or q in str(t.get("phone") or "").lower()
+                or q in str(t.get("last_message") or "").lower()
+            )
+        ][:safe_limit]
+    return {"count": len(threads), "threads": [_clean_doc(t) for t in threads if isinstance(t, dict)]}
 
 
 @irs_mcp.tool()
@@ -906,7 +961,7 @@ async def list_system_logs(limit: int = 20) -> Dict[str, Any]:
     """Xem nhật ký hoạt động gần nhất của hệ thống IRS."""
     db = get_database()
     safe_limit = max(1, min(int(limit), 100))
-    logs = await db.system_logs.find({}).sort("created_at", -1).to_list(length=safe_limit)
+    logs = await db.system_logs.find({"is_deleted": {"$ne": True}}).sort("updated_at", -1).to_list(length=safe_limit)
     items = [_clean_doc(l) for l in logs]
     return {"count": len(items), "logs": items}
 
@@ -938,7 +993,7 @@ async def get_daily_summary(date: str = "") -> Dict[str, Any]:
     db = get_database()
     trip_q: Dict[str, Any] = {"is_deleted": {"$ne": True}}
     if date.strip():
-        trip_q["start_date"] = {"$regex": f"^{date.strip()}"}
+        trip_q["start_date"] = {"$regex": f"^{re.escape(date.strip())}"}
     trips = await db.admission_trips.find(trip_q).sort("start_date", -1).to_list(length=100)
     trip_ids = [t.get("id") for t in trips if t.get("id")]
     wps = await db.campaign_waypoints.find({"trip_id": {"$in": trip_ids}, "is_deleted": {"$ne": True}}).to_list(length=2000) if trip_ids else []
@@ -1086,6 +1141,8 @@ async def list_visit_history(school_id: str = "", limit: int = 30) -> Dict[str, 
     for w in wps:
         imgs = []
         for vl in (w.get("visit_logs") or []):
+            if vl.get("is_deleted"):
+                continue
             for img in (vl.get("images") or []):
                 if isinstance(img, dict) and not img.get("is_deleted"):
                     url = img.get("cloudinary_url") or (f"/uploads/{img.get('file_path')}" if img.get("file_path") else None)

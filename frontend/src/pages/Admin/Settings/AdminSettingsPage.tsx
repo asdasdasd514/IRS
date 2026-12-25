@@ -19,13 +19,11 @@ import {
   X,
   Search
 } from 'lucide-react';
-import { useAuthStore } from '../../../store/useAuthStore';
 import { useAppStore } from '../../../store/useAppStore';
 import { authApi, googleFormsApi } from '../../../services/api';
 
 export function AdminSettingsPage() {
   const { user, setAuth } = useAppStore();
-  const { setAuth: setAuthStoreUser } = useAuthStore();
   const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
 
   // --- Thông tin cá nhân State ---
@@ -141,7 +139,20 @@ export function AdminSettingsPage() {
 
   useEffect(() => {
     loadGoogleStatus();
+    const allowedOrigins = new Set<string>([window.location.origin]);
+    const apiEnv = import.meta.env.VITE_API_URL;
+    if (apiEnv && /^https?:\/\//i.test(apiEnv)) {
+      try {
+        allowedOrigins.add(new URL(apiEnv).origin);
+      } catch {
+        // ignore invalid env URL
+      }
+    }
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      allowedOrigins.add(`${window.location.protocol}//${window.location.hostname}:8000`);
+    }
     const onMessage = (event: MessageEvent) => {
+      if (!allowedOrigins.has(event.origin)) return;
       if (event.data?.type === 'IRS_GOOGLE_OAUTH_RESULT') {
         if (event.data.success) {
           setGoogleMessage({
@@ -240,11 +251,7 @@ export function AdminSettingsPage() {
 
       const token = localStorage.getItem('token') || '';
       setAuth(updated, token);
-      setAuthStoreUser(token, {
-        email: updated.email || '',
-        full_name: updated.full_name || '',
-        role: updated.role,
-      });
+      // Không dùng setAuthStoreUser vì nó ghi đè localStorage['user'] chỉ với 3 trường làm mất id/username/is_admin
 
       setProfileMessage({
         type: 'success',

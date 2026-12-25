@@ -110,7 +110,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         recommended.waypoint.lng
       )
     : null;
-  const isInsideCheckInRange = distToRecommended !== null && distToRecommended <= 30;
+  const isInsideCheckInRange = distToRecommended !== null && distToRecommended <= 200;
 
   // Xây dựng danh sách toàn bộ các chặng timeline theo đúng trình tự thời gian
   const timelineNodes = useMemo(() => {
@@ -127,8 +127,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     // b) Điểm chưa đi (unvisited)
     const unvisitedList = allWaypoints.filter((w) => !w.is_visited);
 
-    // c) Xác định điểm tiếp theo (recommended) - điểm cần đi tới ngay bây giờ (Màu ĐỎ ⭐)
-    const recWp = recommended?.waypoint
+    // c) Xác định điểm tiếp theo (recommended) - chỉ active khi chuyến đi CHƯA hoàn thành
+    const isCompletedTrip = trip?.status === 'completed';
+    const recWp = isCompletedTrip
+      ? null
+      : recommended?.waypoint
       ? unvisitedList.find((w) => w.id === recommended.waypoint.id) || null
       : unvisitedList[0] || null;
 

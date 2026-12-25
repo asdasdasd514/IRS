@@ -66,7 +66,6 @@ import { AdminSettingsPage } from './pages/Admin/Settings/AdminSettingsPage';
 const CreateTripPage = lazy(() => import('./pages/CreateTrip/CreateTripPage').then((m) => ({ default: m.CreateTripPage })));
 const EditTripPage = lazy(() => import('./pages/EditTrip/EditTripPage').then((m) => ({ default: m.EditTripPage })));
 const LoginPage = lazy(() => import('./pages/Auth/Login/LoginPage').then((m) => ({ default: m.LoginPage })));
-const RegisterPage = lazy(() => import('./pages/Auth/Register/RegisterPage').then((m) => ({ default: m.RegisterPage })));
 const SetPasswordPage = lazy(() => import('./pages/Auth/SetPassword/SetPasswordPage').then((m) => ({ default: m.SetPasswordPage })));
 const GuidePage = lazy(() => import('./pages/Guide/GuidePage').then((m) => ({ default: m.GuidePage })));
 const AdminMapPage = lazy(() => import('./pages/Admin/Map/AdminMapPage').then((m) => ({ default: m.AdminMapPage })));
@@ -266,14 +265,7 @@ function App() {
           </PublicAuthRoute>
         }
       />
-      <Route
-        path="/register"
-        element={
-          <PublicAuthRoute>
-            <RegisterPage />
-          </PublicAuthRoute>
-        }
-      />
+      <Route path="/register" element={<Navigate to="/login" replace />} />
       <Route path="/set-password" element={<SetPasswordPage />} />
       <Route
         path="/guide"
