@@ -767,12 +767,41 @@ async def unallocate_campaign(
     current_user: dict = Depends(get_current_admin_user)
 ):
     """
-    Hủy phân bổ chiến dịch:
-    - Xóa thông tin start_date, end_date khỏi campaign và chuyển về planning.
-    - Xóa mềm chuyến đi tương ứng trong admission_trips.
+    Hủy phân bổ chiến dịch (hỗ trợ truyền campaign_id hoặc trip_id):
+    - Nếu truyền trip_id: xóa mềm đúng chuyến đi đó; nếu không còn chuyến đi nào khác thì đưa campaign về planning.
+    - Nếu truyền campaign_id: xóa mềm toàn bộ chuyến đi của campaign và đưa campaign về planning.
     """
     db = get_database()
     now = datetime.now(timezone.utc)
+
+    trip_doc = await db.admission_trips.find_one({"id": campaign_id, "is_deleted": {"$ne": True}})
+    if trip_doc:
+        target_trip_id = trip_doc["id"]
+        resolved_campaign_id = trip_doc.get("campaign_id")
+        await db.admission_trips.update_one(
+            {"id": target_trip_id},
+            {"$set": {"is_deleted": True, "deleted_at": now, "updated_at": now}}
+        )
+        if resolved_campaign_id:
+            remaining = await db.admission_trips.count_documents(
+                {"campaign_id": resolved_campaign_id, "is_deleted": {"$ne": True}}
+            )
+            if remaining == 0:
+                await db.campaigns.update_one(
+                    {"id": resolved_campaign_id},
+                    {
+                        "$set": {
+                            "start_date": None,
+                            "end_date": None,
+                            "status": "planning",
+                            "deployed_trip_id": None,
+                            "updated_at": now
+                        },
+                        "$unset": {"team": ""}
+                    }
+                )
+        return {"success": True, "message": "Đã hủy phân bổ chuyến đi thành công"}
+
     camp = await db.campaigns.find_one({"id": campaign_id, "is_deleted": {"$ne": True}})
     if not camp:
         raise HTTPException(status_code=404, detail="Chiến dịch tuyển sinh không tồn tại")

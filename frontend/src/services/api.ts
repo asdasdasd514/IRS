@@ -29,9 +29,11 @@ const getApiBaseUrl = () => {
   }
 
   // Auto-detect from window location
-  const protocol = window.location.protocol;
-  const hostname = window.location.hostname;
-  return `${protocol}//${hostname}:8000/api`;
+  const { protocol, hostname, origin } = window.location;
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    return `${protocol}//${hostname}:8000/api`;
+  }
+  return `${origin}/api`;
 };
 
 const API_BASE_URL = getApiBaseUrl();

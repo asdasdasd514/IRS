@@ -1052,6 +1052,7 @@ export function AdminCampaignsPage() {
         setSelectedCampaignForView(null);
       }
       await loadCampaigns();
+      await loadAllocatedTrips();
     } catch (err: any) {
       alert(err.response?.data?.detail || 'Lỗi khi xóa chiến dịch');
     } finally {
