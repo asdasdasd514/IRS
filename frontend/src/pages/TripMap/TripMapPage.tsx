@@ -768,6 +768,7 @@ export const TripMapPage: React.FC = () => {
     try {
       const res = await tripApi.createNextTrip(tripId);
       if (res.success && res.trip_id) {
+        await queryClient.invalidateQueries({ queryKey: ['trips'] });
         setShowCreateNextTripModal(false);
         setAddSuccessToast(`🎉 Đã tạo chuyến đi mới [${res.trip_code || ''}]! Đang chuyển hướng...`);
         setTimeout(() => {
@@ -1322,8 +1323,8 @@ export const TripMapPage: React.FC = () => {
                 </button>
               )}
 
-              {/* Chỉ cho phép tạo chuyến đi tiếp theo nếu chiến dịch CHƯA quá ngày kết thúc (end_date) */}
-              {!isCampaignExpired && (
+              {/* Chỉ cho phép tạo chuyến đi tiếp theo SAU KHI đã hoàn thành chuyến hiện tại và chiến dịch CHƯA quá ngày kết thúc (end_date) */}
+              {isTripCompleted && !isCampaignExpired && (
                 <div className="pt-1 mt-1 border-t border-slate-100">
                   <button
                     onClick={handleOpenCreateNextTripModal}

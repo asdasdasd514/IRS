@@ -493,7 +493,7 @@ async def complete_trip(
         
     await db.admission_trips.update_one(
         {"id": trip_id},
-        {"$set": {"status": TripStatus.COMPLETED.value, "updated_at": now}}
+        {"$set": {"status": TripStatus.COMPLETED.value, "completed_at": now, "updated_at": now}}
     )
 
     # Giữ nguyên trạng thái check-in thực tế và thời gian visited_at của từng điểm trường
@@ -511,10 +511,10 @@ async def complete_trip(
         if remaining_active == 0:
             await db.campaigns.update_one(
                 {"id": campaign_id},
-                {"$set": {"status": CampaignStatus.COMPLETED.value, "updated_at": now}}
+                {"$set": {"status": CampaignStatus.COMPLETED.value, "completed_at": now, "updated_at": now}}
             )
         
-    report = await report_service.generate_trip_report(trip_id)
+    report = await report_service.generate_trip_report(trip_id, created_at=now)
     
     try:
         from app.services.school_counter_service import sync_all_school_counters
@@ -553,6 +553,12 @@ async def create_next_trip(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy chuyến đi gốc để tạo chuyến tiếp theo"
+        )
+
+    if old_trip.get("status") != "completed":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng hoàn thành chuyến đi hiện tại trước khi tạo chuyến đi đợt mới."
         )
 
     # Mức 2: Kiểm tra hạn ngày kết thúc của chiến dịch theo giờ Việt Nam (UTC+7)

@@ -137,7 +137,7 @@ const STAFF_SECTIONS: GuideSectionData[] = [
     items: [
       { label: 'Tính lại lộ trình', desc: 'Bấm nút xoay tròn bên phải bản đồ để tính lại đường đi tối ưu từ vị trí hiện tại.' },
       { label: 'Đổi tuyến / Sửa chuyến đi', desc: 'Mở menu (☰) góc trên phải -> chọn "Sửa chuyến đi" để thêm, xóa hoặc sắp xếp lại điểm trường.' },
-      { label: 'Tạo chuyến đi đợt mới', desc: 'Mở menu (☰) -> chọn "Chuyến đi mới" để tạo đợt kế tiếp mà vẫn giữ nguyên 100% dữ liệu đợt cũ.' },
+      { label: 'Tạo chuyến đi đợt mới', desc: 'Sau khi hoàn thành chuyến đi, mở menu (☰) -> chọn "Chuyến đi mới" để tạo đợt kế tiếp theo lộ trình này mà vẫn giữ nguyên 100% dữ liệu đợt cũ.' },
     ],
   },
   {
@@ -149,7 +149,7 @@ const STAFF_SECTIONS: GuideSectionData[] = [
     imageCaption: 'Màn hình Báo cáo & Xuất Excel trên điện thoại',
     items: [
       { label: 'Theo dõi thực địa', desc: 'Vào menu Thêm để xem Phiếu khảo sát, Ghi chú thực địa và Lịch sử tham quan.' },
-      { label: 'Tạo & Xuất báo cáo', desc: 'Check-in xong các trường thì bấm "Tạo báo cáo" hoặc mở mục Báo cáo để bấm "Xuất Excel".' },
+      { label: 'Hoàn thành & Xuất báo cáo', desc: 'Check-in xong các trường thì bấm "Hoàn thành" hoặc mở mục Báo cáo để bấm "Xuất Excel".' },
     ],
   },
 ];

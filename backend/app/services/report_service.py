@@ -1439,6 +1439,30 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
 
     staff_ticket_stats = aggregate_staff_ticket_stats(all_schools_for_staff_stats)
 
+    # Thời điểm lập báo cáo cố định theo lúc hoàn thành chuyến đi (không nhảy theo giờ mở trang)
+    def _to_utc_dt(val):
+        if isinstance(val, datetime):
+            return val if val.tzinfo else val.replace(tzinfo=timezone.utc)
+        if isinstance(val, str) and val.strip():
+            try:
+                parsed = datetime.fromisoformat(val.strip().replace("Z", "+00:00"))
+                return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+            except Exception:
+                return None
+        return None
+
+    candidate_dts = [dt for r in reports if (dt := _to_utc_dt(r.get("created_at")))]
+    if not candidate_dts:
+        candidate_dts = [
+            dt for t in trips
+            if (dt := _to_utc_dt(t.get("completed_at") or (t.get("updated_at") if str(t.get("status") or "").lower() == "completed" else None)))
+        ]
+    if not candidate_dts and camp:
+        camp_dt = _to_utc_dt(camp.get("completed_at") or camp.get("updated_at") or camp.get("created_at"))
+        if camp_dt:
+            candidate_dts = [camp_dt]
+    summary_created_at = max(candidate_dts) if candidate_dts else datetime.now(timezone.utc)
+
     summary_doc = {
         "campaign_id": campaign_id,
         "campaign_name": c_name,
@@ -1457,7 +1481,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         "schools_data": schools_list,
         "staff_ticket_stats": staff_ticket_stats,
         "trips": [{"id": t["id"], "trip_code": t.get("trip_code", t["id"]), "name": t.get("name"), "report_id": trip_report_map.get(t["id"])} for t in trips],
-        "created_at": datetime.now(timezone.utc).isoformat()
+        "created_at": summary_created_at.isoformat()
     }
     return summary_doc
 

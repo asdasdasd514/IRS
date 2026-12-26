@@ -1314,7 +1314,7 @@ export function AdminCampaignsPage() {
 
   const handleStartAutoAllocate = () => {
     if (!selectedAllocationCampaign) {
-      alert('Vui lòng chọn chiến dịch trước khi thực hiện tự động phân bổ.');
+      alert('Vui lòng chọn lộ trình trước khi thực hiện tự động phân bổ.');
       return;
     }
     const initialCounts: Record<string, number | string> = {};
@@ -4254,7 +4254,7 @@ export function AdminCampaignsPage() {
                     Phân Bổ Nhân Sự &amp; Lịch Trình
                   </h3>
                   <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
-                    Chọn chiến dịch, thiết lập thời gian bắt đầu - kết thúc và phân công đoàn công tác
+                    Chọn lộ trình, thiết lập thời gian bắt đầu - kết thúc và phân công đoàn công tác
                   </p>
                 </div>
               </div>
@@ -4311,11 +4311,11 @@ export function AdminCampaignsPage() {
               {/* THANH CHỌN CHIẾN DỊCH & THỜI GIAN ĐI (START DATE - END DATE) */}
               <div className={`bg-slate-50/80 border border-slate-200/90 rounded-[5px] p-3 sm:p-4 shadow-2xs ${selectedAllocationCampaign && mobileAllocTab !== 'info' ? 'hidden lg:block' : ''}`}>
                 <div className="grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-4 items-center">
-                  {/* Dropdown Chọn chiến dịch */}
+                  {/* Dropdown Chọn lộ trình */}
                   <div className="col-span-2 lg:col-span-6">
                     <label className="text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
                       <Compass className="w-3.5 h-3.5 text-[#0f3b7d]" />
-                      <span>Chiến dịch tuyển sinh (*)</span>
+                      <span>Chọn lộ trình (*)</span>
                     </label>
                     <div className="relative w-full">
                       <button
@@ -4328,7 +4328,7 @@ export function AdminCampaignsPage() {
                             <Compass className="w-3.5 h-3.5" />
                           </div>
                           <p className="text-xs font-bold text-slate-900 truncate">
-                            {selectedAllocationCampaign?.name || 'Chọn chiến dịch để phân bổ...'}
+                            {selectedAllocationCampaign?.name || 'Chọn lộ trình để phân bổ...'}
                           </p>
                         </div>
                         <div className="flex items-center gap-1 shrink-0 ml-1">
@@ -4342,7 +4342,7 @@ export function AdminCampaignsPage() {
                                 setSelectedAllocationCampaign(null);
                                 setIsCampaignDropdownOpen(false);
                               }}
-                              title="Bỏ chọn chiến dịch"
+                              title="Bỏ chọn lộ trình"
                               className="p-1 rounded-[5px] text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -4371,7 +4371,7 @@ export function AdminCampaignsPage() {
                                   type="text"
                                   value={campaignDropdownSearch}
                                   onChange={(e) => setCampaignDropdownSearch(e.target.value)}
-                                  placeholder="Tìm kiếm chiến dịch..."
+                                  placeholder="Tìm kiếm lộ trình..."
                                   className="w-full pl-9 pr-7 py-2 text-xs bg-white border border-slate-200 rounded-[5px] focus:outline-none focus:border-[#0f3b7d]"
                                 />
                                 {campaignDropdownSearch && (
@@ -4389,7 +4389,7 @@ export function AdminCampaignsPage() {
                             <div className="max-h-64 overflow-y-auto p-1.5 space-y-1">
                               {dropdownFilteredCampaigns.length === 0 ? (
                                 <div className="p-4 text-center text-xs text-slate-400">
-                                  Không tìm thấy chiến dịch
+                                  Không tìm thấy lộ trình
                                 </div>
                               ) : (
                                 dropdownFilteredCampaigns.map((camp) => {
@@ -4473,7 +4473,7 @@ export function AdminCampaignsPage() {
                     <label className="text-[11px] sm:text-xs font-bold text-slate-800 uppercase tracking-wider block mb-1.5 flex items-center justify-between gap-2">
                       <span>Tên chuyến đi / phân công</span>
                       <span className="hidden sm:inline text-[11px] font-medium normal-case text-slate-500">
-                        Chỉ đổi tên chuyến này, giữ nguyên tên chiến dịch gốc
+                        Chỉ đổi tên chuyến này, giữ nguyên tên lộ trình gốc
                       </span>
                     </label>
                     <input
@@ -4517,9 +4517,9 @@ export function AdminCampaignsPage() {
               {!selectedAllocationCampaign ? (
                 <div className="bg-slate-50/50 rounded-[5px] border border-dashed border-slate-200 p-16 text-center flex flex-col items-center justify-center min-h-[360px]">
                   <Compass className="w-12 h-12 text-slate-300 mb-3" />
-                  <p className="font-bold text-slate-700 text-sm">Vui lòng chọn một chiến dịch từ menu ở trên</p>
+                  <p className="font-bold text-slate-700 text-sm">Vui lòng chọn một lộ trình từ menu ở trên</p>
                   <p className="text-xs text-slate-400 mt-1 max-w-md">
-                    Sau khi chọn chiến dịch, thông tin lộ trình và bản đồ tuyến đi sẽ xuất hiện tại đây để bạn gán nhân sự đoàn công tác.
+                    Sau khi chọn lộ trình, thông tin điểm dừng và bản đồ tuyến đi sẽ xuất hiện tại đây để bạn gán nhân sự đoàn công tác.
                   </p>
                 </div>
               ) : (

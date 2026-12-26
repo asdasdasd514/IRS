@@ -469,11 +469,15 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   title={
                     trip?.status === 'completed'
                       ? 'Xem báo cáo'
-                      : 'Hoàn thành & tạo báo cáo'
+                      : 'Hoàn thành chuyến đi'
                   }
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span>{trip?.status === 'completed' ? 'Báo cáo' : 'Tạo báo cáo'}</span>
+                  {trip?.status === 'completed' ? (
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{trip?.status === 'completed' ? 'Báo cáo' : 'Hoàn thành'}</span>
                 </button>
               )}
               <button
@@ -517,11 +521,15 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   title={
                     trip?.status === 'completed'
                       ? 'Xem báo cáo tổng kết tuyển sinh'
-                      : 'Hoàn thành chuyến đi & Lập báo cáo tuyển sinh'
+                      : 'Hoàn thành chuyến đi'
                   }
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  <span className="text-[11px]">Báo cáo</span>
+                  {trip?.status === 'completed' ? (
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  <span className="text-[11px]">{trip?.status === 'completed' ? 'Báo cáo' : 'Hoàn thành'}</span>
                 </button>
               )}
 
