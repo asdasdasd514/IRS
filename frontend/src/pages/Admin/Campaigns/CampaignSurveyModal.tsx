@@ -1520,7 +1520,7 @@ export function CampaignSurveyModal({
                         }
                         return;
                       }
-                      exportSurveysToExcel(responses, campaign.name);
+                      await exportSurveysToExcel(responses, campaign.name);
                     }}
                     disabled={responses.length === 0 || exportingSheet}
                     className="px-4 py-2 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition shrink-0"

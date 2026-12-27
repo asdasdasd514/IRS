@@ -4,6 +4,7 @@ Tổng hợp toàn bộ lượt Check-in thực tế và Nhật ký ghé thăm k
 từ tất cả các đoàn tuyển sinh và chiến dịch.
 """
 
+import asyncio
 import io
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -35,13 +36,32 @@ class CreateVisitRequest(BaseModel):
 
 async def _gather_all_visits(db) -> List[Dict[str, Any]]:
     """Tổng hợp toàn bộ các lượt ghé thăm từ campaign_waypoints và waypoints"""
-    # 1. Lấy thông tin chuyến đi & chiến dịch để cache (chỉ lấy các trường cần thiết)
-    trips_cursor = db.admission_trips.find(
-        {"is_deleted": {"$ne": True}},
-        {"id": 1, "_id": 1, "trip_code": 1, "name": 1, "trip_name": 1, "campaign_id": 1, "team": 1}
+    # 1. Truy vấn song song 5 nguồn dữ liệu (projection gọn, loại bỏ mảng tickets nặng)
+    trips_list, camps_list, schools_list, cw_items, wp_legacy_items = await asyncio.gather(
+        db.admission_trips.find(
+            {"is_deleted": {"$ne": True}},
+            {"id": 1, "_id": 1, "trip_code": 1, "name": 1, "trip_name": 1, "campaign_id": 1, "team": 1}
+        ).to_list(length=2000),
+        db.campaigns.find(
+            {"is_deleted": {"$ne": True}},
+            {"id": 1, "_id": 1, "name": 1}
+        ).to_list(length=2000),
+        db.schools.find(
+            {"is_deleted": {"$ne": True}},
+            {"id": 1, "_id": 1, "field_notes": 1}
+        ).to_list(length=2000),
+        db.campaign_waypoints.find(
+            {"is_deleted": {"$ne": True}},
+            {"tickets": 0}
+        ).to_list(length=5000),
+        db.waypoints.find(
+            {"is_deleted": {"$ne": True}, "visit_logs": {"$exists": True, "$ne": []}},
+            {"tickets": 0}
+        ).to_list(length=2000),
     )
+
     trips_cache = {}
-    async for t in trips_cursor:
+    for t in trips_list:
         t_id = t.get("id") or str(t.get("_id"))
         team = t.get("team") or {}
         leader = team.get("leader_name") if isinstance(team, dict) else getattr(team, "leader_name", None)
@@ -63,17 +83,13 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
             "members_names": ", ".join(m_list) if m_list else None
         }
 
-    # Cache chiến dịch (chỉ lấy id và name)
-    camps_cursor = db.campaigns.find({"is_deleted": {"$ne": True}}, {"id": 1, "_id": 1, "name": 1})
     camps_cache = {}
-    async for c in camps_cursor:
+    for c in camps_list:
         c_id = c.get("id") or str(c.get("_id"))
         camps_cache[c_id] = c.get("name") or "Chiến dịch tuyển sinh"
 
-    # Cache ghi chú thực địa từ collection schools
     school_notes_cache = {}
-    schools_cursor = db.schools.find({"is_deleted": {"$ne": True}}, {"id": 1, "_id": 1, "field_notes": 1})
-    async for sc in schools_cursor:
+    for sc in schools_list:
         sc_id = sc.get("id") or str(sc.get("_id"))
         fns = []
         for fn in (sc.get("field_notes") or []):
@@ -88,9 +104,7 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
     all_visits = []
     seen_ids = set()
 
-    # 2. Duyệt qua cả campaign_waypoints và waypoints (loại bỏ mảng tickets nặng để load nhanh)
-    cw_items = await db.campaign_waypoints.find({"is_deleted": {"$ne": True}}, {"tickets": 0}).to_list(length=5000)
-    wp_legacy_items = await db.waypoints.find({"is_deleted": {"$ne": True}, "visit_logs": {"$exists": True, "$ne": []}}, {"tickets": 0}).to_list(length=2000)
+    # 2. Gộp campaign_waypoints và waypoints legacy không trùng lặp
     seen_wp_ids = set()
     combined_items = []
     for doc in cw_items + wp_legacy_items:

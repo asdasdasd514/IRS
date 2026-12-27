@@ -1264,25 +1264,30 @@ async def get_all_survey_responses(
     except Exception as e:
         logger.debug(f"Silent global Google Form sync skipped: {e}")
 
-    # 1. Tạo bản đồ tra cứu nhanh Tên Chiến Dịch, Tên Trường, Tên Chuyến Đi (giữ cả tickets cấp chiến dịch)
-    camps = await db.campaigns.find(
-        {"is_deleted": {"$ne": True}},
-        {"id": 1, "_id": 1, "name": 1, "tickets": 1, "deployed_trip_id": 1, "trip_id": 1}
-    ).to_list(length=500)
+    # 1. Truy vấn song song 5 nguồn dữ liệu với projection gọn (không tải mảng route_geometry/ảnh không cần thiết)
+    import asyncio as _asyncio
+    camps, schools, trips, all_cw, all_legacy_wps = await _asyncio.gather(
+        db.campaigns.find(
+            {"is_deleted": {"$ne": True}},
+            {"id": 1, "_id": 1, "name": 1, "tickets": 1, "deployed_trip_id": 1, "trip_id": 1}
+        ).to_list(length=500),
+        db.schools.find({"is_deleted": {"$ne": True}}, {"id": 1, "_id": 1, "name": 1}).to_list(length=1000),
+        db.admission_trips.find({"is_deleted": {"$ne": True}}, {"id": 1, "name": 1, "campaign_id": 1}).to_list(length=1000),
+        db.campaign_waypoints.find(
+            {"is_deleted": {"$ne": True}},
+            {"id": 1, "_id": 1, "trip_id": 1, "campaign_id": 1, "school_id": 1, "name": 1, "tickets": 1}
+        ).to_list(length=5000),
+        db.waypoints.find(
+            {"is_deleted": {"$ne": True}},
+            {"id": 1, "_id": 1, "trip_id": 1, "campaign_id": 1, "school_id": 1, "name": 1, "tickets": 1}
+        ).to_list(length=2000),
+    )
     camps_map = {c.get("id") or str(c.get("_id")): c.get("name") for c in camps}
-
-    schools = await db.schools.find({"is_deleted": {"$ne": True}}).to_list(length=1000)
     schools_map = {s.get("id") or str(s.get("_id")): s.get("name") for s in schools}
-
-    trips = await db.admission_trips.find({"is_deleted": {"$ne": True}}).to_list(length=1000)
     trips_map = {t.get("id"): t.get("name") for t in trips}
     trip_to_camp_map = {t.get("id"): t.get("campaign_id") for t in trips if t.get("id") and t.get("campaign_id")}
 
     VALID_SURVEY_SOURCES = ("QR_ONLINE", "GOOGLE_FORM_API", "GOOGLE_FORM_WEBHOOK", "GOOGLE_SHEET_IMPORT")
-
-    # Thu thập toàn bộ phiếu hợp lệ từ 3 nguồn: campaign_waypoints, waypoints, và campaigns.tickets
-    all_cw = await db.campaign_waypoints.find({"is_deleted": {"$ne": True}}).to_list(length=5000)
-    all_legacy_wps = await db.waypoints.find({"is_deleted": {"$ne": True}}).to_list(length=2000)
 
     all_records: List[Dict[str, Any]] = []
     seen_ticket_ids = set()

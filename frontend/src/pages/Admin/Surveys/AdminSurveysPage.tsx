@@ -190,7 +190,7 @@ export function AdminSurveysPage() {
       }
       return;
     }
-    exportSurveysToExcel(exportList, label);
+    await exportSurveysToExcel(exportList, label);
   };
 
   return (

@@ -238,11 +238,11 @@ export const ReportPage: React.FC = () => {
 
       if (viewMode === 'summary') {
         if (campaignSummary) {
-          exportCampaignSummaryToExcel(campaignSummary, roundReports);
+          await exportCampaignSummaryToExcel(campaignSummary, roundReports);
         }
       } else {
         if (currentReport) {
-          exportReportToExcel(currentReport);
+          await exportReportToExcel(currentReport);
         }
       }
       setTimeout(() => setDownloading(false), 800);

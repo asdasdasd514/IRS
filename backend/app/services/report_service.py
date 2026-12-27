@@ -1130,18 +1130,22 @@ async def get_all_reports() -> List[dict]:
     cursor = db.trip_reports.find({"is_deleted": {"$ne": True}}).sort("created_at", -1)
     reports = await cursor.to_list(length=1000)
 
-    # Batch-fetch trips, campaigns, và live campaign_waypoints trong 3 truy vấn để đồng bộ real-time nhanh
+    # Batch-fetch song song trips & live campaign_waypoints (loại bỏ route_geometry/polyline không cần ở danh sách báo cáo)
     trip_ids = list({r.get("trip_id") for r in reports if r.get("trip_id")})
-    trips_list = (
-        await db.admission_trips.find({"id": {"$in": trip_ids}, "is_deleted": {"$ne": True}}).to_list(length=1000)
-        if trip_ids else []
-    )
+    if trip_ids:
+        trips_list, cws_list = await asyncio.gather(
+            db.admission_trips.find(
+                {"id": {"$in": trip_ids}, "is_deleted": {"$ne": True}},
+                {"route_geometry": 0, "polyline": 0},
+            ).to_list(length=1000),
+            db.campaign_waypoints.find(
+                {"trip_id": {"$in": trip_ids}, "is_deleted": {"$ne": True}}
+            ).to_list(length=5000),
+        )
+    else:
+        trips_list, cws_list = [], []
     trips_cache = {t.get("id"): t for t in trips_list if t.get("id")}
 
-    cws_list = (
-        await db.campaign_waypoints.find({"trip_id": {"$in": trip_ids}, "is_deleted": {"$ne": True}}).to_list(length=5000)
-        if trip_ids else []
-    )
     cws_by_trip: Dict[str, List[dict]] = {}
     for w in cws_list:
         wtid = w.get("trip_id")
@@ -1157,7 +1161,10 @@ async def get_all_reports() -> List[dict]:
             camp_ids.add(t_doc["campaign_id"])
 
     camps_list = (
-        await db.campaigns.find({"id": {"$in": list(camp_ids)}, "is_deleted": {"$ne": True}}).to_list(length=1000)
+        await db.campaigns.find(
+            {"id": {"$in": list(camp_ids)}, "is_deleted": {"$ne": True}},
+            {"route_geometry": 0, "polyline": 0},
+        ).to_list(length=1000)
         if camp_ids else []
     )
     camps_cache = {c.get("id"): c for c in camps_list if c.get("id")}

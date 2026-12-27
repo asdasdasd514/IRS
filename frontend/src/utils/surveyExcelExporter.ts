@@ -1,5 +1,3 @@
-import * as XLSX from 'xlsx';
-
 export interface SurveyExportItem {
   id?: string;
   student_name: string;
@@ -128,10 +126,12 @@ export const buildSurveyExportPayload = (
  * Xuất danh bạ học sinh điền phiếu khảo sát qua QR ra file Excel (.xlsx)
  * Tự động tạo các cột cho các câu hỏi tùy biến động (Google Form style)
  */
-export const exportSurveysToExcel = (
+export const exportSurveysToExcel = async (
   items: SurveyExportItem[],
   campaignName?: string
 ) => {
+  const xlsxMod: any = await import('xlsx');
+  const XLSX = xlsxMod?.utils ? xlsxMod : xlsxMod?.default;
   const wb = XLSX.utils.book_new();
 
   const exportDate = new Date().toLocaleString('vi-VN', {

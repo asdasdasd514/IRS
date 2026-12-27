@@ -10,6 +10,7 @@ from fastapi.responses import RedirectResponse, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 import uvicorn
 
 from app.core.config import settings
@@ -48,6 +49,22 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+class SafeGZipMiddleware:
+    """Nén GZip cho phản hồi JSON/API (>= 500 bytes), tự động bỏ qua SSE và /mcp để không đệm luồng realtime."""
+    def __init__(self, app, minimum_size: int = 500):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            path = scope.get("path", "")
+            if path.startswith("/mcp") or path.endswith("/stream") or "/inbox/stream" in path:
+                await self.app(scope, receive, send)
+                return
+        await self.gzip(scope, receive, send)
+
+
+app.add_middleware(SafeGZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

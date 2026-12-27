@@ -7,6 +7,7 @@ Trích xuất và tổng hợp 100% dữ liệu thực tế từ cơ sở dữ l
 - campaign_waypoints: Lượt check-in thực tế và phiếu khảo sát học sinh
 """
 
+import asyncio
 from fastapi import APIRouter, Depends, Query
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
@@ -49,11 +50,41 @@ async def get_dashboard_stats(
             trip_filter["campaign_id"] = clean_cid
             waypoint_filter["campaign_id"] = clean_cid
 
-        # 2. Truy vấn dữ liệu thực tế từ MongoDB
-        schools = await db.schools.find(school_filter).to_list(length=1000)
-        campaigns = await db.campaigns.find(campaign_filter).to_list(length=500)
-        trips = await db.admission_trips.find(trip_filter).to_list(length=500)
-        waypoints = await db.campaign_waypoints.find(waypoint_filter).to_list(length=2000)
+        # 2. Truy vấn song song toàn bộ dữ liệu từ MongoDB (loại bỏ mảng tọa độ lớn không dùng ở Dashboard)
+        active_user_q = {"is_deleted": {"$ne": True}, "is_active": {"$ne": False}}
+        report_filter: Dict[str, Any] = {"is_deleted": {"$ne": True}}
+        if clean_cid:
+            report_filter["campaign_id"] = clean_cid
+
+        (
+            schools,
+            campaigns,
+            trips,
+            waypoints,
+            total_users_count,
+            total_staff_count,
+            total_reports_count,
+        ) = await asyncio.gather(
+            db.schools.find(
+                school_filter,
+                {"id": 1, "_id": 1, "address": 1, "total_visits": 1, "last_visited_at": 1, "total_tickets": 1},
+            ).to_list(length=1000),
+            db.campaigns.find(
+                campaign_filter,
+                {"route_geometry": 0, "polyline": 0},
+            ).to_list(length=500),
+            db.admission_trips.find(
+                trip_filter,
+                {"route_geometry": 0, "polyline": 0},
+            ).to_list(length=500),
+            db.campaign_waypoints.find(
+                waypoint_filter,
+                {"images": 0, "visit_logs": 0},
+            ).to_list(length=2000),
+            db.users.count_documents(active_user_q),
+            db.users.count_documents({**active_user_q, "role": "staff"}),
+            db.trip_reports.count_documents(report_filter),
+        )
 
         # 3. Tính toán KPI Điểm trường (Schools)
         if clean_cid:
@@ -133,16 +164,9 @@ async def get_dashboard_stats(
         if total_distance == 0:
             total_distance = sum(float(c.get("estimated_distance_km") or 0) for c in campaigns)
 
-        # 6b. Tài khoản người dùng hệ thống đang hoạt động (loại trừ xóa mềm & bị khóa) & Báo cáo thực địa
-        active_user_q = {"is_deleted": {"$ne": True}, "is_active": {"$ne": False}}
-        total_users_count = await db.users.count_documents(active_user_q)
-        total_staff_count = await db.users.count_documents({**active_user_q, "role": "staff"})
+        # 6b. Tài khoản người dùng hệ thống đang hoạt động (đã truy vấn song song ở bước 2)
         if total_staff_count == 0:
             total_staff_count = total_users_count
-        report_filter: Dict[str, Any] = {"is_deleted": {"$ne": True}}
-        if clean_cid:
-            report_filter["campaign_id"] = clean_cid
-        total_reports_count = await db.trip_reports.count_documents(report_filter)
 
         # 7. Phân tích Ngành học (Top Majors) từ phiếu khảo sát thực tế
         major_counter: Dict[str, int] = {}

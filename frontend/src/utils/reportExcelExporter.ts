@@ -1,6 +1,11 @@
-import * as XLSX from 'xlsx-js-style';
+import type * as XLSXType from 'xlsx-js-style';
 import type { GoogleSheetTabSpec } from './googleSheetsExport';
 import { formatDate, formatDateTime } from './formatters';
+
+const loadXlsxStyle = async (): Promise<typeof XLSXType> => {
+  const mod: any = await import('xlsx-js-style');
+  return (mod?.utils ? mod : mod?.default) as typeof XLSXType;
+};
 
 const _sanitizeFileTitle = (title: string, fallback: string) =>
   title
@@ -10,7 +15,7 @@ const _sanitizeFileTitle = (title: string, fallback: string) =>
     .trim()
     .replace(/\s+/g, '_') || fallback;
 
-const _safeExcelSheetName = (raw: string, wb: XLSX.WorkBook): string => {
+const _safeExcelSheetName = (raw: string, wb: XLSXType.WorkBook): string => {
   const cleaned = (raw || 'Sheet')
     .replace(/[\\/?*[\]:]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -26,7 +31,7 @@ const _safeExcelSheetName = (raw: string, wb: XLSX.WorkBook): string => {
   return candidate;
 };
 
-const _appendTabToWorkbook = (wb: XLSX.WorkBook, tab: GoogleSheetTabSpec) => {
+const _appendTabToWorkbook = (XLSX: typeof XLSXType, wb: XLSXType.WorkBook, tab: GoogleSheetTabSpec) => {
   const rows = tab.rows || [];
   const ws = XLSX.utils.aoa_to_sheet(rows);
   const maxCols = rows.reduce((max, r) => Math.max(max, r.length), 1);
@@ -54,7 +59,7 @@ const _appendTabToWorkbook = (wb: XLSX.WorkBook, tab: GoogleSheetTabSpec) => {
   });
 
   // Merge banner row 0 and section header rows across maxCols
-  const merges: XLSX.Range[] = [];
+  const merges: XLSXType.Range[] = [];
   if (rows.length > 0 && maxCols > 1) {
     merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: maxCols - 1 } });
     sectionSet.forEach((secIdx) => {
@@ -641,10 +646,11 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
 /**
  * Xuất file Excel báo cáo chuyến đi lẻ (đồng bộ hoàn toàn với Google Sheets & trang Báo cáo)
  */
-export const exportReportToExcel = (report: any) => {
+export const exportReportToExcel = async (report: any) => {
+  const XLSX = await loadXlsxStyle();
   const wb = XLSX.utils.book_new();
   const tabs = _buildReportTabs(report);
-  tabs.forEach((tab) => _appendTabToWorkbook(wb, tab));
+  tabs.forEach((tab) => _appendTabToWorkbook(XLSX, wb, tab));
 
   const tripName = report.trip_name || 'Lộ trình tuyển sinh';
   const safeTitle = _sanitizeFileTitle(tripName, 'trip');
@@ -655,10 +661,11 @@ export const exportReportToExcel = (report: any) => {
 /**
  * Xuất file Excel Báo Cáo Tổng Hợp Toàn Chiến Dịch (đồng bộ hoàn toàn với Google Sheets & trang Báo cáo)
  */
-export const exportCampaignSummaryToExcel = (summary: any, roundReports: any[] = []) => {
+export const exportCampaignSummaryToExcel = async (summary: any, roundReports: any[] = []) => {
+  const XLSX = await loadXlsxStyle();
   const wb = XLSX.utils.book_new();
   const tabs = _buildCampaignSummaryTabs(summary, roundReports);
-  tabs.forEach((tab) => _appendTabToWorkbook(wb, tab));
+  tabs.forEach((tab) => _appendTabToWorkbook(XLSX, wb, tab));
 
   const cName = summary.campaign_name || 'Chiến dịch tuyển sinh';
   const safeTitle = _sanitizeFileTitle(cName, 'campaign');
@@ -669,7 +676,8 @@ export const exportCampaignSummaryToExcel = (summary: any, roundReports: any[] =
 /**
  * Xuất file Excel Danh Sách Học Sinh Khảo Sát Tuyển Sinh
  */
-export const exportSurveyResponsesToExcel = (responses: any[], title = 'Danh_sach_hoc_sinh_khao_sat') => {
+export const exportSurveyResponsesToExcel = async (responses: any[], title = 'Danh_sach_hoc_sinh_khao_sat') => {
+  const XLSX = await loadXlsxStyle();
   const wb = XLSX.utils.book_new();
 
   const rows: any[][] = [

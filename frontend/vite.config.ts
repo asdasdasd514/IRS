@@ -43,6 +43,7 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        globIgnores: ['**/xlsx-*.js', '**/heic2any*.js'],
         maximumFileSizeToCacheInBytes: 5000000,
         runtimeCaching: [
           {
@@ -75,6 +76,7 @@ export default defineConfig({
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'map-vendor': ['leaflet', 'react-leaflet'],
           'xlsx-vendor': ['xlsx'],
+          'xlsx-style-vendor': ['xlsx-js-style'],
           'ui-vendor': ['lucide-react', 'zustand', 'axios'],
         },
       }

@@ -314,7 +314,7 @@ export const ReportsListPage: React.FC = () => {
         if (googleConnected) {
           await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(fullReport), prePopup);
         } else {
-          exportReportToExcel(fullReport);
+          await exportReportToExcel(fullReport);
         }
       } else if (prePopup && !prePopup.closed) {
         prePopup.close();
@@ -345,7 +345,7 @@ export const ReportsListPage: React.FC = () => {
         if (googleConnected) {
           await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(summary, roundReports), prePopup);
         } else {
-          exportCampaignSummaryToExcel(summary, roundReports);
+          await exportCampaignSummaryToExcel(summary, roundReports);
         }
       } else if (prePopup && !prePopup.closed) {
         prePopup.close();

@@ -54,14 +54,15 @@ import { MainLayout } from './layouts/MainLayout';
 import { useAppStore } from './store/useAppStore';
 import { authApi } from './services/api';
 import { SplitShutterTransition } from './components/common/SplitShutterTransition';
-import { HomePage } from './pages/Home/HomePage';
-import { TripMapPage } from './pages/TripMap/TripMapPage';
-import { AdminDashboardPage } from './pages/Admin/Dashboard/AdminDashboardPage';
-import { AdminCampaignsPage } from './pages/Admin/Campaigns/AdminCampaignsPage';
-import { StaffCampaignsPage } from './pages/Staff/StaffCampaignsPage';
-import { AdminNotesPage } from './pages/Admin/Notes/AdminNotesPage';
-import { AdminVisitsPage } from './pages/Admin/Visits/AdminVisitsPage';
-import { AdminSettingsPage } from './pages/Admin/Settings/AdminSettingsPage';
+
+const HomePage = lazy(() => import('./pages/Home/HomePage').then((m) => ({ default: m.HomePage })));
+const TripMapPage = lazy(() => import('./pages/TripMap/TripMapPage').then((m) => ({ default: m.TripMapPage })));
+const AdminDashboardPage = lazy(() => import('./pages/Admin/Dashboard/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
+const AdminCampaignsPage = lazy(() => import('./pages/Admin/Campaigns/AdminCampaignsPage').then((m) => ({ default: m.AdminCampaignsPage })));
+const StaffCampaignsPage = lazy(() => import('./pages/Staff/StaffCampaignsPage').then((m) => ({ default: m.StaffCampaignsPage })));
+const AdminNotesPage = lazy(() => import('./pages/Admin/Notes/AdminNotesPage').then((m) => ({ default: m.AdminNotesPage })));
+const AdminVisitsPage = lazy(() => import('./pages/Admin/Visits/AdminVisitsPage').then((m) => ({ default: m.AdminVisitsPage })));
+const AdminSettingsPage = lazy(() => import('./pages/Admin/Settings/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })));
 
 const CreateTripPage = lazy(() => import('./pages/CreateTrip/CreateTripPage').then((m) => ({ default: m.CreateTripPage })));
 const EditTripPage = lazy(() => import('./pages/EditTrip/EditTripPage').then((m) => ({ default: m.EditTripPage })));

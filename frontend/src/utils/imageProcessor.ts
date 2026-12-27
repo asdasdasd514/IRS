@@ -1,5 +1,3 @@
-import imageCompression from 'browser-image-compression';
-
 /**
  * Tự động kiểm tra file xem có phải định dạng HEIC/HEIF không,
  * chuyển đổi sang JPEG nếu cần, và thực hiện nén kích thước ảnh.
@@ -39,6 +37,8 @@ export async function processAndCompressImage(file: File): Promise<File> {
 
   try {
     console.log('⚡ Đang nén dung lượng hình ảnh...');
+    const compressionMod: any = await import('browser-image-compression');
+    const imageCompression = compressionMod?.default || compressionMod;
     const compressedBlob = await imageCompression(targetFile, compressionOptions);
     const compressedFile = new File(
       [compressedBlob], 

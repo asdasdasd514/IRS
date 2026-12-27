@@ -3,6 +3,7 @@ Campaign API Endpoints - Quản lý Chiến dịch Tuyển sinh & Tối ưu hóa
 Sử dụng thuật toán Dynamic Next-Hop Routing và lưu trữ kết quả trong route_plans & campaign_waypoints
 """
 
+import asyncio
 import logging
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
@@ -192,18 +193,17 @@ async def list_campaigns(current_user: dict = Depends(get_current_user)):
 
     camp_ids = [c["id"] for c in campaigns if "id" in c]
 
-    # 1. Lấy route_plans để gắn đầy đủ lộ trình cho các chiến dịch
-    route_plans_cursor = db.route_plans.find({"campaign_id": {"$in": camp_ids}, "is_deleted": {"$ne": True}}).sort("created_at", -1)
-    route_plans = await route_plans_cursor.to_list(length=200)
+    # Truy vấn song song route_plans và admission_trips để giảm 1 vòng đợi MongoDB Atlas
+    route_plans, trips = await asyncio.gather(
+        db.route_plans.find({"campaign_id": {"$in": camp_ids}, "is_deleted": {"$ne": True}}).sort("created_at", -1).to_list(length=200),
+        db.admission_trips.find({"campaign_id": {"$in": camp_ids}, "is_deleted": {"$ne": True}}).sort("created_at", -1).to_list(length=200),
+    )
     route_plans_map = {}
     for rp in route_plans:
         cid = rp.get("campaign_id")
         if cid and cid not in route_plans_map:
             route_plans_map[cid] = rp
 
-    # 2. Lấy admission_trips để hiển thị thông tin đoàn công tác đã phân bổ (bảng campaigns không lưu team)
-    trips_cursor = db.admission_trips.find({"campaign_id": {"$in": camp_ids}, "is_deleted": {"$ne": True}}).sort("created_at", -1)
-    trips = await trips_cursor.to_list(length=200)
     trips_map = {}
     for t in trips:
         cid = t.get("campaign_id")
