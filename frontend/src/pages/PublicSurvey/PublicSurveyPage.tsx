@@ -469,7 +469,7 @@ export const PublicSurveyPage: React.FC = () => {
 
             <p className="text-xs text-slate-600 leading-relaxed">
               {config?.description ||
-                'Vui lòng để lại thông tin để nhận tư vấn học bổng và chỉ tiêu tuyển sinh mới nhất.'}
+                'Chỉ 30 giây điền thông tin để nhận ngay bí kíp săn học bổng, điểm chuẩn mới nhất và tư vấn chọn đúng ngành yêu thích cùng Đại học Lạc Hồng nhé!'}
             </p>
 
             <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-xs text-slate-700 font-semibold">
@@ -750,15 +750,11 @@ export const PublicSurveyPage: React.FC = () => {
               ) : (
                 <>
                   <Send className="w-4 h-4" />
-                  <span>GỬI THÔNG TIN KHẢO SÁT</span>
+                  <span>GỬI ĐĂNG KÝ NGAY</span>
                 </>
               )}
             </button>
           </div>
-        </div>
-
-        <div className="p-3 bg-white rounded-[6px] border border-slate-200 text-center text-[10px] text-slate-400 shadow-2xs">
-          Thông tin của bạn được bảo mật tuyệt đối và chỉ sử dụng cho mục đích tư vấn tuyển sinh chính thức.
         </div>
       </div>
     </div>

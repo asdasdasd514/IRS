@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     # App
     APP_NAME: str = "IRS Mobile Admissions System"
     DEBUG: bool = True
+    ENABLE_API_DOCS: bool = False
     PORT: int = 8000
     SECRET_KEY: str = Field(default_factory=lambda: secrets.token_hex(32))
     JWT_SECRET_KEY: str = Field(default_factory=lambda: secrets.token_hex(32))

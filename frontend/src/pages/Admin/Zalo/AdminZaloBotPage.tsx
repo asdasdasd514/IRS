@@ -227,10 +227,35 @@ export function AdminZaloBotPage() {
     }
   }, []);
 
+  const mergeOrAppendMessage = useCallback((prev: any[], incoming: any) => {
+    if (!incoming) return prev;
+    const incomingMsgId = incoming.msg_id ? String(incoming.msg_id) : '';
+    const idx = prev.findIndex(
+      (m) => m.id === incoming.id || (incomingMsgId && m.msg_id && String(m.msg_id) === incomingMsgId)
+    );
+    if (idx === -1) {
+      return [...prev, incoming];
+    }
+    const existing = prev[idx];
+    const merged = {
+      ...existing,
+      zalo_meta: existing.zalo_meta || incoming.zalo_meta,
+      media_url: existing.media_url || incoming.media_url,
+      thumb_url: existing.thumb_url || incoming.thumb_url,
+      quote: existing.quote || incoming.quote,
+      msg_id: existing.msg_id || incoming.msg_id,
+    };
+    const next = [...prev];
+    next[idx] = merged;
+    return next;
+  }, []);
+
   const loadThreadMessages = useCallback(async (accountId: string, threadId: string, markRead = true) => {
     try {
       const res = await zaloApi.getThreadMessages(accountId, threadId, 200, markRead);
-      setThreadMessages(res.messages || []);
+      const rawList = Array.isArray(res.messages) ? res.messages : [];
+      const deduped = rawList.reduce((acc: any[], m: any) => mergeOrAppendMessage(acc, m), []);
+      setThreadMessages(deduped);
       if (markRead) {
         setThreads((prev) =>
           prev.map((t) => (t.account_id === accountId && t.thread_id === threadId ? { ...t, unread_count: 0 } : t))
@@ -239,7 +264,7 @@ export function AdminZaloBotPage() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [mergeOrAppendMessage]);
 
   // Load inbox threads ngay khi mở trang để đồng bộ badge & danh sách
   useEffect(() => {
@@ -268,12 +293,7 @@ export function AdminZaloBotPage() {
           loadInboxThreads();
           const cur = selectedThreadRef.current;
           if (cur && data.account_id === cur.account_id && data.thread_id === cur.thread_id && data.message) {
-            setThreadMessages((prev) => {
-              if (prev.some((m) => m.id === data.message.id || (data.message.msg_id && m.msg_id === data.message.msg_id))) {
-                return prev;
-              }
-              return [...prev, data.message];
-            });
+            setThreadMessages((prev) => mergeOrAppendMessage(prev, data.message));
           }
         } else if (data?.type === 'thread_updated') {
           loadInboxThreads();
@@ -294,9 +314,19 @@ export function AdminZaloBotPage() {
           );
         } else if (data?.type === 'message_updated') {
           const cur = selectedThreadRef.current;
-          if (cur && data.account_id === cur.account_id && data.thread_id === cur.thread_id && data.message_id) {
+          if (cur && data.account_id === cur.account_id && data.thread_id === cur.thread_id && (data.message_id || data.msg_id)) {
             setThreadMessages((prev) =>
-              prev.map((m) => (m.id === data.message_id ? { ...m, zalo_meta: data.zalo_meta } : m))
+              prev.map((m) =>
+                m.id === data.message_id || (data.msg_id && m.msg_id && String(m.msg_id) === String(data.msg_id))
+                  ? {
+                      ...m,
+                      zalo_meta: data.zalo_meta || m.zalo_meta,
+                      media_url: data.media_url || m.media_url,
+                      thumb_url: data.thumb_url || m.thumb_url,
+                      quote: data.quote || m.quote,
+                    }
+                  : m
+              )
             );
           }
         } else if (data?.type === 'message_recalled') {
@@ -317,7 +347,7 @@ export function AdminZaloBotPage() {
       }
     };
     return () => es.close();
-  }, [loadInboxThreads]);
+  }, [loadInboxThreads, mergeOrAppendMessage]);
 
   const scrollToBottom = useCallback(() => {
     const doScroll = () => {
@@ -443,10 +473,7 @@ export function AdminZaloBotPage() {
     setSendingReply(true);
     const appendMessage = (msg: any) => {
       if (!msg) return;
-      setThreadMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [...prev, msg];
-      });
+      setThreadMessages((prev) => mergeOrAppendMessage(prev, msg));
     };
     const quoteId = replyingTo?.id || undefined;
     try {
@@ -620,12 +647,7 @@ export function AdminZaloBotPage() {
       }
       const res: any = await zaloApi.replyThread(selectedThread.account_id, selectedThread.thread_id, '', st);
       if (res.message) {
-        setThreadMessages((prev) => {
-          if (prev.some((m) => m.id === res.message.id || (res.message.msg_id && m.msg_id === res.message.msg_id))) {
-            return prev;
-          }
-          return [...prev, res.message];
-        });
+        setThreadMessages((prev) => mergeOrAppendMessage(prev, res.message));
       }
       if (
         res &&

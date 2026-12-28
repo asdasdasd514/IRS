@@ -87,7 +87,7 @@ export function CampaignSurveyModal({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [formTitle, setFormTitle] = useState('Khảo Sát Nguyện Vọng Tuyển Sinh 2026');
   const [formDescription, setFormDescription] = useState(
-    'Vui lòng để lại thông tin để nhận tư vấn học bổng và chỉ tiêu tuyển sinh mới nhất.'
+    'Chỉ 30 giây điền thông tin để nhận ngay bí kíp săn học bổng, điểm chuẩn mới nhất và tư vấn chọn đúng ngành yêu thích cùng Đại học Lạc Hồng nhé!'
   );
   const [questions, setQuestions] = useState<SurveyQuestion[]>([]);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
@@ -201,7 +201,7 @@ export function CampaignSurveyModal({
         setFormDescription(
           cfg.description !== undefined
             ? cfg.description
-            : 'Vui lòng để lại thông tin để nhận tư vấn học bổng và chỉ tiêu tuyển sinh mới nhất.'
+            : 'Chỉ 30 giây điền thông tin để nhận ngay bí kíp săn học bổng, điểm chuẩn mới nhất và tư vấn chọn đúng ngành yêu thích cùng Đại học Lạc Hồng nhé!'
         );
         setSurveyMode(cfg.mode === 'google_form' ? 'google_form' : 'internal');
         setExternalGoogleFormUrl(cfg.external_google_form_url || '');

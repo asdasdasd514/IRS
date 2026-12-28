@@ -48,6 +48,15 @@ async def ensure_database_indexes(db):
         await db.cached_places.create_index([("cache_key", 1)], unique=True)
         await db.cached_places.create_index([("expires_at", 1)], expireAfterSeconds=0)
 
+        # 6. zalo_messages unique partial index (chống trùng tin nhắn khi webhook selfListen và /send về song song)
+        await db.zalo_messages.create_index(
+            [("account_id", 1), ("thread_id", 1), ("msg_id", 1)],
+            unique=True,
+            partialFilterExpression={"msg_id": {"$type": "string", "$gt": ""}},
+            name="uniq_zalo_msg_per_thread",
+        )
+        await db.zalo_messages.create_index([("account_id", 1), ("thread_id", 1), ("created_at", 1)])
+
         logging.info("⚡ [MongoDB]: Đã tối ưu hóa tất cả Indexes cho hệ thống.")
     except Exception as e:
         logging.warning(f"⚠️ [MongoDB]: Lỗi khi tạo indexes hiệu năng: {e}")

@@ -13,9 +13,10 @@ import random
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
+from pymongo.errors import DuplicateKeyError
 
 from app.core.database import get_database
 from app.services.cloudinary_service import CloudinaryService
@@ -36,6 +37,70 @@ _http_client: Optional[httpx.AsyncClient] = None
 _worker_task: Optional[asyncio.Task] = None
 _inbox_subscribers: set = set()
 _shutting_down: bool = False
+_msg_upsert_locks: Dict[str, asyncio.Lock] = {}
+
+
+def _get_msg_lock(lock_key: str) -> asyncio.Lock:
+    if len(_msg_upsert_locks) > 2000:
+        for k in [k for k, lk in list(_msg_upsert_locks.items()) if not lk.locked()][:1000]:
+            _msg_upsert_locks.pop(k, None)
+    lock = _msg_upsert_locks.get(lock_key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _msg_upsert_locks[lock_key] = lock
+    return lock
+
+
+async def _upsert_zalo_message(
+    db,
+    msg_doc: Dict[str, Any],
+) -> Tuple[Dict[str, Any], bool, Dict[str, Any]]:
+    """
+    Ghi tin nhắn Zalo theo cơ chế atomic theo (account_id, thread_id, msg_id)
+    để chống tuyệt đối lỗi trùng 2 bong bóng khi webhook selfListen và /send về cách nhau vài mili-giây.
+    Trả về: (saved_doc_without_objectid, is_newly_inserted, merged_enrichment_fields)
+    """
+    account_id = str(msg_doc.get("account_id") or "")
+    thread_id = str(msg_doc.get("thread_id") or "")
+    msg_id = str(msg_doc.get("msg_id") or "").strip()
+
+    if not msg_id:
+        to_insert = dict(msg_doc)
+        await db.zalo_messages.insert_one(to_insert)
+        to_insert.pop("_id", None)
+        return to_insert, True, {}
+
+    lock_key = f"{account_id}:{thread_id}:{msg_id}"
+    filt = {"account_id": account_id, "thread_id": thread_id, "msg_id": msg_id}
+
+    async with _get_msg_lock(lock_key):
+        base_doc = {k: v for k, v in msg_doc.items() if k != "_id"}
+        try:
+            res = await db.zalo_messages.update_one(
+                filt,
+                {"$setOnInsert": base_doc},
+                upsert=True,
+            )
+            if res.upserted_id is not None:
+                return dict(base_doc), True, {}
+        except DuplicateKeyError:
+            pass
+
+        existing = await db.zalo_messages.find_one(filt)
+        if not existing:
+            return dict(base_doc), False, {}
+
+        upd: Dict[str, Any] = {}
+        for field in ("zalo_meta", "media_url", "thumb_url", "quote", "seen_meta"):
+            incoming_val = base_doc.get(field)
+            if incoming_val and not existing.get(field):
+                upd[field] = incoming_val
+        if upd:
+            await db.zalo_messages.update_one({"_id": existing["_id"]}, {"$set": upd})
+            existing.update(upd)
+
+        out = {k: v for k, v in existing.items() if k != "_id"}
+        return out, False, upd
 
 
 def is_shutting_down() -> bool:
@@ -656,15 +721,9 @@ async def send_via_bot(
                         ]
                     })
                     welcome_msg_id = str(data.get("message_id") or "")
-                    existing_welcome_echo = None
-                    if welcome_msg_id:
-                        existing_welcome_echo = await db.zalo_messages.find_one({
-                            "account_id": aid,
-                            "thread_id": recipient_uid,
-                            "msg_id": welcome_msg_id,
-                        })
-                    if not existing_welcome_echo:
-                        await db.zalo_messages.insert_one({
+                    await _upsert_zalo_message(
+                        db,
+                        {
                             "id": log_doc["id"],
                             "account_id": aid,
                             "account_uid": acc_uid,
@@ -677,7 +736,8 @@ async def send_via_bot(
                             "media_url": "",
                             "thumb_url": "",
                             "created_at": now_msg,
-                        })
+                        },
+                    )
                     publish_inbox_event({
                         "type": "thread_updated",
                         "account_id": aid,
@@ -1028,23 +1088,6 @@ async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str,
     msg_id = str(payload.get("msg_id") or "")
     zalo_meta = payload.get("zalo_meta")
     quote_info = payload.get("quote")
-    if msg_id:
-        dup = await db.zalo_messages.find_one({"account_id": account_id, "thread_id": thread_id, "msg_id": msg_id})
-        if dup:
-            if zalo_meta and not dup.get("zalo_meta"):
-                upd_dup: Dict[str, Any] = {"zalo_meta": zalo_meta}
-                if quote_info and not dup.get("quote"):
-                    upd_dup["quote"] = quote_info
-                await db.zalo_messages.update_one({"_id": dup["_id"]}, {"$set": upd_dup})
-                publish_inbox_event({
-                    "type": "message_updated",
-                    "account_id": account_id,
-                    "thread_id": thread_id,
-                    "message_id": dup.get("id"),
-                    "zalo_meta": zalo_meta,
-                })
-            return {"ignored": True, "reason": "duplicate"}
-
     is_self = bool(payload.get("is_self", False))
     text = str(payload.get("text") or "").strip()
     media_url = str(payload.get("media_url") or "")
@@ -1056,7 +1099,7 @@ async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str,
     except Exception:
         created_at = datetime.now(timezone.utc)
 
-    msg_doc = {
+    raw_msg_doc = {
         "id": str(uuid.uuid4()),
         "account_id": account_id,
         "account_uid": str(payload.get("account_uid") or thread.get("account_uid") or ""),
@@ -1074,12 +1117,26 @@ async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str,
         "seen_sent": bool(is_self),
         "created_at": created_at,
     }
-    await db.zalo_messages.insert_one(msg_doc)
+    saved_doc, is_new, merged_fields = await _upsert_zalo_message(db, raw_msg_doc)
+    if not is_new:
+        if merged_fields:
+            publish_inbox_event({
+                "type": "message_updated",
+                "account_id": account_id,
+                "thread_id": thread_id,
+                "message_id": saved_doc.get("id"),
+                "msg_id": saved_doc.get("msg_id"),
+                "zalo_meta": saved_doc.get("zalo_meta"),
+                "media_url": saved_doc.get("media_url"),
+                "thumb_url": saved_doc.get("thumb_url"),
+                "quote": saved_doc.get("quote"),
+            })
+        return {"ignored": True, "reason": "duplicate"}
 
     upd_set: Dict[str, Any] = {
         "account_name": str(payload.get("account_name") or thread.get("account_name") or account_id),
         "account_uid": str(payload.get("account_uid") or thread.get("account_uid") or ""),
-        "last_message": msg_doc["text"],
+        "last_message": saved_doc["text"],
         "last_message_at": created_at,
     }
     if not is_self and payload.get("sender_name"):
@@ -1097,8 +1154,9 @@ async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str,
         },
         upsert=True,
     )
-    msg_out = {k: v for k, v in msg_doc.items() if k != "_id"}
-    msg_out["created_at"] = created_at.isoformat()
+    msg_out = dict(saved_doc)
+    if isinstance(msg_out.get("created_at"), datetime):
+        msg_out["created_at"] = msg_out["created_at"].isoformat()
     publish_inbox_event({
         "type": "new_message",
         "account_id": account_id,
@@ -1106,7 +1164,7 @@ async def handle_incoming_zalo_webhook(db, payload: Dict[str, Any]) -> Dict[str,
         "is_self": is_self,
         "message": msg_out,
     })
-    return {"success": True, "id": msg_doc["id"]}
+    return {"success": True, "id": saved_doc["id"]}
 
 
 async def list_inbox_threads(db, limit: int = 100) -> Dict[str, Any]:
@@ -1155,13 +1213,26 @@ async def list_inbox_threads(db, limit: int = 100) -> Dict[str, Any]:
 
 
 async def get_thread_messages(db, account_id: str, thread_id: str, limit: int = 200, mark_read: bool = True) -> Dict[str, Any]:
-    docs = await db.zalo_messages.find(
+    raw_docs = await db.zalo_messages.find(
         {"account_id": account_id, "thread_id": thread_id},
         {"_id": 0, "seen_meta": 0},
     ).sort("created_at", 1).to_list(length=limit)
-    for d in docs:
-        if d.get("created_at"):
+    # Bảo vệ chống trùng theo msg_id (ưu tiên gộp giữ bản có zalo_meta/media_url)
+    docs: List[Dict[str, Any]] = []
+    by_msg_id: Dict[str, int] = {}
+    for d in raw_docs:
+        if d.get("created_at") and isinstance(d["created_at"], datetime):
             d["created_at"] = d["created_at"].isoformat()
+        mid = str(d.get("msg_id") or "").strip()
+        if mid and mid in by_msg_id:
+            prev = docs[by_msg_id[mid]]
+            for field in ("zalo_meta", "media_url", "thumb_url", "quote"):
+                if d.get(field) and not prev.get(field):
+                    prev[field] = d[field]
+            continue
+        if mid:
+            by_msg_id[mid] = len(docs)
+        docs.append(d)
     if mark_read:
         await db.zalo_threads.update_one(
             {"account_id": account_id, "thread_id": thread_id},
@@ -1384,55 +1455,45 @@ async def reply_inbox_thread(
         )
 
     sent_msg_id = str(data.get("message_id") or "")
-    # Tránh trùng bong bóng tin nhắn khi selfListen webhook tới trước trong lúc đang upload Cloudinary
-    existing_echo = None
-    if sent_msg_id:
-        existing_echo = await db.zalo_messages.find_one({
-            "account_id": send_account_id,
-            "thread_id": resolved_thread_id,
-            "msg_id": sent_msg_id,
-        })
+    # Ghi tin nhắn theo cơ chế atomic theo (account_id, thread_id, msg_id) để chống trùng khi selfListen webhook về song song
+    raw_msg_doc = {
+        "id": str(uuid.uuid4()),
+        "account_id": send_account_id,
+        "account_uid": acc_uid,
+        "thread_id": resolved_thread_id,
+        "msg_id": sent_msg_id,
+        "direction": "out",
+        "sender_name": acc_name,
+        "msg_type": msg_type,
+        "text": display_text,
+        "media_url": media_url,
+        "thumb_url": thumb_url,
+        "quote": quote_doc,
+        "created_at": now_msg,
+    }
+    msg_doc, is_new, merged_fields = await _upsert_zalo_message(db, raw_msg_doc)
+    if isinstance(msg_doc.get("created_at"), datetime):
+        msg_doc["created_at"] = msg_doc["created_at"].isoformat()
 
-    if existing_echo:
-        upd_echo: Dict[str, Any] = {}
-        if media_url and not existing_echo.get("media_url"):
-            upd_echo["media_url"] = media_url
-        if thumb_url and not existing_echo.get("thumb_url"):
-            upd_echo["thumb_url"] = thumb_url
-        if quote_doc and not existing_echo.get("quote"):
-            upd_echo["quote"] = quote_doc
-        if upd_echo:
-            await db.zalo_messages.update_one({"_id": existing_echo["_id"]}, {"$set": upd_echo})
-            existing_echo.update(upd_echo)
-        msg_doc = dict(existing_echo)
-        msg_doc.pop("_id", None)
-        if isinstance(msg_doc.get("created_at"), datetime):
-            msg_doc["created_at"] = msg_doc["created_at"].isoformat()
-    else:
-        msg_doc = {
-            "id": str(uuid.uuid4()),
-            "account_id": send_account_id,
-            "account_uid": acc_uid,
-            "thread_id": resolved_thread_id,
-            "msg_id": sent_msg_id,
-            "direction": "out",
-            "sender_name": acc_name,
-            "msg_type": msg_type,
-            "text": display_text,
-            "media_url": media_url,
-            "thumb_url": thumb_url,
-            "quote": quote_doc,
-            "created_at": now_msg,
-        }
-        await db.zalo_messages.insert_one(msg_doc)
-        msg_doc.pop("_id", None)
-        msg_doc["created_at"] = now_msg.isoformat()
+    if is_new:
         publish_inbox_event({
             "type": "new_message",
             "account_id": send_account_id,
             "thread_id": resolved_thread_id,
             "is_self": True,
             "message": msg_doc,
+        })
+    elif merged_fields:
+        publish_inbox_event({
+            "type": "message_updated",
+            "account_id": send_account_id,
+            "thread_id": resolved_thread_id,
+            "message_id": msg_doc.get("id"),
+            "msg_id": msg_doc.get("msg_id"),
+            "zalo_meta": msg_doc.get("zalo_meta"),
+            "media_url": msg_doc.get("media_url"),
+            "thumb_url": msg_doc.get("thumb_url"),
+            "quote": msg_doc.get("quote"),
         })
     return {
         "success": True,

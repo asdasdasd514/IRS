@@ -648,7 +648,7 @@ class SurveyQuestionSchema(BaseModel):
 
 class SurveyConfigSchema(BaseModel):
     title: str = "Khảo Sát Nguyện Vọng Tuyển Sinh 2026"
-    description: Optional[str] = "Vui lòng để lại thông tin để nhận tư vấn học bổng và chỉ tiêu tuyển sinh mới nhất."
+    description: Optional[str] = "Chỉ 30 giây điền thông tin để nhận ngay bí kíp săn học bổng, điểm chuẩn mới nhất và tư vấn chọn đúng ngành yêu thích cùng Đại học Lạc Hồng nhé!"
     mode: Optional[str] = "internal"  # "internal" | "google_form"
     external_google_form_url: Optional[str] = None
     prefill_entry_id: Optional[str] = None

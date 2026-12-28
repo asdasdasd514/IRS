@@ -24,11 +24,26 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>,
 )
 
-// Register service worker for PWA
+// Register service worker for PWA with immediate update checks (no stale UI after deploy)
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      console.log('SW registration failed')
+    const hadController = Boolean(navigator.serviceWorker.controller)
+    let isRefreshing = false
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !isRefreshing) {
+        isRefreshing = true
+        window.location.reload()
+      }
     })
+
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        reg.update().catch(() => {})
+      })
+      .catch(() => {
+        console.log('SW registration failed')
+      })
   })
 }

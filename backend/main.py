@@ -44,8 +44,9 @@ app = FastAPI(
     title="Hệ thống Hỗ trợ Ra quyết định Lộ trình và Quản lý Chiến dịch Tuyển sinh Lưu động",
     description="Backend API nền tảng tuyển sinh lưu động với thuật toán Dynamic Next-Hop Routing (MongoDB IRS)",
     version="2.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if settings.ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if settings.ENABLE_API_DOCS else None,
     lifespan=lifespan
 )
 

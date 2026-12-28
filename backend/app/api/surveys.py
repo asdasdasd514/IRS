@@ -479,7 +479,7 @@ async def get_public_survey_info(trip_id: str, waypoint_id: str):
     if not survey_config:
         survey_config = {
             "title": "Khảo Sát Nguyện Vọng Tuyển Sinh 2026",
-            "description": "Vui lòng để lại thông tin để nhận tư vấn học bổng và xét tuyển sớm.",
+            "description": "Chỉ 30 giây điền thông tin để nhận ngay bí kíp săn học bổng, điểm chuẩn mới nhất và tư vấn chọn đúng ngành yêu thích cùng Đại học Lạc Hồng nhé!",
             "mode": "internal",
             "external_google_form_url": None,
             "prefill_entry_id": None,
@@ -581,6 +581,98 @@ async def submit_public_survey(data: PublicSurveySubmitRequest):
             )
             collected_by_username = staff_doc.get("username")
 
+    # Nếu SĐT này đã điền phiếu tại cùng điểm trường -> cập nhật đè thông tin mới nhất vào chính phiếu cũ (không tạo trùng, không cộng thêm +1 tổng phiếu)
+    now_dt = datetime.now(timezone.utc)
+    existing_idx = None
+    existing_ticket = None
+    target_collection = None
+    target_filter = None
+    current_tickets_list: List[Dict[str, Any]] = []
+
+    if col_name in ("campaign_waypoints", "waypoints"):
+        target_collection = db.campaign_waypoints if col_name == "campaign_waypoints" else db.waypoints
+        effective_wp_id = wp.get("id") or data.waypoint_id
+        target_filter = {"id": effective_wp_id}
+        fresh_wp = await target_collection.find_one(target_filter)
+        current_tickets_list = list((fresh_wp or wp).get("tickets") or [])
+        for idx in range(len(current_tickets_list) - 1, -1, -1):
+            t = current_tickets_list[idx]
+            if (
+                not t.get("is_deleted")
+                and t.get("source") != "MANUAL_COUNT"
+                and clean_phone_number(t.get("phone") or "") == phone
+            ):
+                existing_idx = idx
+                existing_ticket = t
+                break
+    else:
+        target_camp_id = wp.get("campaign_id") or data.trip_id
+        camp_doc = await db.campaigns.find_one({"$or": [{"id": target_camp_id}, {"_id": target_camp_id}]})
+        if camp_doc:
+            target_collection = db.campaigns
+            target_filter = {"_id": camp_doc["_id"]}
+            current_tickets_list = list(camp_doc.get("tickets") or [])
+            match_wp_ids = {x for x in (data.waypoint_id, wp.get("id"), wp.get("school_id")) if x}
+            for idx in range(len(current_tickets_list) - 1, -1, -1):
+                t = current_tickets_list[idx]
+                t_match = (t.get("waypoint_id") in match_wp_ids) or (t.get("school_id") in match_wp_ids)
+                if (
+                    t_match
+                    and not t.get("is_deleted")
+                    and t.get("source") != "MANUAL_COUNT"
+                    and clean_phone_number(t.get("phone") or "") == phone
+                ):
+                    existing_idx = idx
+                    existing_ticket = t
+                    break
+
+    if existing_ticket is not None and existing_idx is not None and target_collection is not None and target_filter is not None:
+        updated_tk = dict(existing_ticket)
+        updated_tk["student_name"] = name
+        updated_tk["phone"] = phone
+        if data.grade is not None and str(data.grade).strip():
+            updated_tk["grade"] = str(data.grade).strip()
+        if data.interested_majors is not None and len(data.interested_majors) > 0:
+            updated_tk["interested_majors"] = list(data.interested_majors)
+        if data.answers is not None and len(data.answers) > 0:
+            merged_answers = dict(updated_tk.get("answers") or {})
+            merged_answers.update(data.answers)
+            updated_tk["answers"] = merged_answers
+        if data.notes is not None and str(data.notes).strip():
+            updated_tk["notes"] = str(data.notes).strip()
+        if collected_by_staff_id and not updated_tk.get("collected_by_staff_id"):
+            updated_tk["collected_by_staff_id"] = collected_by_staff_id
+            updated_tk["collected_by_staff_name"] = collected_by_staff_name
+            updated_tk["collected_by_username"] = collected_by_username
+        updated_tk["updated_at"] = now_dt
+
+        current_tickets_list[existing_idx] = updated_tk
+        await target_collection.update_one(
+            target_filter,
+            {"$set": {"tickets": current_tickets_list, "updated_at": now_dt}},
+        )
+
+        # Đồng bộ tên & ngành quan tâm mới nhất sang hộp thư Zalo (không gửi lại tin chào nếu đã từng gửi)
+        try:
+            from app.services.zalo_service import enqueue_survey_zalo_message
+            await enqueue_survey_zalo_message(
+                db=db,
+                student_name=name,
+                phone=phone,
+                campaign_id=str(wp.get("campaign_id") or data.trip_id or ""),
+                source="QR_ONLINE",
+                interested_majors=updated_tk.get("interested_majors") or [],
+            )
+        except Exception as ze:
+            logger.warning(f"Zalo sync on duplicate update skipped: {ze}")
+
+        return {
+            "success": True,
+            "updated": True,
+            "message": f"Cảm ơn bạn {name}! Thông tin khảo sát của bạn đã được cập nhật thành công.",
+            "ticket_id": updated_tk.get("id"),
+        }
+
     ticket_id = await _persist_survey_ticket(
         db=db,
         wp=wp,
@@ -601,6 +693,7 @@ async def submit_public_survey(data: PublicSurveySubmitRequest):
 
     return {
         "success": True,
+        "updated": False,
         "message": f"Cảm ơn bạn {name}! Thông tin khảo sát nguyện vọng tuyển sinh đã được gửi thành công.",
         "ticket_id": ticket_id
     }
@@ -736,7 +829,10 @@ async def get_campaign_survey_config(
     # Mặc định lấy cấu hình chung của campaign
     camp_cfg = camp.get("survey_config") or {}
     title = camp_cfg.get("title") or "Khảo Sát Nguyện Vọng Tuyển Sinh 2026"
-    description = camp_cfg.get("description", "Vui lòng để lại thông tin để nhận tư vấn học bổng và chỉ tiêu tuyển sinh mới nhất.")
+    description = camp_cfg.get(
+        "description",
+        "Chỉ 30 giây điền thông tin để nhận ngay bí kíp săn học bổng, điểm chuẩn mới nhất và tư vấn chọn đúng ngành yêu thích cùng Đại học Lạc Hồng nhé!",
+    )
     majors = camp_cfg.get("majors") or list(DEFAULT_MAJORS_LIST)
     fields_enabled = camp_cfg.get("fields_enabled") or {
         "student_name": True,
