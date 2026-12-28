@@ -283,6 +283,7 @@ async def retry_zalo_log(
             student_name=log_item.get("student_name", ""),
             campaign_id=log_item.get("campaign_id", ""),
             source="retry",
+            interested_majors=log_item.get("interested_majors"),
         )
         if not res.get("success"):
             raise HTTPException(status_code=400, detail=res.get("error") or "Gửi lại thất bại.")

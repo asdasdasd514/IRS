@@ -1670,28 +1670,50 @@ export const TripMapPage: React.FC = () => {
       )}
       {/* Modal Scan phiếu khảo sát giấy */}
       {(() => {
-        const schoolWps = (trip?.waypoints || (trip as any)?.destinations || []).filter((w: Waypoint) => w.type !== 'REST_STOP');
+        const allNonRest = (trip?.waypoints || (trip as any)?.destinations || []).filter(
+          (w: any) => w.type !== 'REST_STOP'
+        );
+        const onlySchools = allNonRest.filter(
+          (w: any) => String(w.location_type || w.school?.location_type || '').toLowerCase() !== 'other'
+        );
+        const schoolWps = onlySchools.length > 0 ? onlySchools : allNonRest;
+        const nextHopSchool =
+          nextHop?.waypoint &&
+          nextHop.waypoint.type !== 'REST_STOP' &&
+          String((nextHop.waypoint as any).location_type || (nextHop.waypoint as any).school?.location_type || '').toLowerCase() !== 'other'
+            ? nextHop.waypoint
+            : null;
+        const visitedSchools = schoolWps.filter((w: Waypoint) => w.is_visited);
         const activeWp =
-          (nextHop?.waypoint?.type !== 'REST_STOP' ? nextHop?.waypoint : null) ||
+          nextHopSchool ||
           schoolWps.find((w: Waypoint) => !w.is_visited) ||
+          visitedSchools[visitedSchools.length - 1] ||
           schoolWps[0];
         return (
           <PaperSurveyScanModal
             isOpen={showPaperScanModal}
             onClose={() => setShowPaperScanModal(false)}
             fixedTarget={
-              tripId && activeWp
+              tripId && schoolWps.length > 0
                 ? {
                     tripId,
-                    waypointId: activeWp.id,
-                    schoolName: activeWp.name,
+                    waypointId: activeWp?.id || schoolWps[0].id,
+                    schoolName: activeWp?.name || schoolWps[0].name,
                     campaignId: (trip as any)?.campaign_id,
                     campaignName: trip?.name,
+                    schools: schoolWps.map((w: any) => ({
+                      waypointId: w.id,
+                      schoolId: w.school_id || w.id,
+                      name: w.name,
+                      isVisited: Boolean(w.is_visited),
+                    })),
                   }
                 : null
             }
             onSaved={(count) => {
               queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
+              queryClient.invalidateQueries({ queryKey: ['tickets'] });
+              queryClient.invalidateQueries({ queryKey: ['reports'] });
               setAddSuccessToast(`Đã lưu ${count} phiếu khảo sát!`);
               setTimeout(() => setAddSuccessToast(null), 3500);
             }}

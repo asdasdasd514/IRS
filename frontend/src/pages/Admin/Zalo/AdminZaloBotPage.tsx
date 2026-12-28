@@ -275,6 +275,15 @@ export function AdminZaloBotPage() {
               return [...prev, data.message];
             });
           }
+        } else if (data?.type === 'thread_updated') {
+          loadInboxThreads();
+        } else if (data?.type === 'thread_removed') {
+          const cur = selectedThreadRef.current;
+          if (cur && data.thread_id && cur.thread_id === data.thread_id) {
+            setSelectedThread(null);
+            setThreadMessages([]);
+          }
+          loadInboxThreads();
         } else if (data?.type === 'thread_renamed') {
           setThreads((prev) =>
             prev.map((t) =>
@@ -525,7 +534,15 @@ export function AdminZaloBotPage() {
       }
       await loadInboxThreads();
     } catch (err: any) {
-      setNotice({ type: 'error', text: err?.response?.data?.detail || 'Không thể gửi tin nhắn trả lời.' });
+      const detail = err?.response?.data?.detail || 'Không thể gửi tin nhắn trả lời.';
+      setNotice({ type: 'error', text: detail });
+      if (/không tìm thấy|not found|không tồn tại/i.test(String(detail))) {
+        if (selectedThread?.thread_id?.startsWith('phone:')) {
+          setSelectedThread(null);
+          setThreadMessages([]);
+        }
+        loadInboxThreads();
+      }
     } finally {
       setSendingReply(false);
     }
@@ -622,7 +639,15 @@ export function AdminZaloBotPage() {
       }
       await loadInboxThreads();
     } catch (err: any) {
-      setNotice({ type: 'error', text: err?.response?.data?.detail || 'Không thể gửi sticker.' });
+      const detail = err?.response?.data?.detail || 'Không thể gửi sticker.';
+      setNotice({ type: 'error', text: detail });
+      if (/không tìm thấy|not found|không tồn tại/i.test(String(detail))) {
+        if (selectedThread?.thread_id?.startsWith('phone:')) {
+          setSelectedThread(null);
+          setThreadMessages([]);
+        }
+        loadInboxThreads();
+      }
     } finally {
       setSendingReply(false);
     }

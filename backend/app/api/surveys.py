@@ -19,7 +19,7 @@ from app.schemas.schemas import (
     SurveyResponseItem,
     DEFAULT_MAJORS_LIST
 )
-from app.services.school_counter_service import increment_school_tickets
+from app.services.school_counter_service import increment_school_tickets, decrement_school_tickets
 from app.services.survey_ocr_service import extract_survey_entries
 from app.api.auth import get_current_user
 from app.services.auth_service import get_current_admin_user
@@ -1746,6 +1746,44 @@ async def save_scanned_surveys(
     if not saved_ids and skipped_duplicates == 0:
         raise HTTPException(status_code=400, detail="Vui lòng nhập ít nhất Tên hoặc Số điện thoại.")
 
+    # Cách 1: Khi scan phiếu giấy (PAPER_SCAN) vào điểm trường đang có số phiếu nhập tay (MANUAL_COUNT),
+    # tự động khấu trừ tương ứng ở MANUAL_COUNT (tối thiểu về 0) để Tổng số phiếu không bị cộng trùng.
+    deducted_manual = 0
+    if len(saved_ids) > 0 and col_name in ("campaign_waypoints", "waypoints"):
+        target_col = db.campaign_waypoints if col_name == "campaign_waypoints" else db.waypoints
+        wp_fresh = await target_col.find_one({"id": payload.waypoint_id})
+        if wp_fresh:
+            remaining_to_deduct = len(saved_ids)
+            updated_tickets = []
+            now_deduct = datetime.now(timezone.utc)
+            for t in (wp_fresh.get("tickets") or []):
+                if remaining_to_deduct > 0 and not t.get("is_deleted") and t.get("source") == "MANUAL_COUNT":
+                    cur_val = int(t.get("tickets_collected") or 0)
+                    if cur_val > 0:
+                        take = min(cur_val, remaining_to_deduct)
+                        new_val = cur_val - take
+                        t_copy = dict(t)
+                        t_copy["tickets_collected"] = new_val
+                        t_copy["updated_at"] = now_deduct
+                        if new_val <= 0:
+                            t_copy["is_deleted"] = True
+                        updated_tickets.append(t_copy)
+                        remaining_to_deduct -= take
+                        deducted_manual += take
+                        continue
+                updated_tickets.append(t)
+            if deducted_manual > 0:
+                await target_col.update_one(
+                    {"id": payload.waypoint_id},
+                    {"$set": {"tickets": updated_tickets, "updated_at": now_deduct}}
+                )
+                school_id_deduct = wp_fresh.get("school_id") or wp.get("school_id")
+                if school_id_deduct:
+                    try:
+                        await decrement_school_tickets(db, school_id_deduct, deducted_manual)
+                    except Exception as e:
+                        logger.warning(f"Could not deduct manual school tickets for {school_id_deduct}: {e}")
+
     msg = f"Đã lưu {len(saved_ids)} phiếu khảo sát thành công."
     if skipped_duplicates > 0:
         msg += f" (Bỏ qua {skipped_duplicates} phiếu trùng SĐT đã tồn tại ở điểm trường này.)"
@@ -1754,6 +1792,7 @@ async def save_scanned_surveys(
         "success": True,
         "saved_count": len(saved_ids),
         "skipped_duplicates": skipped_duplicates,
+        "deducted_manual": deducted_manual,
         "ticket_ids": saved_ids,
         "message": msg,
     }

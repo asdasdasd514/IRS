@@ -1,5 +1,5 @@
 """Schemas cho 3 phần thông tin waypoint"""
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List, Any
 from datetime import datetime
 
@@ -75,6 +75,8 @@ class WaypointDetailUpdate(BaseModel):
 class WaypointDetailResponse(WaypointDetailBase):
     id: str
     waypoint_id: str
+    location_type: Optional[str] = None
+    field_notes: List[Any] = []
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     
@@ -129,6 +131,10 @@ class TicketBase(BaseModel):
 
 class TicketCreate(TicketBase):
     pass
+
+
+class ManualTicketUpdate(BaseModel):
+    tickets_collected: int = Field(..., ge=0, description="Số lượng phiếu khảo sát nhập tay (>= 0)")
 
 
 class TicketUpdate(BaseModel):

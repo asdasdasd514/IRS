@@ -502,6 +502,12 @@ app.post('/accounts/:accountId/check-status', async (req, res) => {
   }
 });
 
+function isUserNotFoundError(msg) {
+  return /không tìm thấy|not found|không tồn tại|chưa đăng ký|không cho phép tìm kiếm|user not found|account not found/i.test(
+    String(msg || '')
+  );
+}
+
 app.post('/find-user', async (req, res) => {
   const { account_id, phone } = req.body || {};
   let acc = account_id ? accounts.get(account_id) : null;
@@ -546,9 +552,19 @@ app.post('/find-user', async (req, res) => {
       },
     });
   } catch (err) {
+    const errMsg = err?.message || String(err);
+    if (isUserNotFoundError(errMsg)) {
+      return res.json({
+        success: true,
+        found: false,
+        account_id: acc.account_id,
+        account_name: acc.display_name || acc.account_id,
+        phone: normPhone,
+      });
+    }
     return res.status(400).json({
       success: false,
-      detail: err?.message || String(err),
+      detail: errMsg,
     });
   }
 });
@@ -593,6 +609,13 @@ app.post('/send', async (req, res) => {
       resolvedIsFriend = user.isFr === 1;
     } catch (err) {
       const errMsg = err?.message || String(err);
+      if (isUserNotFoundError(errMsg)) {
+        return res.status(404).json({
+          success: false,
+          error_code: 'USER_NOT_FOUND',
+          detail: `Không tìm thấy tài khoản Zalo cho SĐT ${resolvedPhone}.`,
+        });
+      }
       return res.status(400).json({
         success: false,
         error_code: 'FIND_USER_FAILED',

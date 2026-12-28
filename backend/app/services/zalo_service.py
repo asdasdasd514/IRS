@@ -102,6 +102,50 @@ def _is_rate_limit_error(err_code: str, err_msg: str) -> bool:
     return any(k in combined for k in keywords)
 
 
+def _is_not_found_error(err_code: str = "", err_msg: str = "") -> bool:
+    if str(err_code or "").upper() in ("USER_NOT_FOUND", "INVALID_PHONE"):
+        return True
+    combined = f"{err_code} {err_msg}".lower()
+    keywords = (
+        "không tìm thấy",
+        "not found",
+        "không tồn tại",
+        "chưa đăng ký",
+        "không cho phép tìm kiếm",
+        "số điện thoại không hợp lệ",
+        "invalid phone",
+    )
+    return any(k in combined for k in keywords)
+
+
+async def _remove_unfound_placeholder_threads(db, phone: str, raw_phone: str = "") -> int:
+    """Xóa các thread tạm (phone:* / pending) chưa có tin nhắn khi không tìm thấy tài khoản Zalo."""
+    norm_p = normalize_vn_phone(phone)
+    variants = list({p for p in [norm_p, (raw_phone or "").strip(), (phone or "").strip()] if p})
+    if not variants:
+        return 0
+    placeholders = [f"phone:{v}" for v in variants]
+    res = await db.zalo_threads.delete_many({
+        "$and": [
+            {
+                "$or": [
+                    {"thread_id": {"$in": placeholders}},
+                    {"account_id": "pending", "phone": {"$in": variants}},
+                ]
+            },
+            {"$or": [{"last_message": {"$in": ["", None]}}, {"last_message": {"$exists": False}}]},
+            {"$or": [{"unread_count": {"$lte": 0}}, {"unread_count": {"$exists": False}}]},
+        ]
+    })
+    if res.deleted_count > 0:
+        publish_inbox_event({
+            "type": "thread_removed",
+            "phone": norm_p,
+            "thread_id": f"phone:{norm_p}",
+        })
+    return int(res.deleted_count)
+
+
 def render_spintax_message(templates: List[str], name: str = "") -> str:
     valid = [t.strip() for t in (templates or []) if isinstance(t, str) and t.strip()]
     chosen = random.choice(valid) if valid else DEFAULT_TEMPLATES[0]
@@ -479,6 +523,7 @@ async def send_via_bot(
     preferred_account_id: Optional[str] = None,
     campaign_id: str = "",
     source: str = "manual",
+    interested_majors: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     cfg = await get_zalo_config(db)
     bot_res = await fetch_bot_accounts()
@@ -525,6 +570,8 @@ async def send_via_bot(
     msg_text = (message_override or "").strip() or render_spintax_message(cfg.get("templates") or DEFAULT_TEMPLATES, student_name)
 
     last_error = ""
+    not_found_failure = False
+    clean_majors = [str(m).strip() for m in (interested_majors or []) if str(m).strip()]
     for acc in ordered_candidates:
         aid = acc["account_id"]
         acc_name = acc.get("display_name") or aid
@@ -564,6 +611,8 @@ async def send_via_bot(
                     "date_vn": vn_today_str(),
                     "created_at": now_msg,
                 }
+                if clean_majors:
+                    log_doc["interested_majors"] = clean_majors
                 await db.zalo_logs.insert_one(log_doc)
                 if recipient_uid:
                     acc_uid = str(acc.get("uid") or "")
@@ -583,11 +632,15 @@ async def send_via_bot(
                         "last_message": msg_text,
                         "last_message_at": now_msg,
                     }
-                    if old_ph:
-                        if old_ph.get("interested_majors"):
-                            thread_set["interested_majors"] = old_ph["interested_majors"]
-                        if old_ph.get("from_survey"):
-                            thread_set["from_survey"] = True
+                    if clean_majors:
+                        thread_set["interested_majors"] = clean_majors
+                    elif old_ph and old_ph.get("interested_majors"):
+                        thread_set["interested_majors"] = old_ph["interested_majors"]
+                    if (old_ph and old_ph.get("from_survey")) or source in (
+                        "QR_ONLINE", "qr_survey", "survey", "PAPER_SCAN",
+                        "GOOGLE_FORM_API", "GOOGLE_FORM_WEBHOOK", "GOOGLE_SHEET_IMPORT", "google_form",
+                    ):
+                        thread_set["from_survey"] = True
                     await db.zalo_threads.update_one(
                         {"account_id": aid, "thread_id": recipient_uid},
                         {
@@ -625,13 +678,19 @@ async def send_via_bot(
                             "thumb_url": "",
                             "created_at": now_msg,
                         })
+                    publish_inbox_event({
+                        "type": "thread_updated",
+                        "account_id": aid,
+                        "thread_id": recipient_uid,
+                    })
                 log_doc.pop("_id", None)
                 return {"success": True, **log_doc}
 
             err_code = data.get("error_code") or ""
             last_error = data.get("detail") or "Gửi tin thất bại."
             # Nếu lỗi do không tìm thấy SĐT hoặc SĐT sai -> không phạt tài khoản gửi
-            if err_code in ("USER_NOT_FOUND", "INVALID_PHONE"):
+            if _is_not_found_error(err_code, last_error):
+                not_found_failure = True
                 break
 
             prev_err = int((accounts_meta.get(aid) or {}).get("consecutive_errors", 0))
@@ -645,6 +704,9 @@ async def send_via_bot(
             await db.zalo_settings.update_one({"_id": "default"}, {"$set": err_upd}, upsert=True)
         except Exception as e:
             last_error = str(e)
+            if _is_not_found_error("", last_error):
+                not_found_failure = True
+                break
             prev_err = int((accounts_meta.get(aid) or {}).get("consecutive_errors", 0))
             new_err = prev_err + 1
             err_upd = {
@@ -669,7 +731,12 @@ async def send_via_bot(
         "date_vn": vn_today_str(),
         "created_at": datetime.now(timezone.utc),
     }
+    if clean_majors:
+        fail_doc["interested_majors"] = clean_majors
     await db.zalo_logs.insert_one(fail_doc)
+    # Nếu không tìm thấy tài khoản Zalo cho SĐT này -> gỡ thread tạm khỏi box chat
+    if not_found_failure:
+        await _remove_unfound_placeholder_threads(db, norm_phone, phone.strip())
     fail_doc.pop("_id", None)
     return {"success": False, **fail_doc}
 
@@ -679,10 +746,13 @@ async def sync_survey_student_to_inbox(
     student_name: str,
     phone: str,
     interested_majors: Optional[List[str]] = None,
+    create_placeholder: bool = True,
 ) -> None:
     """
-    Luôn lưu học sinh từ khảo sát (Tên, SĐT, Ngành quan tâm) vào hộp thư Zalo (`zalo_threads`)
-    kể cả khi chế độ tự động gửi tin nhắn đang TẮT.
+    Đồng bộ thông tin học sinh từ khảo sát (Tên, SĐT, Ngành quan tâm) vào hộp thư Zalo (`zalo_threads`).
+    - Nếu đã có hội thoại thật: luôn cập nhật Tên & Ngành quan tâm.
+    - Nếu chế độ gửi tự động đang BẬT (`create_placeholder=False`): chờ bot xác minh/gửi thành công mới tạo hội thoại thật, tránh tạo dòng rỗng cho SĐT không có Zalo.
+    - Nếu SĐT đã được xác nhận không tìm thấy trên Zalo trước đó: không tạo dòng tạm trong box chat.
     """
     norm_phone = normalize_vn_phone(phone)
     if len(norm_phone) < 9:
@@ -704,6 +774,17 @@ async def sync_survey_student_to_inbox(
             upd["last_message_at"] = now_dt
         await db.zalo_threads.update_one({"_id": existing["_id"]}, {"$set": upd})
         publish_inbox_event({"type": "thread_updated", "account_id": existing.get("account_id", ""), "thread_id": existing.get("thread_id", "")})
+        return
+
+    if not create_placeholder:
+        return
+
+    # Nếu SĐT này từng tìm không thấy trên Zalo (và chưa từng gửi thành công) -> không tạo thread tạm trong box chat
+    latest_log = await db.zalo_logs.find_one(
+        {"phone": norm_phone},
+        sort=[("created_at", -1)],
+    )
+    if latest_log and latest_log.get("status") == "failed" and _is_not_found_error("", str(latest_log.get("error") or "")):
         return
 
     # Chưa có -> tạo mới trên tài khoản bot đang kết nối (hoặc 'pending' nếu bot đang tắt)
@@ -749,14 +830,17 @@ async def enqueue_survey_zalo_message(
     interested_majors: Optional[List[str]] = None,
 ) -> None:
     try:
+        cfg = await get_zalo_config(db)
+        auto_enabled = bool(cfg.get("enabled"))
+        clean_majors = [str(m).strip() for m in (interested_majors or []) if str(m).strip()]
         await sync_survey_student_to_inbox(
             db=db,
             student_name=student_name,
             phone=phone,
-            interested_majors=interested_majors,
+            interested_majors=clean_majors,
+            create_placeholder=not auto_enabled,
         )
-        cfg = await get_zalo_config(db)
-        if not cfg.get("enabled"):
+        if not auto_enabled:
             return
         norm_phone = normalize_vn_phone(phone)
         if len(norm_phone) < 9:
@@ -779,6 +863,7 @@ async def enqueue_survey_zalo_message(
             "phone": norm_phone,
             "campaign_id": campaign_id or "",
             "source": source,
+            "interested_majors": clean_majors,
             "status": "pending",
             "created_at": datetime.now(timezone.utc),
         })
@@ -811,6 +896,7 @@ async def _zalo_worker_loop():
                     student_name=item.get("student_name", ""),
                     campaign_id=item.get("campaign_id", ""),
                     source=item.get("source", "survey"),
+                    interested_majors=item.get("interested_majors"),
                 )
                 await db.zalo_queue.update_one(
                     {"id": item["id"]},
@@ -1028,12 +1114,44 @@ async def list_inbox_threads(db, limit: int = 100) -> Dict[str, Any]:
         {"$or": [{"last_message": {"$nin": ["", None]}}, {"unread_count": {"$gt": 0}}, {"from_survey": True}]},
         {"_id": 0},
     ).sort("last_message_at", -1).to_list(length=limit)
+
+    # Lọc bỏ các thread tạm (phone:* / pending) chưa có tin nhắn mà SĐT đã bị Zalo báo "Không tìm thấy"
+    unresolved_phones = list({
+        normalize_vn_phone(d.get("phone") or "")
+        for d in docs
+        if (str(d.get("thread_id") or "").startswith("phone:") or d.get("account_id") == "pending")
+        and not str(d.get("last_message") or "").strip()
+        and int(d.get("unread_count") or 0) <= 0
+        and normalize_vn_phone(d.get("phone") or "")
+    })
+    not_found_phones: set = set()
+    if unresolved_phones:
+        recent_logs = await db.zalo_logs.find(
+            {"phone": {"$in": unresolved_phones}},
+            {"_id": 0, "phone": 1, "status": 1, "error": 1, "created_at": 1},
+        ).sort("created_at", -1).to_list(length=max(50, len(unresolved_phones) * 5))
+        latest_by_phone: Dict[str, Dict[str, Any]] = {}
+        for lg in recent_logs:
+            p = normalize_vn_phone(lg.get("phone") or "")
+            if p and p not in latest_by_phone:
+                latest_by_phone[p] = lg
+        for p, lg in latest_by_phone.items():
+            if lg.get("status") == "failed" and _is_not_found_error("", str(lg.get("error") or "")):
+                not_found_phones.add(p)
+
+    filtered_docs = []
     unread_total = 0
     for d in docs:
+        is_placeholder = str(d.get("thread_id") or "").startswith("phone:") or d.get("account_id") == "pending"
+        is_empty_thread = not str(d.get("last_message") or "").strip() and int(d.get("unread_count") or 0) <= 0
+        norm_p = normalize_vn_phone(d.get("phone") or "")
+        if is_placeholder and is_empty_thread and norm_p in not_found_phones:
+            continue
         unread_total += int(d.get("unread_count", 0))
         if d.get("last_message_at"):
             d["last_message_at"] = d["last_message_at"].isoformat()
-    return {"success": True, "threads": docs, "unread_total": unread_total}
+        filtered_docs.append(d)
+    return {"success": True, "threads": filtered_docs, "unread_total": unread_total}
 
 
 async def get_thread_messages(db, account_id: str, thread_id: str, limit: int = 200, mark_read: bool = True) -> Dict[str, Any]:
@@ -1178,7 +1296,11 @@ async def reply_inbox_thread(
     resp = await _get_client().post(f"{ZALO_BOT_URL}/send", json=send_payload, timeout=60.0)
     data = resp.json()
     if resp.status_code != 200 or not data.get("success"):
-        raise ValueError(data.get("detail") or "Không thể gửi tin nhắn trả lời.")
+        err_code = str(data.get("error_code") or "")
+        err_detail = str(data.get("detail") or "Không thể gửi tin nhắn trả lời.")
+        if str(thread_id).startswith("phone:") and _is_not_found_error(err_code, err_detail):
+            await _remove_unfound_placeholder_threads(db, phone or str(thread_id).removeprefix("phone:"))
+        raise ValueError(err_detail)
 
     msg_type = "webchat"
     display_text = text

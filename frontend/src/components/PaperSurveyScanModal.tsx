@@ -125,6 +125,12 @@ interface PaperSurveyScanModalProps {
     schoolName: string;
     campaignId?: string;
     campaignName?: string;
+    schools?: Array<{
+      waypointId: string;
+      schoolId?: string;
+      name: string;
+      isVisited?: boolean;
+    }>;
   } | null;
 }
 
@@ -206,8 +212,8 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [rows, setRows] = useState<ScannedSurveyRow[]>([]);
 
-  const fixedTargetKey = fixedTarget
-    ? `${fixedTarget.tripId}|${fixedTarget.waypointId}|${fixedTarget.campaignId || ''}`
+  const fixedTripKey = fixedTarget
+    ? `${fixedTarget.tripId}|${fixedTarget.campaignId || ''}`
     : '';
 
   useEffect(() => {
@@ -225,7 +231,10 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
     }
     setErrorMsg(null);
 
-    if (!fixedTargetKey) {
+    if (fixedTripKey) {
+      const defaultWpId = fixedTarget?.waypointId || fixedTarget?.schools?.[0]?.waypointId || '';
+      setSelectedWaypointId(defaultWpId);
+    } else {
       setLoadingTargets(true);
       surveyApi
         .getScanTargets()
@@ -244,7 +253,7 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
         })
         .finally(() => setLoadingTargets(false));
     }
-  }, [isOpen, fixedTargetKey]);
+  }, [isOpen, fixedTripKey]);
 
   const activeCampaign = useMemo(
     () => targets.find((t) => t.campaign_id === selectedCampaignId) || null,
@@ -386,13 +395,20 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
       return;
     }
 
-    const waypointId = fixedTarget?.waypointId || selectedWaypointId;
+    const hasFixedSchoolList = Boolean(fixedTarget?.schools && fixedTarget.schools.length > 0);
+    const waypointId = hasFixedSchoolList
+      ? (selectedWaypointId || fixedTarget?.waypointId || '')
+      : (fixedTarget?.waypointId || selectedWaypointId);
     const selectedSchool = schoolOptions.find((s) => s.waypoint_id === waypointId);
     const tripId = fixedTarget?.tripId || selectedSchool?.trip_id || activeCampaign?.trip_id;
     const campaignId = fixedTarget?.campaignId || selectedCampaignId || undefined;
 
     if (!waypointId) {
-      setErrorMsg('Vui lòng chọn Chiến dịch và Điểm trường để lưu phiếu.');
+      setErrorMsg(
+        fixedTarget
+          ? 'Vui lòng chọn Điểm trường để lưu phiếu.'
+          : 'Vui lòng chọn Chiến dịch và Điểm trường để lưu phiếu.'
+      );
       return;
     }
 
@@ -458,7 +474,8 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
                 <h3 className="text-sm font-bold text-slate-900 truncate">Scan phiếu khảo sát</h3>
                 <p className="text-[11px] text-slate-500 truncate">
                   {fixedTarget
-                    ? fixedTarget.schoolName
+                    ? (fixedTarget.schools?.find((s) => s.waypointId === selectedWaypointId)?.name ||
+                        fixedTarget.schoolName)
                     : 'Chọn nhiều ảnh phiếu giấy hoặc dán thông tin'}
                 </p>
               </div>
@@ -482,6 +499,28 @@ export const PaperSurveyScanModal: React.FC<PaperSurveyScanModalProps> = ({
               }
             }}
           >
+            {/* Chọn Điểm trường ngay trong chuyến đi đang triển khai */}
+            {fixedTarget?.schools && fixedTarget.schools.length > 0 && (
+              <div className="bg-white rounded-xl border border-slate-200/90 p-3">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Chọn điểm trường lưu phiếu {fixedTarget.campaignName ? `(${fixedTarget.campaignName})` : ''}
+                </label>
+                <SearchableSelect
+                  value={selectedWaypointId}
+                  onChange={setSelectedWaypointId}
+                  clearable={false}
+                  searchableThreshold={1}
+                  placeholder="Chọn điểm trường..."
+                  searchPlaceholder="Tìm điểm trường..."
+                  options={fixedTarget.schools.map((s) => ({
+                    value: s.waypointId,
+                    label: s.isVisited ? `${s.name} (Đã đến)` : s.name,
+                  }))}
+                  buttonClassName="py-2 text-xs font-semibold"
+                />
+              </div>
+            )}
+
             {/* Chọn Chiến dịch & Điểm trường nếu mở từ trang Khảo sát */}
             {!fixedTarget && (
               <div className="bg-white rounded-xl border border-slate-200/90 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">

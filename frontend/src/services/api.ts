@@ -490,6 +490,13 @@ export const ticketApi = {
     return data;
   },
 
+  updateManualCount: async (waypointId: string, ticketsCollected: number): Promise<any> => {
+    const { data } = await api.put(`/waypoints/${waypointId}/manual-tickets`, {
+      tickets_collected: ticketsCollected,
+    });
+    return data;
+  },
+
   delete: async (ticketId: string): Promise<void> => {
     await api.delete(`/waypoints/tickets/${ticketId}`);
   },

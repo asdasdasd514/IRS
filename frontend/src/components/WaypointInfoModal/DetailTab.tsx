@@ -31,7 +31,13 @@ const parseSafeDate = (dateVal?: string | Date | null): Date | null => {
 };
 
 export const DetailTab: React.FC<DetailTabProps> = ({ waypoint, detail, isLoading }) => {
-  const isOtherLocation = (waypoint as any)?.location_type === 'other' || (detail as any)?.location_type === 'other';
+  const isOtherLocation =
+    String(
+      (waypoint as any)?.location_type ||
+      (waypoint as any)?.school?.location_type ||
+      (detail as any)?.location_type ||
+      ''
+    ).toLowerCase() === 'other';
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-slate-400">
@@ -214,46 +220,129 @@ export const DetailTab: React.FC<DetailTabProps> = ({ waypoint, detail, isLoadin
         </div>
       </div>
 
-      {/* Khối 4: Ghi chú & Lưu ý thực địa (nếu có) */}
-      {(detail?.notes || detail?.admissions_info || detail?.description) && (
-        <div className="space-y-3">
-          {detail.notes && (
-            <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-2">
-              <h3 className="font-bold text-slate-800 flex items-center gap-2 text-xs uppercase tracking-wider">
-                <StickyNote className="w-4 h-4 text-amber-600" />
-                <span>Ghi Chú & Lưu Ý Thực Địa</span>
-              </h3>
-              <div className="p-3 bg-amber-50/40 rounded-[5px] border border-amber-200/60 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
-                {detail.notes}
-              </div>
-            </div>
-          )}
+      {/* Khối 4: Ghi chú & Lưu ý thực địa (hiển thị đầy đủ tất cả ghi chú của trường) */}
+      {(() => {
+        const fieldNotes = Array.isArray(detail?.field_notes) ? detail!.field_notes : [];
+        const rawNoteStr = (detail?.notes || '').trim();
+        // Chỉ hiển thị thêm ô ghi chú hồ sơ chung nếu nội dung khác với toàn bộ danh sách field_notes
+        const hasExtraGeneralNote =
+          Boolean(rawNoteStr) &&
+          !fieldNotes.some((fn: any) => String(fn?.content || '').trim() === rawNoteStr);
 
-          {detail.admissions_info && (
-            <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-2">
-              <h3 className="font-bold text-slate-800 flex items-center gap-2 text-xs uppercase tracking-wider">
-                <GraduationCap className="w-4 h-4 text-emerald-600" />
-                <span>Thông Tin Tuyển Sinh Của Trường</span>
-              </h3>
-              <div className="p-3 bg-emerald-50/40 rounded-[5px] border border-emerald-200/60 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
-                {detail.admissions_info}
-              </div>
-            </div>
-          )}
+        const getNoteTagStyle = (category?: string) => {
+          const c = String(category || '').toLowerCase();
+          if (c.includes('tiềm năng')) return 'bg-amber-100 text-amber-800 border-amber-200';
+          if (c.includes('lưu ý')) return 'bg-rose-100 text-rose-700 border-rose-200';
+          return 'bg-blue-50 text-[#0f3b7d] border-blue-200';
+        };
 
-          {detail.description && (
-            <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-2">
-              <h3 className="font-bold text-slate-800 flex items-center gap-2 text-xs uppercase tracking-wider">
-                <School className="w-4 h-4 text-indigo-600" />
-                <span>Giới Thiệu Trường</span>
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
-                {detail.description}
-              </p>
-            </div>
-          )}
-        </div>
-      )}
+        const hasNotesBlock = fieldNotes.length > 0 || hasExtraGeneralNote;
+        if (!hasNotesBlock && !detail?.admissions_info && !detail?.description) return null;
+
+        return (
+          <div className="space-y-3">
+            {hasNotesBlock && (
+              <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-800 flex items-center gap-2 text-xs uppercase tracking-wider">
+                    <StickyNote className="w-4 h-4 text-amber-600" />
+                    <span>Ghi Chú &amp; Lưu Ý Thực Địa</span>
+                  </h3>
+                  {fieldNotes.length > 0 && (
+                    <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                      {fieldNotes.length} ghi chú
+                    </span>
+                  )}
+                </div>
+
+                {fieldNotes.length > 0 && (
+                  <div className="space-y-2">
+                    {fieldNotes.map((fn: any, idx: number) => {
+                      const d = parseSafeDate(fn.created_at || fn.updated_at);
+                      const timeText = d
+                        ? `${d.toLocaleTimeString('vi-VN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            timeZone: 'Asia/Ho_Chi_Minh',
+                          })}, ${d.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`
+                        : '';
+                      return (
+                        <div
+                          key={fn.id || idx}
+                          className="p-3 bg-amber-50/40 rounded-[5px] border border-amber-200/60 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${getNoteTagStyle(
+                                  fn.category
+                                )}`}
+                              >
+                                {fn.category || 'Ghi chú'}
+                              </span>
+                              {fn.trip_name && (
+                                <span className="text-[10.5px] font-semibold text-[#0f3b7d]">
+                                  {fn.trip_name}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 flex items-center gap-1.5 flex-wrap">
+                              {fn.author_name && (
+                                <span className="font-semibold text-slate-700">{fn.author_name}</span>
+                              )}
+                              {timeText && <span>• {timeText}</span>}
+                            </div>
+                          </div>
+                          <div className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
+                            {fn.content}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {hasExtraGeneralNote && (
+                  <div className="p-3 bg-slate-50 rounded-[5px] border border-slate-200/70 space-y-1">
+                    {fieldNotes.length > 0 && (
+                      <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                        Ghi chú hồ sơ trường
+                      </div>
+                    )}
+                    <div className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                      {rawNoteStr}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {detail?.admissions_info && (
+              <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-2">
+                <h3 className="font-bold text-slate-800 flex items-center gap-2 text-xs uppercase tracking-wider">
+                  <GraduationCap className="w-4 h-4 text-emerald-600" />
+                  <span>Thông Tin Tuyển Sinh Của Trường</span>
+                </h3>
+                <div className="p-3 bg-emerald-50/40 rounded-[5px] border border-emerald-200/60 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                  {detail.admissions_info}
+                </div>
+              </div>
+            )}
+
+            {detail?.description && (
+              <div className="bg-white border border-slate-200/80 rounded-[5px] p-4 shadow-xs space-y-2">
+                <h3 className="font-bold text-slate-800 flex items-center gap-2 text-xs uppercase tracking-wider">
+                  <School className="w-4 h-4 text-indigo-600" />
+                  <span>Giới Thiệu Trường</span>
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
+                  {detail.description}
+                </p>
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

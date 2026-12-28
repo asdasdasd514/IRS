@@ -190,7 +190,9 @@ export interface WaypointDetail {
   total_visits?: number;
   total_tickets?: number;
   last_visited_at?: string;
+  location_type?: 'school' | 'other' | string;
   notes?: string;
+  field_notes?: FieldNote[];
   created_at: string;
   updated_at: string;
 }

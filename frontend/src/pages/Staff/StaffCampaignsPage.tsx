@@ -821,10 +821,10 @@ export function StaffCampaignsPage() {
                   String(camp.team?.leader_name || '').toLowerCase() ===
                   String(activeStaff?.full_name || activeStaff?.username || '').toLowerCase();
 
-                // Đếm số trường staff này phụ trách trong chiến dịch này
+                // Đếm số trường staff này phụ trách trong chiến dịch này (chỉ tính các điểm trường được phân công)
                 const myAssignedCountInThisCamp = destinations.filter((d: any) =>
                   isStaffAssigned(d.assigned_staff, activeStaff)
-                ).length + (isStaffAssigned(camp.start_point?.assigned_staff, activeStaff) ? 1 : 0);
+                ).length;
 
                 return (
                   <div
@@ -945,7 +945,7 @@ export function StaffCampaignsPage() {
                         <span className="flex items-center gap-1.5 truncate">
                           <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                           <span className="truncate">
-                            Đoàn ({members.length > 0 ? members.length : 0}) &amp; điểm dừng ({destinations.length + (camp.start_point ? 1 : 0)})
+                            Đoàn ({members.length > 0 ? members.length : 0}) &amp; điểm dừng ({destinations.length})
                           </span>
                         </span>
                         {isExpanded ? (
@@ -1024,59 +1024,6 @@ export function StaffCampaignsPage() {
                           )}
 
                           <div className="space-y-1.5 divide-y divide-slate-100">
-                          {/* Điểm xuất phát nếu có */}
-                          {camp.start_point && (
-                            <div
-                              onClick={() => {
-                                setSelectedCampaignId(cId);
-                                setActiveStop({
-                                  ...camp.start_point,
-                                  isStart: true,
-                                  label: 'S',
-                                });
-                              }}
-                              className={`pt-2 flex items-start gap-2.5 p-2 rounded-[5px] cursor-pointer transition ${
-                                activeStop?.isStart && isSelected
-                                  ? 'bg-blue-100/70 border border-blue-300'
-                                  : 'hover:bg-white'
-                              }`}
-                            >
-                              <span className="w-5 h-5 rounded-full bg-[#0f3b7d] text-white flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
-                                S
-                              </span>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <h4 className="text-xs font-bold text-slate-800 truncate">
-                                    {camp.start_point.name}
-                                  </h4>
-                                  <span className="px-1.5 py-0.2 bg-blue-100 text-[#0f3b7d] rounded text-[9px] font-bold">
-                                    Xuất phát
-                                  </span>
-                                </div>
-                                <p className="text-[10px] text-slate-500 truncate mt-0.5">
-                                  {camp.start_point.address || 'Điểm tập kết đoàn công tác'}
-                                </p>
-                                {camp.start_point.assigned_staff && camp.start_point.assigned_staff.length > 0 && (
-                                  <div className="flex items-center gap-1 mt-1 text-[10px] text-slate-600 flex-wrap">
-                                    <span className="text-slate-400">Phụ trách:</span>
-                                    {camp.start_point.assigned_staff.map((st: any, sIdx: number) => (
-                                      <span
-                                        key={sIdx}
-                                        className={`px-1 py-0.2 rounded text-[9px] font-medium ${
-                                          (st.id && st.id === activeStaff?.id) || st.name === activeStaff?.full_name
-                                            ? 'bg-amber-200 text-amber-900 font-bold'
-                                            : 'bg-slate-200/70 text-slate-700'
-                                        }`}
-                                      >
-                                        {st.name}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          )}
-
                           {/* Các điểm trường mục tiêu */}
                           {(() => {
                             const staffSchedule = computeStaffFallbackSchedule(destinations, camp.start_point);
@@ -1220,10 +1167,7 @@ export function StaffCampaignsPage() {
 
                       {/* Nút hành động */}
                       <div className="flex items-center gap-1.5">
-                        {(camp.status === 'completed' ||
-                          (camp.visited_count || 0) > 0 ||
-                          (camp.school_visited_count || 0) > 0 ||
-                          (camp.destinations || []).some((d: any) => d.is_visited || d.visited)) && (
+                        {camp.status === 'completed' && (
                           <button
                             type="button"
                             onClick={() => navigate(`/reports?campaign_id=${camp.campaign_id || camp.id || camp._id}`)}

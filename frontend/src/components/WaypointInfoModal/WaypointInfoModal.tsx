@@ -47,6 +47,16 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
     enabled: !!waypoint && !isRestStop && isOpen,
   });
 
+  // Chỉ SCHOOL (không phải Địa điểm khác) mới có tab Phiếu
+  const resolvedLocationType = String(
+    (waypoint as any)?.location_type ||
+    (waypoint as any)?.school?.location_type ||
+    (detail as any)?.location_type ||
+    ''
+  ).toLowerCase();
+  const isOtherLocation = resolvedLocationType === 'other';
+  const showTicketsTab = Boolean(waypoint && waypoint.type === 'SCHOOL' && !isOtherLocation);
+
   const { data: visitLogs = [], isLoading: logsLoading } = useQuery({
     queryKey: ['visit-logs', waypoint?.id],
     queryFn: () => visitLogApi.getAll(waypoint!.id),
@@ -56,7 +66,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
   const { data: tickets = [], isLoading: ticketsLoading } = useQuery({
     queryKey: ['tickets', waypoint?.id],
     queryFn: () => ticketApi.getAll(waypoint!.id),
-    enabled: !!waypoint && !isRestStop && isOpen,
+    enabled: !!waypoint && !isRestStop && !isOtherLocation && isOpen,
   });
 
   const handleTabChange = (tab: TabType) => {
@@ -82,10 +92,6 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
         : tickets;
     return scoped.reduce((sum, t) => sum + Math.max(0, Number(t.tickets_collected || 1)), 0);
   }, [tickets, contextMode]);
-
-  // Chỉ SCHOOL (không phải Địa điểm khác) mới có tab Phiếu
-  const isOtherLocation = Boolean((waypoint as any)?.location_type === 'other');
-  const showTicketsTab = Boolean(waypoint && waypoint.type === 'SCHOOL' && !isOtherLocation);
 
   useEffect(() => {
     if (isOpen && !showTicketsTab && activeTab === 'tickets') {

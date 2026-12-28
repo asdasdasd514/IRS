@@ -26,7 +26,7 @@ from app.schemas import (
 from app.schemas.waypoint_schemas import (
     WaypointDetailCreate, WaypointDetailUpdate, WaypointDetailResponse,
     VisitLogCreate, VisitLogUpdate, VisitLogResponse,
-    TicketCreate, TicketUpdate, TicketResponse
+    TicketCreate, TicketUpdate, TicketResponse, ManualTicketUpdate
 )
 from app.services.trip_service import sync_waypoint_to_school
 from app.services.school_counter_service import increment_school_tickets, decrement_school_tickets
@@ -246,21 +246,81 @@ async def get_waypoint_detail(
         if isinstance(dt, datetime):
             if dt.tzinfo is None:
                 return dt.replace(tzinfo=timezone.utc)
-            return dt
+            return dt.astimezone(timezone.utc)
         if isinstance(dt, str):
             try:
                 clean_str = dt.replace("Z", "+00:00")
                 parsed = datetime.fromisoformat(clean_str)
                 if parsed.tzinfo is None:
                     parsed = parsed.replace(tzinfo=timezone.utc)
+                else:
+                    parsed = parsed.astimezone(timezone.utc)
                 return parsed
             except Exception:
                 return None
         return None
 
+    # Thu thập toàn bộ ghi chú thực địa (field_notes) của trường học + ghi chú độc lập khớp trường/điểm dừng
+    collected_notes = []
+    seen_note_ids = set()
+    if school:
+        for fn in (school.get("field_notes") or []):
+            if not isinstance(fn, dict) or fn.get("is_deleted"):
+                continue
+            nid = str(fn.get("id") or fn.get("_id") or "")
+            if nid and nid in seen_note_ids:
+                continue
+            if nid:
+                seen_note_ids.add(nid)
+            fn_copy = {k: v for k, v in fn.items() if k != "_id"}
+            if not fn_copy.get("id") and nid:
+                fn_copy["id"] = nid
+            c_dt = ensure_utc(fn_copy.get("created_at"))
+            if c_dt:
+                fn_copy["created_at"] = c_dt.isoformat()
+            u_dt = ensure_utc(fn_copy.get("updated_at"))
+            if u_dt:
+                fn_copy["updated_at"] = u_dt.isoformat()
+            collected_notes.append(fn_copy)
+
+    match_note_or = []
+    if school and school.get("id"):
+        match_note_or.append({"school_id": school.get("id")})
+    if wp.get("school_id"):
+        match_note_or.append({"school_id": wp.get("school_id")})
+    if wp.get("id"):
+        match_note_or.append({"waypoint_id": wp.get("id")})
+    if match_note_or:
+        standalone_docs = await db.field_notes.find({
+            "$or": match_note_or,
+            "is_deleted": {"$ne": True},
+        }).to_list(length=200)
+        for fn in standalone_docs:
+            nid = str(fn.get("id") or fn.get("_id") or "")
+            if nid and nid in seen_note_ids:
+                continue
+            if nid:
+                seen_note_ids.add(nid)
+            fn_copy = {k: v for k, v in fn.items() if k != "_id"}
+            if not fn_copy.get("id") and nid:
+                fn_copy["id"] = nid
+            c_dt = ensure_utc(fn_copy.get("created_at"))
+            if c_dt:
+                fn_copy["created_at"] = c_dt.isoformat()
+            u_dt = ensure_utc(fn_copy.get("updated_at"))
+            if u_dt:
+                fn_copy["updated_at"] = u_dt.isoformat()
+            collected_notes.append(fn_copy)
+
+    collected_notes.sort(
+        key=lambda x: str(x.get("created_at") or x.get("updated_at") or ""),
+        reverse=True,
+    )
+
     return WaypointDetailResponse(
         id=wp.get("id"),
         waypoint_id=wp.get("id"),
+        location_type=(school.get("location_type") if school else None) or wp.get("location_type"),
         description=school.get("description") if school else None,
         image_url=school.get("image_url") if school else None,
         website=school.get("website") if school else None,
@@ -282,6 +342,7 @@ async def get_waypoint_detail(
         total_tickets=school.get("total_tickets", 0) if school else 0,
         last_visited_at=ensure_utc(school.get("last_visited_at")) if school else None,
         notes=wp.get("notes") or (school.get("notes") if school else None),
+        field_notes=collected_notes,
         google_map_url=school.get("google_map_url") if school else wp.get("google_map_url"),
         created_at=ensure_utc(wp.get("created_at")),
         updated_at=ensure_utc(wp.get("updated_at"))
@@ -717,6 +778,18 @@ async def create_ticket(
     if not wp:
         raise HTTPException(status_code=404, detail="Không tìm thấy điểm dừng")
 
+    # Địa điểm khác / điểm dừng chân không áp dụng thu phiếu khảo sát
+    wp_loc_type = str(wp.get("location_type") or "").lower()
+    if wp.get("type") == "REST_STOP" or wp_loc_type == "other":
+        raise HTTPException(status_code=400, detail="Địa điểm khác không áp dụng thu phiếu khảo sát.")
+    if wp.get("school_id"):
+        sch_check = await db.schools.find_one(
+            {"$or": [{"id": wp.get("school_id")}, {"code": wp.get("school_id")}], "is_deleted": {"$ne": True}},
+            {"location_type": 1},
+        )
+        if sch_check and str(sch_check.get("location_type") or "").lower() == "other":
+            raise HTTPException(status_code=400, detail="Địa điểm khác không áp dụng thu phiếu khảo sát.")
+
     if not ticket_data.tickets_collected or ticket_data.tickets_collected < 1:
         raise HTTPException(status_code=400, detail="Số lượng phiếu khảo sát phải lớn hơn 0")
 
@@ -752,6 +825,46 @@ async def create_ticket(
     }
 
     col = db.campaign_waypoints if is_cw else db.waypoints
+    if resolved_source == "MANUAL_COUNT":
+        # Nếu đã có bản ghi MANUAL_COUNT ở điểm dừng này thì cập nhật lại (tránh tạo nhiều dòng trùng)
+        existing_tickets = list(wp.get("tickets") or [])
+        old_manual_total = sum(
+            int(t.get("tickets_collected") or 0)
+            for t in existing_tickets
+            if not t.get("is_deleted") and t.get("source") == "MANUAL_COUNT"
+        )
+        if old_manual_total > 0:
+            new_total = old_manual_total + int(ticket_data.tickets_collected)
+            updated_tickets = []
+            kept_primary = None
+            for t in existing_tickets:
+                if not t.get("is_deleted") and t.get("source") == "MANUAL_COUNT":
+                    if kept_primary is None:
+                        t_copy = dict(t)
+                        t_copy["tickets_collected"] = new_total
+                        t_copy["notes"] = None
+                        t_copy["collected_by_staff_id"] = staff_id
+                        t_copy["collected_by_staff_name"] = staff_name
+                        t_copy["collected_by_username"] = staff_username
+                        t_copy["updated_at"] = now
+                        kept_primary = t_copy
+                        updated_tickets.append(t_copy)
+                    else:
+                        t_del = dict(t)
+                        t_del["is_deleted"] = True
+                        t_del["updated_at"] = now
+                        updated_tickets.append(t_del)
+                else:
+                    updated_tickets.append(t)
+            await col.update_one(
+                {"id": waypoint_id},
+                {"$set": {"tickets": updated_tickets, "updated_at": now}}
+            )
+            if school_id and ticket_data.tickets_collected > 0:
+                await increment_school_tickets(db, school_id, int(ticket_data.tickets_collected))
+            res_doc = {**(kept_primary or ticket_doc), "is_current_waypoint": True, "is_current_campaign": True}
+            return TicketResponse.model_validate(res_doc)
+
     await col.update_one(
         {"id": waypoint_id},
         {"$push": {"tickets": ticket_doc}, "$set": {"updated_at": now}}
@@ -763,6 +876,122 @@ async def create_ticket(
 
     res_doc = {**ticket_doc, "is_current_waypoint": True, "is_current_campaign": True}
     return TicketResponse.model_validate(res_doc)
+
+
+@router.put("/{waypoint_id}/manual-tickets")
+async def upsert_manual_tickets(
+    waypoint_id: str,
+    payload: ManualTicketUpdate,
+    current_user: dict = Depends(get_current_user),
+):
+    """Thêm hoặc chỉnh sửa trực tiếp số lượng phiếu khảo sát nhập tay (1 bản ghi duy nhất mỗi điểm dừng)"""
+    db = get_database()
+    wp, is_cw = await find_any_point(db, waypoint_id)
+    if not wp:
+        raise HTTPException(status_code=404, detail="Không tìm thấy điểm dừng")
+
+    wp_loc_type = str(wp.get("location_type") or "").lower()
+    if wp.get("type") == "REST_STOP" or wp_loc_type == "other":
+        raise HTTPException(status_code=400, detail="Địa điểm khác không áp dụng thu phiếu khảo sát.")
+    if wp.get("school_id"):
+        sch_check = await db.schools.find_one(
+            {"$or": [{"id": wp.get("school_id")}, {"code": wp.get("school_id")}], "is_deleted": {"$ne": True}},
+            {"location_type": 1},
+        )
+        if sch_check and str(sch_check.get("location_type") or "").lower() == "other":
+            raise HTTPException(status_code=400, detail="Địa điểm khác không áp dụng thu phiếu khảo sát.")
+
+    trip_id = wp.get("trip_id")
+    if trip_id:
+        trip_doc = await db.admission_trips.find_one({"id": trip_id, "is_deleted": {"$ne": True}}, {"status": 1})
+        if trip_doc and str(trip_doc.get("status") or "").lower() == "completed":
+            raise HTTPException(status_code=400, detail="Chuyến đi đã hoàn thành, không thể chỉnh sửa số lượng phiếu.")
+
+    new_count = int(payload.tickets_collected)
+    if new_count < 0:
+        raise HTTPException(status_code=400, detail="Số lượng phiếu khảo sát không hợp lệ.")
+
+    now = datetime.now(timezone.utc)
+    staff_id = str(current_user.get("id") or "").strip() or None
+    staff_name = (current_user.get("full_name") or current_user.get("username") or "").strip() or None
+    staff_username = (current_user.get("username") or "").strip() or None
+    school_id = wp.get("school_id") or wp.get("id")
+
+    existing_tickets = list(wp.get("tickets") or [])
+    old_manual_total = sum(
+        int(t.get("tickets_collected") or 0)
+        for t in existing_tickets
+        if not t.get("is_deleted") and t.get("source") == "MANUAL_COUNT"
+    )
+
+    updated_tickets = []
+    active_manual_doc = None
+    for t in existing_tickets:
+        if not t.get("is_deleted") and t.get("source") == "MANUAL_COUNT":
+            if new_count > 0 and active_manual_doc is None:
+                t_copy = dict(t)
+                t_copy["tickets_collected"] = new_count
+                t_copy["notes"] = None
+                t_copy["collected_by_staff_id"] = staff_id
+                t_copy["collected_by_staff_name"] = staff_name
+                t_copy["collected_by_username"] = staff_username
+                t_copy["updated_at"] = now
+                active_manual_doc = t_copy
+                updated_tickets.append(t_copy)
+            else:
+                t_del = dict(t)
+                t_del["is_deleted"] = True
+                t_del["updated_at"] = now
+                updated_tickets.append(t_del)
+        else:
+            updated_tickets.append(t)
+
+    if new_count > 0 and active_manual_doc is None:
+        active_manual_doc = {
+            "id": str(uuid.uuid4()),
+            "waypoint_id": waypoint_id,
+            "school_id": school_id,
+            "trip_id": trip_id,
+            "campaign_id": wp.get("campaign_id"),
+            "visit_number": 1,
+            "tickets_collected": new_count,
+            "student_name": None,
+            "phone": None,
+            "grade": None,
+            "interested_majors": [],
+            "source": "MANUAL_COUNT",
+            "notes": None,
+            "collected_by_staff_id": staff_id,
+            "collected_by_staff_name": staff_name,
+            "collected_by_username": staff_username,
+            "collection_date": now,
+            "created_at": now,
+            "updated_at": now,
+            "is_deleted": False,
+        }
+        updated_tickets.append(active_manual_doc)
+
+    col = db.campaign_waypoints if is_cw else db.waypoints
+    await col.update_one(
+        {"id": waypoint_id},
+        {"$set": {"tickets": updated_tickets, "updated_at": now}}
+    )
+
+    delta = new_count - old_manual_total
+    if school_id and delta != 0:
+        if delta > 0:
+            await increment_school_tickets(db, school_id, delta)
+        else:
+            await decrement_school_tickets(db, school_id, -delta)
+
+    return {
+        "success": True,
+        "tickets_collected": new_count,
+        "delta": delta,
+        "ticket": TicketResponse.model_validate(
+            {**active_manual_doc, "is_current_waypoint": True, "is_current_campaign": True}
+        ) if active_manual_doc else None,
+    }
 
 
 @router.delete("/tickets/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -282,6 +282,8 @@ class TripService:
             sid = w.get("school_id")
             if sid and sid in school_map:
                 w["school"] = school_map[sid]
+                if school_map[sid].get("location_type"):
+                    w["location_type"] = school_map[sid].get("location_type")
             # Tính sẵn tổng số phiếu thu thập của waypoint để frontend có dữ liệu tức thì
             w["tickets_count"] = sum(
                 t.get("tickets_collected", 0)

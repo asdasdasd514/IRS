@@ -13,6 +13,7 @@ import {
   Plus,
   Layers,
   X,
+  Pencil,
 } from 'lucide-react';
 
 interface TicketTabProps {
@@ -61,26 +62,19 @@ export const TicketTab: React.FC<TicketTabProps> = ({
   contextMode = 'trip',
   canAddManualTickets = false,
   isAdmin = false,
-  currentUserId = '',
   onUpdate,
 }) => {
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [isEditingManual, setIsEditingManual] = useState(false);
   const [countInput, setCountInput] = useState('');
-  const [notesInput, setNotesInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const createMutation = useMutation({
-    mutationFn: (payload: { tickets_collected: number; notes?: string }) =>
-      ticketApi.create(waypointId, {
-        tickets_collected: payload.tickets_collected,
-        notes: payload.notes,
-        source: 'MANUAL_COUNT',
-      }),
+  const saveManualMutation = useMutation({
+    mutationFn: (ticketsCollected: number) =>
+      ticketApi.updateManualCount(waypointId, ticketsCollected),
     onSuccess: () => {
       setCountInput('');
-      setNotesInput('');
       setFormError(null);
-      setShowAddForm(false);
+      setIsEditingManual(false);
       onUpdate();
     },
     onError: (err: any) => {
@@ -98,18 +92,20 @@ export const TicketTab: React.FC<TicketTabProps> = ({
     },
   });
 
-  const handleSubmitManualCount = (e: React.FormEvent) => {
+  const handleSubmitManualCount = (e: React.FormEvent, allowZero: boolean) => {
     e.preventDefault();
     const parsed = parseInt(countInput.trim(), 10);
-    if (!Number.isFinite(parsed) || parsed < 1) {
-      setFormError('Vui lòng nhập số lượng phiếu hợp lệ (lớn hơn 0).');
+    const minAllowed = allowZero ? 0 : 1;
+    if (!Number.isFinite(parsed) || parsed < minAllowed) {
+      setFormError(
+        allowZero
+          ? 'Vui lòng nhập số lượng phiếu hợp lệ (từ 0 trở lên).'
+          : 'Vui lòng nhập số lượng phiếu hợp lệ (lớn hơn 0).'
+      );
       return;
     }
     setFormError(null);
-    createMutation.mutate({
-      tickets_collected: parsed,
-      notes: notesInput.trim() || undefined,
-    });
+    saveManualMutation.mutate(parsed);
   };
 
   // Phân tách phiếu của chuyến đi hiện tại vs toàn bộ lịch sử trường học (qua tất cả chiến dịch)
@@ -199,18 +195,7 @@ export const TicketTab: React.FC<TicketTabProps> = ({
     };
   }, [tickets, contextMode]);
 
-  const canDeleteTicket = (ticket: Ticket) => {
-    if (isAdmin && !readOnly) return true;
-    if (
-      canAddManualTickets &&
-      ticket.source === 'MANUAL_COUNT' &&
-      currentUserId &&
-      ticket.collected_by_staff_id === currentUserId
-    ) {
-      return true;
-    }
-    return false;
-  };
+  const canDeleteStudentTicket = Boolean(isAdmin && !readOnly);
 
   if (isLoading) {
     return (
@@ -228,6 +213,11 @@ export const TicketTab: React.FC<TicketTabProps> = ({
     (sum, t) => sum + Math.max(0, Number(t.tickets_collected || 0)),
     0
   );
+  const hasManualEntry = manualTotalCount > 0 && scopedManualTickets.length > 0;
+  const primaryManual = scopedManualTickets[0] || null;
+  const primaryManualDate = primaryManual
+    ? formatTicketDate((primaryManual as any).updated_at || primaryManual.collection_date || primaryManual.created_at)
+    : '';
 
   return (
     <div className="space-y-4 pb-4">
@@ -310,37 +300,23 @@ export const TicketTab: React.FC<TicketTabProps> = ({
         </div>
       )}
 
-      {/* 3. NÚT & FORM THÊM PHIẾU KHẢO SÁT (Chỉ hiện trong lúc triển khai chuyến đi) */}
-      {canAddManualTickets && (
+      {/* 3. THÊM / SỬA SỐ LƯỢNG PHIẾU KHẢO SÁT (Chỉ hiện trong chế độ triển khai chuyến đi) */}
+      {contextMode === 'trip' && (canAddManualTickets || hasManualEntry) && (
         <div className="bg-white border border-slate-200/90 rounded-[6px] p-3 shadow-2xs">
-          {!showAddForm ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-slate-600">
-                Nhập số lượng phiếu giấy thu được tại trường (các lần nhập sẽ tự động cộng dồn).
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAddForm(true);
-                  setFormError(null);
-                }}
-                className="px-3.5 py-2 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Thêm phiếu khảo sát</span>
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmitManualCount} className="space-y-3">
+          {isEditingManual ? (
+            <form
+              onSubmit={(e) => handleSubmitManualCount(e, hasManualEntry)}
+              className="space-y-3"
+            >
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold text-[#0f3b7d] uppercase tracking-wider flex items-center gap-1.5">
-                  <Plus className="w-3.5 h-3.5" />
-                  Thêm số lượng phiếu khảo sát
+                  {hasManualEntry ? <Pencil className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                  {hasManualEntry ? 'Sửa số lượng phiếu khảo sát' : 'Thêm phiếu khảo sát'}
                 </h4>
                 <button
                   type="button"
                   onClick={() => {
-                    setShowAddForm(false);
+                    setIsEditingManual(false);
                     setFormError(null);
                   }}
                   className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
@@ -355,119 +331,104 @@ export const TicketTab: React.FC<TicketTabProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Số lượng phiếu <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={countInput}
-                    onChange={(e) => setCountInput(e.target.value)}
-                    placeholder="VD: 150"
-                    className="w-full px-3 py-2 text-sm font-bold text-slate-900 border border-slate-300 rounded-[5px] focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15"
-                    autoFocus
-                    required
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Ghi chú (tùy chọn)
-                  </label>
-                  <input
-                    type="text"
-                    value={notesInput}
-                    onChange={(e) => setNotesInput(e.target.value)}
-                    placeholder="VD: Thu phiếu giấy khối 12 (10/11 lớp)"
-                    className="w-full px-3 py-2 text-xs text-slate-800 border border-slate-300 rounded-[5px] focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15"
-                  />
-                </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Số lượng phiếu <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={hasManualEntry ? 0 : 1}
+                  step={1}
+                  value={countInput}
+                  onChange={(e) => setCountInput(e.target.value)}
+                  placeholder="VD: 150"
+                  className="w-full px-3 py-2 text-sm font-bold text-slate-900 border border-slate-300 rounded-[5px] focus:outline-none focus:border-[#0f3b7d] focus:ring-2 focus:ring-blue-500/15"
+                  autoFocus
+                  required
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    setShowAddForm(false);
+                    setIsEditingManual(false);
                     setFormError(null);
                   }}
-                  disabled={createMutation.isPending}
+                  disabled={saveManualMutation.isPending}
                   className="px-3 py-1.5 rounded-[5px] border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  disabled={createMutation.isPending}
+                  disabled={saveManualMutation.isPending}
                   className="px-4 py-1.5 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs transition cursor-pointer"
                 >
-                  {createMutation.isPending ? 'Đang lưu...' : 'Lưu & Cộng dồn'}
+                  {saveManualMutation.isPending ? 'Đang lưu...' : 'Lưu'}
                 </button>
               </div>
             </form>
-          )}
-        </div>
-      )}
-
-      {/* 4. CÁC LẦN NHẬP SỐ LƯỢNG PHIẾU (Chỉ hiện trong chế độ triển khai chuyến đi, không làm rối trang Địa điểm) */}
-      {contextMode === 'trip' && scopedManualTickets.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-            <span>Phiếu nhập số lượng trong chuyến đi ({scopedManualTickets.length} lần)</span>
-            <span className="text-[#0f3b7d]">+{manualTotalCount} phiếu</span>
-          </div>
-          <div className="space-y-1.5">
-            {scopedManualTickets.map((ticket) => {
-              const formattedDate = formatTicketDate(ticket.collection_date || ticket.created_at);
-              return (
-                <div
-                  key={ticket.id}
-                  className="bg-blue-50/40 border border-blue-200/70 rounded-[5px] px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2 py-0.5 rounded bg-[#0f3b7d] text-white font-extrabold text-[11px]">
-                        +{ticket.tickets_collected || 0} phiếu
-                      </span>
-                      {ticket.notes && (
-                        <span className="text-slate-700 font-medium truncate">{ticket.notes}</span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2.5 text-[10.5px] text-slate-500 mt-1 flex-wrap">
-                      <span>
-                        Người nhập:{' '}
-                        <strong className="text-slate-700">
-                          {ticket.collected_by_staff_name || 'Cán bộ tuyển sinh'}
-                        </strong>
-                      </span>
-                      {formattedDate && (
-                        <span className="flex items-center gap-1 text-slate-400">
-                          <Calendar className="w-3 h-3" />
-                          {formattedDate}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {canDeleteTicket(ticket) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`Xác nhận xóa lần nhập +${ticket.tickets_collected} phiếu này?`)) {
-                          deleteMutation.mutate(ticket.id);
-                        }
-                      }}
-                      title="Xóa lần nhập này"
-                      className="text-slate-400 hover:text-red-600 p-1 hover:bg-red-50 rounded transition shrink-0 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+          ) : hasManualEntry ? (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                    Phiếu giấy đã nhập:
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#0f3b7d] text-white font-extrabold text-[11px]">
+                    {manualTotalCount} phiếu
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 text-[10.5px] text-slate-500 mt-1 flex-wrap">
+                  <span>
+                    Người nhập:{' '}
+                    <strong className="text-slate-700">
+                      {primaryManual?.collected_by_staff_name || 'Cán bộ tuyển sinh'}
+                    </strong>
+                  </span>
+                  {primaryManualDate && (
+                    <span className="flex items-center gap-1 text-slate-400">
+                      <Calendar className="w-3 h-3" />
+                      {primaryManualDate}
+                    </span>
                   )}
                 </div>
-              );
-            })}
-          </div>
+              </div>
+              {canAddManualTickets && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCountInput(String(manualTotalCount));
+                    setFormError(null);
+                    setIsEditingManual(true);
+                  }}
+                  className="px-3 py-1.5 rounded-[5px] bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 text-xs font-bold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Sửa</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-700">
+                Nhập số lượng phiếu khảo sát
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCountInput('');
+                  setFormError(null);
+                  setIsEditingManual(true);
+                }}
+                className="px-3.5 py-2 rounded-[5px] bg-[#0f3b7d] hover:bg-[#0c2f64] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Thêm phiếu khảo sát</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -580,7 +541,7 @@ export const TicketTab: React.FC<TicketTabProps> = ({
                     </div>
                   </div>
 
-                  {canDeleteTicket(ticket) && (
+                  {canDeleteStudentTicket && (
                     <button
                       onClick={() => {
                         if (window.confirm(`Xác nhận xóa phiếu của "${studentDisplayName}"?`)) {
