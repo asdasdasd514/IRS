@@ -1056,6 +1056,23 @@ export function StaffCampaignsPage() {
                                 <p className="text-[10px] text-slate-500 truncate mt-0.5">
                                   {camp.start_point.address || 'Điểm tập kết đoàn công tác'}
                                 </p>
+                                {camp.start_point.assigned_staff && camp.start_point.assigned_staff.length > 0 && (
+                                  <div className="flex items-center gap-1 mt-1 text-[10px] text-slate-600 flex-wrap">
+                                    <span className="text-slate-400">Phụ trách:</span>
+                                    {camp.start_point.assigned_staff.map((st: any, sIdx: number) => (
+                                      <span
+                                        key={sIdx}
+                                        className={`px-1 py-0.2 rounded text-[9px] font-medium ${
+                                          (st.id && st.id === activeStaff?.id) || st.name === activeStaff?.full_name
+                                            ? 'bg-amber-200 text-amber-900 font-bold'
+                                            : 'bg-slate-200/70 text-slate-700'
+                                        }`}
+                                      >
+                                        {st.name}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           )}

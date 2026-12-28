@@ -14,6 +14,7 @@ interface WaypointInfoModalProps {
   waypoint: Waypoint | null;
   isOpen: boolean;
   readOnly?: boolean;
+  contextMode?: 'trip' | 'school';
   onClose: () => void;
   onEditSchool?: (schoolId: string) => void;
 }
@@ -24,6 +25,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
   waypoint,
   isOpen,
   readOnly = false,
+  contextMode = 'trip',
   onClose,
   onEditSchool,
 }) => {
@@ -32,6 +34,8 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
   const user = useAppStore((state) => state.user);
   const isAdmin = Boolean(user?.is_admin || user?.role === 'admin');
   const effectiveReadOnly = readOnly || !isAdmin;
+  // Khi đang triển khai chuyến đi (chưa hoàn thành), cả CTV lẫn Admin đều có thể nhập bổ sung số lượng phiếu khảo sát
+  const canAddManualTickets = contextMode === 'trip' && !readOnly;
 
   // Quán ăn / điểm dừng chân không hiển thị modal này
   const isRestStop = waypoint?.type === 'REST_STOP';
@@ -65,7 +69,19 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ['visit-logs', waypoint.id] });
       queryClient.invalidateQueries({ queryKey: ['tickets', waypoint.id] });
     }
+    queryClient.invalidateQueries({ queryKey: ['trip'] });
+    queryClient.invalidateQueries({ queryKey: ['trips'] });
+    queryClient.invalidateQueries({ queryKey: ['reports'] });
+    queryClient.invalidateQueries({ queryKey: ['schools'] });
   };
+
+  const tabTicketCount = React.useMemo(() => {
+    const scoped =
+      contextMode === 'trip'
+        ? tickets.filter((t) => t.is_current_waypoint !== false)
+        : tickets;
+    return scoped.reduce((sum, t) => sum + Math.max(0, Number(t.tickets_collected || 1)), 0);
+  }, [tickets, contextMode]);
 
   // Chỉ SCHOOL (không phải Địa điểm khác) mới có tab Phiếu
   const isOtherLocation = Boolean((waypoint as any)?.location_type === 'other');
@@ -192,7 +208,7 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              🎫 Phiếu ({tickets.length})
+              🎫 Phiếu ({tabTicketCount})
             </button>
           )}
         </div>
@@ -223,6 +239,10 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
               tickets={tickets}
               isLoading={ticketsLoading}
               readOnly={effectiveReadOnly}
+              contextMode={contextMode}
+              canAddManualTickets={canAddManualTickets}
+              isAdmin={isAdmin}
+              currentUserId={user?.id ? String(user.id) : ''}
               onUpdate={invalidateAll}
             />
           )}

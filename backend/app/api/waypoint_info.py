@@ -555,25 +555,47 @@ async def get_tickets(
     waypoint_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Lấy danh sách phiếu thu của điểm dừng và lịch sử phiếu của trường học từ trước tới nay"""
+    """Lấy danh sách phiếu thu của điểm dừng và lịch sử phiếu của trường học từ trước tới nay (gắn rõ chuyến đi / chiến dịch)"""
     db = get_database()
-    wp, _ = await find_any_point(db, waypoint_id)
+    wp, is_cw = await find_any_point(db, waypoint_id)
     if not wp:
         raise HTTPException(status_code=404, detail="Không tìm thấy điểm dừng")
 
     school_id = wp.get("school_id")
+    current_trip_id = wp.get("trip_id") if is_cw else None
+    current_camp_id = wp.get("campaign_id") if is_cw else None
     tickets = []
     seen_ids = set()
 
-    def _add_ticket(t: dict):
+    def _add_ticket(
+        t: dict,
+        *,
+        t_trip_id: Optional[str] = None,
+        t_camp_id: Optional[str] = None,
+        is_curr_wp: bool = False,
+    ):
         t_id = t.get("id")
         if not t.get("is_deleted") and t_id not in seen_ids:
             seen_ids.add(t_id)
-            tickets.append(t)
+            t_copy = dict(t)
+            resolved_tid = t_copy.get("trip_id") or t_trip_id
+            resolved_cid = t_copy.get("campaign_id") or t_camp_id
+            t_copy["trip_id"] = resolved_tid
+            t_copy["campaign_id"] = resolved_cid
+            t_copy["is_current_waypoint"] = bool(is_curr_wp)
+            t_copy["is_current_campaign"] = bool(
+                is_curr_wp or (current_camp_id and resolved_cid and str(resolved_cid) == str(current_camp_id))
+            )
+            tickets.append(t_copy)
 
     # 1. Phiếu của điểm dừng hiện tại
     for t in wp.get("tickets", []):
-        _add_ticket(t)
+        _add_ticket(
+            t,
+            t_trip_id=wp.get("trip_id"),
+            t_camp_id=wp.get("campaign_id"),
+            is_curr_wp=True,
+        )
 
     # 2. Phiếu thu từ các chuyến đi / đợt tiếp cận khác của cùng trường này (campaign_waypoints + waypoints)
     if school_id:
@@ -588,8 +610,15 @@ async def get_tickets(
             "is_deleted": {"$ne": True}
         }).to_list(length=200)
         for r_wp in related_cw + related_wp:
+            r_tid = r_wp.get("trip_id")
+            r_cid = r_wp.get("campaign_id")
             for t in r_wp.get("tickets", []):
-                _add_ticket(t)
+                _add_ticket(
+                    t,
+                    t_trip_id=r_tid,
+                    t_camp_id=r_cid,
+                    is_curr_wp=False,
+                )
 
     # 3. Phiếu lưu ở cấp chiến dịch (campaigns.tickets) khớp waypoint_id hoặc school_id
     match_ids = [x for x in {waypoint_id, school_id} if x]
@@ -600,11 +629,46 @@ async def get_tickets(
                 {"tickets.waypoint_id": {"$in": match_ids}},
                 {"tickets.school_id": {"$in": match_ids}},
             ]
-        }, {"tickets": 1}).to_list(length=200)
+        }, {"id": 1, "_id": 1, "name": 1, "deployed_trip_id": 1, "tickets": 1}).to_list(length=200)
         for c in camps_with_tickets:
+            c_id = c.get("id") or str(c.get("_id"))
+            c_tid = c.get("deployed_trip_id")
             for t in c.get("tickets", []):
                 if t.get("waypoint_id") in match_ids or t.get("school_id") in match_ids:
-                    _add_ticket(t)
+                    _add_ticket(
+                        t,
+                        t_trip_id=t.get("trip_id") or c_tid,
+                        t_camp_id=c_id,
+                        is_curr_wp=bool(
+                            is_cw and (
+                                (t.get("waypoint_id") == waypoint_id)
+                                or (current_camp_id and str(c_id) == str(current_camp_id))
+                            )
+                        ),
+                    )
+
+    # Batch-lookup tên chuyến đi và tên chiến dịch để hiển thị rõ theo từng chiến dịch
+    ref_tids = list({str(t["trip_id"]) for t in tickets if t.get("trip_id")})
+    ref_cids = list({str(t["campaign_id"]) for t in tickets if t.get("campaign_id")})
+    trip_meta = {}
+    if ref_tids:
+        t_docs = await db.admission_trips.find(
+            {"id": {"$in": ref_tids}},
+            {"id": 1, "name": 1, "trip_code": 1, "campaign_id": 1}
+        ).to_list(length=500)
+        for td in t_docs:
+            trip_meta[str(td["id"])] = td
+            if td.get("campaign_id") and str(td["campaign_id"]) not in ref_cids:
+                ref_cids.append(str(td["campaign_id"]))
+
+    camp_meta = {}
+    if ref_cids:
+        c_docs = await db.campaigns.find(
+            {"id": {"$in": ref_cids}},
+            {"id": 1, "name": 1}
+        ).to_list(length=500)
+        for cd in c_docs:
+            camp_meta[str(cd["id"])] = cd.get("name") or "Chiến dịch tuyển sinh"
 
     def _parse_ticket_dt(val) -> datetime:
         if not val:
@@ -623,6 +687,16 @@ async def get_tickets(
     normalized = []
     for t in tickets:
         t_copy = dict(t)
+        tid_str = str(t_copy.get("trip_id") or "")
+        if tid_str and tid_str in trip_meta:
+            t_copy["trip_name"] = trip_meta[tid_str].get("name") or trip_meta[tid_str].get("trip_code")
+            if not t_copy.get("campaign_id") and trip_meta[tid_str].get("campaign_id"):
+                t_copy["campaign_id"] = trip_meta[tid_str]["campaign_id"]
+        cid_str = str(t_copy.get("campaign_id") or "")
+        if cid_str and cid_str in camp_meta:
+            t_copy["campaign_name"] = camp_meta[cid_str]
+        if current_camp_id and cid_str == str(current_camp_id):
+            t_copy["is_current_campaign"] = True
         if t_copy.get("collection_date"):
             t_copy["collection_date"] = _parse_ticket_dt(t_copy["collection_date"])
         if t_copy.get("created_at"):
@@ -637,20 +711,41 @@ async def create_ticket(
     ticket_data: TicketCreate,
     current_user: dict = Depends(get_current_user),
 ):
-    """Thêm phiếu thu mới vào điểm dừng ($push)"""
+    """Thêm phiếu thu mới (nhập số lượng phiếu khảo sát) vào điểm dừng ($push)"""
     db = get_database()
     wp, is_cw = await find_any_point(db, waypoint_id)
     if not wp:
         raise HTTPException(status_code=404, detail="Không tìm thấy điểm dừng")
 
+    if not ticket_data.tickets_collected or ticket_data.tickets_collected < 1:
+        raise HTTPException(status_code=400, detail="Số lượng phiếu khảo sát phải lớn hơn 0")
+
     now = datetime.now(timezone.utc)
     ticket_id = str(uuid.uuid4())
+    has_student_info = bool((ticket_data.student_name or "").strip() or (ticket_data.phone or "").strip())
+    resolved_source = (ticket_data.source or "").strip() or ("QR_ONLINE" if has_student_info else "MANUAL_COUNT")
+    staff_id = str(current_user.get("id") or "").strip() or None
+    staff_name = (current_user.get("full_name") or current_user.get("username") or "").strip() or None
+    staff_username = (current_user.get("username") or "").strip() or None
+
+    school_id = wp.get("school_id") or wp.get("id")
     ticket_doc = {
         "id": ticket_id,
         "waypoint_id": waypoint_id,
-        "visit_number": ticket_data.visit_number,
-        "tickets_collected": ticket_data.tickets_collected,
-        "notes": ticket_data.notes,
+        "school_id": school_id,
+        "trip_id": wp.get("trip_id"),
+        "campaign_id": wp.get("campaign_id"),
+        "visit_number": ticket_data.visit_number or 1,
+        "tickets_collected": int(ticket_data.tickets_collected),
+        "student_name": (ticket_data.student_name or "").strip() or None,
+        "phone": (ticket_data.phone or "").strip() or None,
+        "grade": (ticket_data.grade or "").strip() or None,
+        "interested_majors": ticket_data.interested_majors or [],
+        "source": resolved_source,
+        "notes": (ticket_data.notes or "").strip() or None,
+        "collected_by_staff_id": staff_id,
+        "collected_by_staff_name": staff_name,
+        "collected_by_username": staff_username,
         "collection_date": now,
         "created_at": now,
         "is_deleted": False
@@ -663,20 +758,20 @@ async def create_ticket(
     )
 
     # Giải pháp 1 (Counter Cache): Tăng tổng số phiếu tuyển sinh đã thu thập của trường
-    school_id = wp.get("school_id")
     if school_id and ticket_data.tickets_collected > 0:
-        await increment_school_tickets(db, school_id, ticket_data.tickets_collected)
+        await increment_school_tickets(db, school_id, int(ticket_data.tickets_collected))
 
-    return TicketResponse.model_validate(ticket_doc)
+    res_doc = {**ticket_doc, "is_current_waypoint": True, "is_current_campaign": True}
+    return TicketResponse.model_validate(res_doc)
 
 
 @router.delete("/tickets/{ticket_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_ticket(ticket_id: str, current_admin: dict = Depends(get_current_admin_user)):
-    """Xóa mềm phiếu thu"""
+async def delete_ticket(ticket_id: str, current_user: dict = Depends(get_current_user)):
+    """Xóa mềm phiếu thu (Admin có thể xóa mọi phiếu; CTV có thể xóa phiếu nhập số lượng do chính mình tạo)"""
     db = get_database()
     now = datetime.now(timezone.utc)
 
-    # Lấy thông tin phiếu và trường trước khi xóa để giảm Counter Cache
+    # Lấy thông tin phiếu và trường trước khi xóa để kiểm tra quyền và giảm Counter Cache
     ticket_to_delete = None
     school_id = None
     wp = await db.campaign_waypoints.find_one({"tickets.id": ticket_id})
@@ -696,6 +791,19 @@ async def delete_ticket(ticket_id: str, current_admin: dict = Depends(get_curren
                     ticket_to_delete = t
                     school_id = t.get("school_id")
                     break
+
+    is_admin = bool(current_user.get("is_admin") or current_user.get("role") == "admin")
+    if not is_admin:
+        is_own_manual = (
+            ticket_to_delete is not None
+            and ticket_to_delete.get("source") == "MANUAL_COUNT"
+            and ticket_to_delete.get("collected_by_staff_id") == current_user.get("id")
+        )
+        if not is_own_manual:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn chỉ có quyền xóa phiếu nhập số lượng do chính mình tạo",
+            )
 
     res = await db.campaign_waypoints.update_one(
         {"tickets.id": ticket_id},

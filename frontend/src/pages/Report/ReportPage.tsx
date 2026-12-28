@@ -161,6 +161,149 @@ export const ReportPage: React.FC = () => {
     );
   };
 
+  // Trích xuất danh sách học sinh đăng ký rõ ràng (có tên hoặc SĐT, loại trừ phiếu nhập số lượng MANUAL_COUNT)
+  const extractRegisteredStudentsFromSchools = (schoolsData: any[] = []) => {
+    const list: any[] = [];
+    const seen = new Set<string>();
+    (schoolsData || []).forEach((sch: any) => {
+      const schName = sch?.name || 'Điểm trường';
+      (sch?.tickets || []).forEach((t: any) => {
+        if (!t || t.is_deleted || t.source === 'MANUAL_COUNT') return;
+        const hasName = Boolean(t.student_name && String(t.student_name).trim());
+        const hasPhone = Boolean(t.phone && String(t.phone).trim());
+        if (!hasName && !hasPhone) return;
+        const tid = String(t.id || '');
+        if (tid && seen.has(tid)) return;
+        if (tid) seen.add(tid);
+        list.push({
+          id: tid || `${schName}-${list.length}`,
+          student_name: String(t.student_name || 'Khuyết danh').trim(),
+          phone: String(t.phone || '').trim(),
+          grade: String(t.grade || '').trim(),
+          interested_majors: Array.isArray(t.interested_majors) ? t.interested_majors : [],
+          school_name: schName,
+          collected_by_staff_name: t.collected_by_staff_name || null,
+          source: t.source || 'QR_ONLINE',
+          created_at: t.created_at || t.collection_date || '',
+        });
+      });
+    });
+    return list;
+  };
+
+  const renderRegisteredStudentsSection = (students: any[] = [], heading: string) => {
+    const safeList = Array.isArray(students) ? students : [];
+    const getSourceLabel = (src?: string) =>
+      src === 'QR_ONLINE'
+        ? 'QR Online'
+        : src === 'PAPER_SCAN'
+        ? 'Scan phiếu'
+        : src === 'GOOGLE_FORM_API' || src === 'GOOGLE_FORM_WEBHOOK'
+        ? 'Google Form'
+        : src === 'GOOGLE_SHEET_IMPORT'
+        ? 'Google Sheet'
+        : src || 'Khảo sát';
+
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide min-w-0">
+            {heading}
+          </h3>
+          <span className="text-[11px] text-emerald-700 font-bold whitespace-nowrap shrink-0">
+            ({safeList.length} học sinh)
+          </span>
+        </div>
+
+        {safeList.length === 0 ? (
+          <div className="p-4 text-center text-xs text-slate-400 bg-slate-50/60 border border-dashed border-slate-200 rounded-[5px]">
+            Chưa có học sinh đăng ký chi tiết (tên, SĐT) trong phạm vi báo cáo này.
+          </div>
+        ) : (
+          <>
+            <MobileAccordionList
+              items={safeList}
+              getKey={(st: any, idx: number) => st.id || idx}
+              renderSummary={(st: any) => ({
+                title: st.student_name || 'Khuyết danh',
+                subtitle: `${st.phone || 'Chưa có SĐT'} • ${st.school_name || ''}`,
+                badge: (
+                  <span className="inline-block px-2 py-0.5 rounded-[4px] bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
+                    {getSourceLabel(st.source)}
+                  </span>
+                ),
+              })}
+              renderDetails={(st: any) => (
+                <div className="space-y-1 text-xs">
+                  {st.grade && (
+                    <div>
+                      <span className="text-slate-500">Lớp:</span> <strong>{st.grade}</strong>
+                    </div>
+                  )}
+                  {Array.isArray(st.interested_majors) && st.interested_majors.length > 0 && (
+                    <div>
+                      <span className="text-slate-500">Ngành quan tâm:</span>{' '}
+                      <span className="text-emerald-800 font-medium">{st.interested_majors.join(', ')}</span>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-slate-500">CTV thu:</span>{' '}
+                    <strong>{st.collected_by_staff_name || 'Chưa gắn CTV'}</strong>
+                  </div>
+                  {st.created_at && (
+                    <div>
+                      <span className="text-slate-500">Thời gian:</span> {formatDateTime(st.created_at)}
+                    </div>
+                  )}
+                </div>
+              )}
+            />
+            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-[5px]">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-left">
+                    <th className="py-2.5 px-3 text-center w-12">STT</th>
+                    <th className="py-2.5 px-3">Họ và Tên Học Sinh</th>
+                    <th className="py-2.5 px-3 w-32">Số Điện Thoại</th>
+                    <th className="py-2.5 px-3 w-20">Lớp</th>
+                    <th className="py-2.5 px-3">Ngành Quan Tâm</th>
+                    <th className="py-2.5 px-3">Điểm Trường</th>
+                    <th className="py-2.5 px-3 w-36">CTV Thu</th>
+                    <th className="py-2.5 px-3 w-28">Nguồn</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {safeList.map((st: any, idx: number) => (
+                    <tr key={st.id || idx} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-2 px-3 text-center text-slate-400 font-bold">{idx + 1}</td>
+                      <td className="py-2 px-3 font-bold text-slate-900">{st.student_name || 'Khuyết danh'}</td>
+                      <td className="py-2 px-3 font-mono font-semibold text-[#0f3b7d]">{st.phone || '—'}</td>
+                      <td className="py-2 px-3 text-slate-600">{st.grade || '—'}</td>
+                      <td className="py-2 px-3 text-emerald-800 font-medium">
+                        {Array.isArray(st.interested_majors) && st.interested_majors.length > 0
+                          ? st.interested_majors.join(', ')
+                          : '—'}
+                      </td>
+                      <td className="py-2 px-3 text-slate-700">{st.school_name || '—'}</td>
+                      <td className="py-2 px-3 text-slate-700 font-medium">
+                        {st.collected_by_staff_name || <span className="text-slate-400 italic">Chưa gắn CTV</span>}
+                      </td>
+                      <td className="py-2 px-3">
+                        <span className="inline-block px-2 py-0.5 rounded bg-purple-50 text-purple-700 text-[10px] font-semibold border border-purple-100">
+                          {getSourceLabel(st.source)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
   // Định dạng điểm xuất phát (100% dữ liệu động từ API/Database)
   const formatStartPoint = (point?: any) => {
     if (!point) return 'Chưa cập nhật';
@@ -426,12 +569,12 @@ export const ReportPage: React.FC = () => {
             </ul>
           </div>
 
-          {/* 2. Kết Quả Thực Hiện (3 Thẻ Chỉ Số Cốt Lõi) */}
+          {/* 2. Kết Quả Thực Hiện (4 Thẻ Chỉ Số Cốt Lõi) */}
           <div className="space-y-2">
             <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
               2. KẾT QUẢ THỰC HIỆN
             </h3>
-            <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3.5">
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 text-center">
                 <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5 sm:mb-1 truncate">
                   Quy Mô
@@ -454,11 +597,21 @@ export const ReportPage: React.FC = () => {
 
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 text-center">
                 <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5 sm:mb-1 truncate">
-                  Phiếu Thu
+                  Tổng Phiếu Thu
                 </span>
                 <p className="text-base sm:text-2xl font-black text-purple-700">
                   {campaignSummary.total_tickets}{' '}
                   <span className="block sm:inline text-[11px] sm:text-xs font-medium text-slate-600">phiếu</span>
+                </p>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 text-center">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5 sm:mb-1 truncate">
+                  Học Sinh Đăng Ký
+                </span>
+                <p className="text-base sm:text-2xl font-black text-teal-700">
+                  {campaignSummary.total_registered_students ?? (campaignSummary.registered_students?.length || 0)}{' '}
+                  <span className="block sm:inline text-[11px] sm:text-xs font-medium text-slate-600">học sinh</span>
                 </p>
               </div>
             </div>
@@ -694,7 +847,13 @@ export const ReportPage: React.FC = () => {
           {/* BẢNG 3: TỔNG THU TỪNG NGƯỜI */}
           {renderStaffTicketStatsSection(
             campaignSummary.staff_ticket_stats,
-            '3. Tổng Thu Từng Người'
+            '5. Tổng Thu Từng Người'
+          )}
+
+          {/* BẢNG 4: DANH SÁCH HỌC SINH ĐĂNG KÝ (chỉ phiếu rõ ràng tên, SĐT thuộc chiến dịch này) */}
+          {renderRegisteredStudentsSection(
+            campaignSummary.registered_students || [],
+            '6. Danh Sách Học Sinh Đăng Ký'
           )}
         </div>
       )}
@@ -774,11 +933,14 @@ export const ReportPage: React.FC = () => {
               </div>
 
               {/* 2. Kết Quả Thực Hiện (KPIs Căn Đều) */}
+              {(() => {
+                const roundRegisteredStudents = extractRegisteredStudentsFromSchools(currentReport.schools_data || []);
+                return (
               <div className="space-y-2">
                 <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide">
                   2. KẾT QUẢ THỰC HIỆN
                 </h3>
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 flex items-center gap-2.5 sm:gap-3">
                     <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-blue-100 text-[#0f3b7d] flex items-center justify-center shrink-0">
                       <School className="w-4 h-4 sm:w-5 sm:h-5 text-[#0f3b7d]" />
@@ -797,14 +959,28 @@ export const ReportPage: React.FC = () => {
                       <span className="text-base sm:text-lg">🎫</span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase block truncate">Phiếu thu được</span>
+                      <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase block truncate">Tổng phiếu thu</span>
                       <p className="text-base sm:text-xl font-black text-purple-700">
                         {currentReport.total_tickets} <span className="text-[11px] sm:text-xs font-medium text-slate-500">phiếu</span>
                       </p>
                     </div>
                   </div>
+
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 flex items-center gap-2.5 sm:gap-3">
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <span className="text-base sm:text-lg">🎓</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase block truncate">Học sinh đăng ký</span>
+                      <p className="text-base sm:text-xl font-black text-emerald-700">
+                        {roundRegisteredStudents.length} <span className="text-[11px] sm:text-xs font-medium text-slate-500">học sinh</span>
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </div>
+                );
+              })()}
 
               {/* 3. Bảng Kết Quả Thực Địa Các Điểm Trường Căn Gióng Chuẩn Cột */}
               <div className="space-y-2">
@@ -925,13 +1101,21 @@ export const ReportPage: React.FC = () => {
                 '4. Tổng Thu Từng Người'
               )}
 
-              {/* 5. GHI CHÚ THỰC ĐỊA TRONG CHUYẾN ĐI (Chỉ hiển thị nếu có ghi chú tạo trong chuyến đi) */}
+              {/* 5. DANH SÁCH HỌC SINH ĐĂNG KÝ (chỉ phiếu rõ ràng tên, SĐT của đúng chuyến đi này) */}
+              {renderRegisteredStudentsSection(
+                extractRegisteredStudentsFromSchools(currentReport.schools_data || []),
+                Array.isArray(currentReport.staff_ticket_stats) && currentReport.staff_ticket_stats.length > 0
+                  ? '5. Danh Sách Học Sinh Đăng Ký'
+                  : '4. Danh Sách Học Sinh Đăng Ký'
+              )}
+
+              {/* 6. GHI CHÚ THỰC ĐỊA TRONG CHUYẾN ĐI (Chỉ hiển thị nếu có ghi chú tạo trong chuyến đi) */}
               {Array.isArray(currentReport.field_notes) && currentReport.field_notes.length > 0 && (
                 <div className="space-y-3">
                   <h2 className="text-sm font-extrabold text-slate-800 uppercase tracking-wide">
                     {Array.isArray(currentReport.staff_ticket_stats) && currentReport.staff_ticket_stats.length > 0
-                      ? '5. Ghi Chú Thực Địa Trong Chuyến Đi'
-                      : '4. Ghi Chú Thực Địa Trong Chuyến Đi'}
+                      ? '6. Ghi Chú Thực Địa Trong Chuyến Đi'
+                      : '5. Ghi Chú Thực Địa Trong Chuyến Đi'}
                   </h2>
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-[5px] bg-slate-50/40">
                     {currentReport.field_notes.map((fn: any, idx: number) => (

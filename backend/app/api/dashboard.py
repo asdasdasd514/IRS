@@ -142,11 +142,12 @@ async def get_dashboard_stats(
                             seen_dash_ticket_ids.add(tid)
                         extracted_tickets.append(t)
 
+        extracted_tickets_total = sum(max(1, int(t.get("tickets_collected") or 1)) for t in extracted_tickets)
         if clean_cid:
-            total_surveys_count = len(extracted_tickets)
+            total_surveys_count = extracted_tickets_total
         else:
             total_tickets_on_schools = sum((s.get("total_tickets") or 0) for s in schools)
-            total_surveys_count = max(len(extracted_tickets), total_tickets_on_schools)
+            total_surveys_count = max(extracted_tickets_total, total_tickets_on_schools)
 
         # 5. Đoàn xe & Chiến dịch (loại bỏ các bản ghi clone nội bộ is_allocation_instance khỏi bộ đếm & danh sách hiển thị)
         visible_campaigns = [c for c in campaigns if not c.get("is_allocation_instance")]
@@ -259,7 +260,7 @@ async def get_dashboard_stats(
                     p_key = dt_vn.strftime("%Y-%m")
                 else:
                     p_key = dt_vn.strftime("%Y-%m-%d")
-                period_counts[p_key] = period_counts.get(p_key, 0) + 1
+                period_counts[p_key] = period_counts.get(p_key, 0) + max(1, int(t.get("tickets_collected") or 1))
 
             limit_n = 7 if p_mode == "day" else (12 if p_mode == "month" else 5)
             cum_total = 0

@@ -17,10 +17,12 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { tripApi } from '../../services/api';
+import { useAppStore } from '../../store/useAppStore';
 
 export const TripQrPage: React.FC = () => {
   const { tripId } = useParams<{ tripId: string }>();
   const navigate = useNavigate();
+  const user = useAppStore((state) => state.user);
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const qrRef = useRef<HTMLDivElement>(null);
@@ -55,8 +57,9 @@ export const TripQrPage: React.FC = () => {
     return nextUnvisited || schoolWaypoints[0];
   }, [schoolWaypoints, selectedSchoolId]);
 
-  // Lấy ID cán bộ đang đăng nhập để gắn vào link/QR thu phiếu tính công
+  // Lấy ID cán bộ đang đăng nhập để gắn vào mã QR & link form thu phiếu
   const currentStaffId = useMemo(() => {
+    if (user?.id) return String(user.id);
     try {
       const raw = localStorage.getItem('user');
       if (!raw) return '';
@@ -65,19 +68,18 @@ export const TripQrPage: React.FC = () => {
     } catch {
       return '';
     }
-  }, []);
+  }, [user?.id]);
 
-  // Link QR chung cho học sinh tự quét (không gắn staff_id -> ghi nhận "Học sinh quét")
-  const publicQrUrl = useMemo(() => {
+  const baseSurveyUrl = useMemo(() => {
     if (!tripId || !activeSchool?.id) return '';
     return `${window.location.origin}/survey/${tripId}/${activeSchool.id}`;
   }, [tripId, activeSchool]);
 
-  // Link mở form trên máy Staff đang đăng nhập (gắn staff_id -> cộng công cho Staff đó)
+  // Link QR & mở form đều tự động gắn staff_id của CTV đang đăng nhập (không tính chung)
   const staffFormUrl = useMemo(() => {
-    if (!publicQrUrl) return '';
-    return currentStaffId ? `${publicQrUrl}?staff_id=${encodeURIComponent(currentStaffId)}` : publicQrUrl;
-  }, [publicQrUrl, currentStaffId]);
+    if (!baseSurveyUrl) return '';
+    return currentStaffId ? `${baseSurveyUrl}?staff_id=${encodeURIComponent(currentStaffId)}` : baseSurveyUrl;
+  }, [baseSurveyUrl, currentStaffId]);
 
   // Xử lý tải xuống mã QR (DUY NHẤT 1 NÚT TẢI XUỐNG theo yêu cầu)
   const handleDownloadQr = () => {
@@ -273,7 +275,7 @@ export const TripQrPage: React.FC = () => {
               <div className="bg-white p-3 sm:p-6 rounded-[5px] border-2 border-slate-200 shadow-md inline-block max-w-full [&_canvas]:!w-[220px] [&_canvas]:!h-[220px] sm:[&_canvas]:!w-[300px] sm:[&_canvas]:!h-[300px]">
                 <QRCodeCanvas
                   id="dedicated-qr-canvas"
-                  value={publicQrUrl}
+                  value={staffFormUrl}
                   size={320}
                   level="H"
                   includeMargin={true}
@@ -283,10 +285,10 @@ export const TripQrPage: React.FC = () => {
               {/* Đường dẫn & Nút xem thử Form */}
               <div className="mt-4 flex items-center justify-center gap-2 max-w-full">
                 <span className="font-mono bg-slate-100 px-3 py-1.5 rounded-[5px] text-[11px] sm:text-xs text-slate-600 border border-slate-200 truncate max-w-xs sm:max-w-md">
-                  {publicQrUrl}
+                  {staffFormUrl}
                 </span>
                 <a
-                  href={publicQrUrl}
+                  href={staffFormUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-1.5 rounded-[5px] hover:bg-blue-50 text-[#0f3b7d] transition shrink-0"

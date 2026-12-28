@@ -230,6 +230,7 @@ export const EditTripPage: React.FC = () => {
   };
 
   const handleEditWaypoint = (waypoint: Waypoint) => {
+    if (waypoint.is_visited) return;
     // Pre-fill form with waypoint data
     setEditingWaypoint(waypoint);
     const sId = waypoint.school_id;
@@ -605,14 +606,15 @@ export const EditTripPage: React.FC = () => {
                       )}
                       <button
                         onClick={() => handleEditWaypoint(waypoint)}
-                        className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-[5px] transition cursor-pointer"
-                        title="Sửa thông tin"
+                        className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-[5px] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                        disabled={waypoint.is_visited}
+                        title={waypoint.is_visited ? 'Không thể sửa hoặc đổi địa điểm đã đến' : 'Sửa thông tin'}
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => handleDeleteWaypoint(waypoint.id)}
-                        className="p-1.5 text-red-500 hover:bg-red-50 rounded-[5px] transition cursor-pointer disabled:opacity-40"
+                        className="p-1.5 text-red-500 hover:bg-red-50 rounded-[5px] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                         disabled={waypoint.is_visited}
                         title={waypoint.is_visited ? 'Không thể xóa điểm đã đến' : 'Xóa'}
                       >

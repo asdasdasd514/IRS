@@ -1446,6 +1446,40 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
 
     staff_ticket_stats = aggregate_staff_ticket_stats(all_schools_for_staff_stats)
 
+    # Danh sách học sinh đăng ký rõ ràng (có tên hoặc SĐT, loại bỏ phiếu nhập số lượng MANUAL_COUNT)
+    registered_students = []
+    seen_reg_tids = set()
+    for s_src in all_schools_for_staff_stats:
+        s_src_name = s_src.get("name") or "Điểm trường"
+        for t in (s_src.get("tickets") or []):
+            if not isinstance(t, dict) or t.get("is_deleted"):
+                continue
+            if t.get("source") == "MANUAL_COUNT":
+                continue
+            has_name = bool(str(t.get("student_name") or "").strip())
+            has_phone = bool(str(t.get("phone") or "").strip())
+            if not (has_name or has_phone):
+                continue
+            tid = str(t.get("id") or "")
+            if tid and tid in seen_reg_tids:
+                continue
+            if tid:
+                seen_reg_tids.add(tid)
+            raw_dt = t.get("created_at") or t.get("collection_date")
+            registered_students.append({
+                "id": tid or str(uuid.uuid4()),
+                "student_name": str(t.get("student_name") or "Khuyết danh").strip(),
+                "phone": str(t.get("phone") or "").strip(),
+                "birth_date": str(t.get("birth_date") or "").strip(),
+                "email": str(t.get("email") or "").strip(),
+                "grade": str(t.get("grade") or "").strip(),
+                "interested_majors": t.get("interested_majors") or [],
+                "school_name": s_src_name,
+                "collected_by_staff_name": t.get("collected_by_staff_name") or None,
+                "source": t.get("source") or "QR_ONLINE",
+                "created_at": raw_dt.isoformat() if isinstance(raw_dt, datetime) else str(raw_dt or ""),
+            })
+
     # Thời điểm lập báo cáo cố định theo lúc hoàn thành chuyến đi (không nhảy theo giờ mở trang)
     def _to_utc_dt(val):
         if isinstance(val, datetime):
@@ -1484,6 +1518,8 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         "total_rounds": len(rounds_data),
         "total_schools": real_schools_count,
         "total_tickets": total_tickets_all,
+        "total_registered_students": len(registered_students),
+        "registered_students": registered_students,
         "rounds_data": rounds_data,
         "schools_data": schools_list,
         "staff_ticket_stats": staff_ticket_stats,

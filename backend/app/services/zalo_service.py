@@ -602,20 +602,29 @@ async def send_via_bot(
                             {"account_id": "pending", "phone": {"$in": [phone.strip(), norm_phone]}},
                         ]
                     })
-                    await db.zalo_messages.insert_one({
-                        "id": log_doc["id"],
-                        "account_id": aid,
-                        "account_uid": acc_uid,
-                        "thread_id": recipient_uid,
-                        "msg_id": str(data.get("message_id") or ""),
-                        "direction": "out",
-                        "sender_name": acc_name,
-                        "msg_type": "webchat",
-                        "text": msg_text,
-                        "media_url": "",
-                        "thumb_url": "",
-                        "created_at": now_msg,
-                    })
+                    welcome_msg_id = str(data.get("message_id") or "")
+                    existing_welcome_echo = None
+                    if welcome_msg_id:
+                        existing_welcome_echo = await db.zalo_messages.find_one({
+                            "account_id": aid,
+                            "thread_id": recipient_uid,
+                            "msg_id": welcome_msg_id,
+                        })
+                    if not existing_welcome_echo:
+                        await db.zalo_messages.insert_one({
+                            "id": log_doc["id"],
+                            "account_id": aid,
+                            "account_uid": acc_uid,
+                            "thread_id": recipient_uid,
+                            "msg_id": welcome_msg_id,
+                            "direction": "out",
+                            "sender_name": acc_name,
+                            "msg_type": "webchat",
+                            "text": msg_text,
+                            "media_url": "",
+                            "thumb_url": "",
+                            "created_at": now_msg,
+                        })
                 log_doc.pop("_id", None)
                 return {"success": True, **log_doc}
 

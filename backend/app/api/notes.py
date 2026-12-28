@@ -31,7 +31,7 @@ class CreateNoteRequest(BaseModel):
     waypoint_id: Optional[str] = None
     category: Optional[str] = "Ghi chú"
     content: str
-    author_name: Optional[str] = "Cán bộ tuyển sinh"
+    author_name: Optional[str] = None
 
 
 class UpdateNoteRequest(BaseModel):
@@ -55,7 +55,7 @@ async def _get_all_embedded_notes(db) -> List[Dict[str, Any]]:
             fnotes = [{
                 "id": f"fn-{s_id}",
                 "content": str(school["notes"]).strip(),
-                "author_name": "Quản Trị Viên Hệ Thống",
+                "author_name": "Ghi chú hồ sơ trường",
                 "category": "Ghi chú",
                 "trip_id": None,
                 "trip_name": "Ghi chú trường",
@@ -242,6 +242,17 @@ async def create_note(data: CreateNoteRequest, current_user: dict = Depends(get_
     s_id = (target_school.get("id") or str(target_school["_id"])) if target_school else data.school_id
     s_name = target_school.get("name") if target_school else (data.school_name or "Điểm trường thực địa")
 
+    raw_author = (data.author_name or "").strip()
+    user_real_name = (
+        (current_user.get("full_name") or "").strip()
+        or (current_user.get("username") or "").strip()
+    )
+    generic_defaults = {"cán bộ tuyển sinh", "cán bộ", "quản trị viên hệ thống"}
+    if raw_author and raw_author.lower() not in generic_defaults:
+        resolved_author_name = raw_author
+    else:
+        resolved_author_name = user_real_name or raw_author or "Cán bộ tuyển sinh"
+
     note_doc = {
         "id": note_id,
         "trip_id": data.trip_id,
@@ -254,7 +265,7 @@ async def create_note(data: CreateNoteRequest, current_user: dict = Depends(get_
         "category": data.category or "Ghi chú",
         "content": data.content.strip(),
         "author_id": current_user.get("id"),
-        "author_name": data.author_name or current_user.get("full_name") or "Cán bộ tuyển sinh",
+        "author_name": resolved_author_name,
         "created_at": now_iso,
         "updated_at": now_iso,
         "is_deleted": False
@@ -326,7 +337,7 @@ async def update_note(
             "school_name": legacy_school.get("name"),
             "category": data.category or "Ghi chú",
             "content": new_content,
-            "author_name": "Quản Trị Viên Hệ Thống",
+            "author_name": current_user.get("full_name") or current_user.get("username") or "Ghi chú hồ sơ trường",
             "updated_at": now_iso,
         }
 

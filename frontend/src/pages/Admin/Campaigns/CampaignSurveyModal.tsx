@@ -37,6 +37,7 @@ import { useGoogleConnected, exportAndOpenGoogleSheet } from '../../../utils/goo
 import { SurveyQuestion, SurveyQuestionType } from '../../../types';
 import { Portal } from '../../../components/common/Portal';
 import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
+import { useAppStore } from '../../../store/useAppStore';
 
 interface CampaignSurveyModalProps {
   campaign: any;
@@ -619,9 +620,13 @@ export function CampaignSurveyModal({
 
   // QR URL calculation
   const currentTripId = scopedTripId || campaignId || 'default';
+  const currentUser = useAppStore((state) => state.user);
   const currentWaypointId =
     selectedSchoolId || schoolList[0]?.waypoint_id || schoolList[0]?.id || 'school';
-  const surveyUrl = `${window.location.origin}/survey/${currentTripId}/${currentWaypointId}`;
+  const baseSurveyUrl = `${window.location.origin}/survey/${currentTripId}/${currentWaypointId}`;
+  const surveyUrl = currentUser?.id
+    ? `${baseSurveyUrl}?staff_id=${encodeURIComponent(String(currentUser.id))}`
+    : baseSurveyUrl;
 
   const selectedSchoolObj =
     schoolList.find((s) => s.waypoint_id === selectedSchoolId || s.id === selectedSchoolId) ||

@@ -1148,6 +1148,8 @@ async def get_campaign_survey_responses(
             tid = t.get("id")
             if tid and tid in seen_ticket_ids:
                 continue
+            if t.get("source") == "MANUAL_COUNT":
+                continue
             if t.get("student_name") or t.get("source") in VALID_SURVEY_SOURCES:
                 if tid:
                     seen_ticket_ids.add(tid)
@@ -1181,7 +1183,7 @@ async def get_campaign_survey_responses(
 
     # Bao gồm cả phiếu lưu trực tiếp ở cấp chiến dịch (planning / fallback Chung chiến dịch)
     for t in (camp.get("tickets") or []) if camp else []:
-        if t.get("is_deleted"):
+        if t.get("is_deleted") or t.get("source") == "MANUAL_COUNT":
             continue
         tid = t.get("id")
         if tid and tid in seen_ticket_ids:
@@ -1300,7 +1302,7 @@ async def get_all_survey_responses(
         s_id: Optional[str],
         fallback_school_name: str,
     ):
-        if t.get("is_deleted"):
+        if t.get("is_deleted") or t.get("source") == "MANUAL_COUNT":
             return
         st_name = t.get("student_name") or ""
         if not st_name and t.get("source") not in VALID_SURVEY_SOURCES:

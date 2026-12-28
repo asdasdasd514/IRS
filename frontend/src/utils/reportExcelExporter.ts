@@ -282,6 +282,17 @@ const _buildSingleReportTab = (
   rows.push(['Trạng thái chuyến đi:', 'Hoàn thành']);
   rows.push([]);
 
+  const registeredStudentsCount = schools.reduce((sum: number, s: any) => {
+    const valid = (s.tickets || []).filter(
+      (t: any) =>
+        t &&
+        !t.is_deleted &&
+        t.source !== 'MANUAL_COUNT' &&
+        ((t.student_name && String(t.student_name).trim()) || (t.phone && String(t.phone).trim()))
+    );
+    return sum + valid.length;
+  }, 0);
+
   sectionRows.push(rows.length);
   rows.push(['2. KẾT QUẢ NHANH']);
   headerRows.push(rows.length);
@@ -289,6 +300,7 @@ const _buildSingleReportTab = (
   rows.push(['Số trường mục tiêu', totalSchools, 'Trường']);
   rows.push(['Số trường đã tiếp cận thành công', schoolsVisited, 'Trường']);
   rows.push(['Tổng số phiếu tuyển sinh thu được', totalTickets, 'Phiếu']);
+  rows.push(['Số học sinh đăng ký chi tiết', registeredStudentsCount, 'Học sinh']);
   rows.push([]);
 
   sectionRows.push(rows.length);
@@ -327,7 +339,12 @@ const _buildSingleReportTab = (
       rows.push([idx + 1, s.name || '', visitedTime, ticketsCount, notes]);
 
       (s.tickets || []).forEach((t: any) => {
-        if (!t.is_deleted && (t.student_name || t.phone || t.source)) {
+        const isRegisteredStudent =
+          t &&
+          !t.is_deleted &&
+          t.source !== 'MANUAL_COUNT' &&
+          ((t.student_name && String(t.student_name).trim()) || (t.phone && String(t.phone).trim()));
+        if (isRegisteredStudent) {
           studentRows.push([
             studentRows.length + 1,
             t.student_name || 'Khuyết danh',

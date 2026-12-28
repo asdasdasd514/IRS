@@ -6,6 +6,7 @@ import {
   Plus,
   Trash2,
   Edit3,
+  Eye,
   Route,
   Clock,
   User,
@@ -56,9 +57,10 @@ export const AdminNotesPage: React.FC = () => {
   const [selectedYear, setSelectedYear] = useState('');
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
-  // Modal create/edit states
+  // Modal create/edit/view states
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingNote, setEditingNote] = useState<FieldNote | null>(null);
+  const [viewingNote, setViewingNote] = useState<FieldNote | null>(null);
   const [formSchoolName, setFormSchoolName] = useState('');
   const [formCategory, setFormCategory] = useState('Ghi chú');
   const [formTripId, setFormTripId] = useState('');
@@ -142,8 +144,16 @@ export const AdminNotesPage: React.FC = () => {
     total_trips: 0,
   };
 
-  // Tự động gán author từ user session
+  // Tự động gán author từ user session (reactive khi đổi tài khoản)
   useEffect(() => {
+    if (user?.full_name) {
+      setFormAuthorName(user.full_name);
+      return;
+    }
+    if (user?.username) {
+      setFormAuthorName(user.username);
+      return;
+    }
     try {
       const stored = localStorage.getItem('user');
       if (stored) {
@@ -154,7 +164,7 @@ export const AdminNotesPage: React.FC = () => {
     } catch {
       // ignore
     }
-  }, []);
+  }, [user?.full_name, user?.username]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -599,8 +609,9 @@ export const AdminNotesPage: React.FC = () => {
                     </td>
                     <td className="py-3 px-3 max-w-xs">
                       <p
-                        className="text-slate-800 leading-relaxed font-normal line-clamp-2 text-xs"
-                        title={note.content}
+                        onClick={() => setViewingNote(note)}
+                        className="text-slate-800 leading-relaxed font-normal line-clamp-2 text-xs cursor-pointer hover:text-[#0f3b7d] transition"
+                        title="Bấm để xem đầy đủ nội dung ghi chú"
                       >
                         {note.content}
                       </p>
@@ -612,28 +623,36 @@ export const AdminNotesPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-3 px-3 text-center">
-                      {canManageNote(note) ? (
-                        <div className="flex items-center justify-center gap-1 opacity-80 group-hover:opacity-100 transition">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(note)}
-                            className="p-1.5 rounded hover:bg-slate-200 text-slate-600 hover:text-blue-700 transition cursor-pointer"
-                            title="Sửa ghi chú"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteNote(note.id)}
-                            className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-600 transition cursor-pointer"
-                            title="Xóa ghi chú"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-300">--</span>
-                      )}
+                      <div className="flex items-center justify-center gap-1 opacity-85 group-hover:opacity-100 transition">
+                        <button
+                          type="button"
+                          onClick={() => setViewingNote(note)}
+                          className="p-1.5 rounded hover:bg-blue-50 text-slate-600 hover:text-[#0f3b7d] transition cursor-pointer"
+                          title="Xem chi tiết ghi chú"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        {canManageNote(note) && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(note)}
+                              className="p-1.5 rounded hover:bg-slate-200 text-slate-600 hover:text-blue-700 transition cursor-pointer"
+                              title="Sửa ghi chú"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteNote(note.id)}
+                              className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-600 transition cursor-pointer"
+                              title="Xóa ghi chú"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -780,6 +799,123 @@ export const AdminNotesPage: React.FC = () => {
             </form>
           </div>
         </div>
+        </Portal>
+      )}
+
+      {/* MODAL XEM CHI TIẾT GHI CHÚ */}
+      {viewingNote && (
+        <Portal>
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 animate-fade-in"
+            onClick={() => setViewingNote(null)}
+          >
+            <div
+              className="bg-white rounded-lg shadow-2xl border border-slate-200/90 w-full max-w-lg overflow-hidden flex flex-col animate-scale-in max-h-[88vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 bg-white border-b border-slate-100 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0f3b7d] border border-blue-100 flex items-center justify-center shrink-0">
+                    <StickyNote className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                      {viewingNote.school_name || 'Chi tiết ghi chú thực địa'}
+                    </h2>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${getTagBadgeStyle(
+                          viewingNote.category
+                        )}`}
+                      >
+                        {viewingNote.category || 'Ghi chú'}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {(() => {
+                          const raw = String(viewingNote.created_at || '');
+                          if (!raw) return '';
+                          const normalized =
+                            !raw.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(raw) ? `${raw}Z` : raw;
+                          return new Date(normalized).toLocaleString('vi-VN', {
+                            timeZone: 'Asia/Ho_Chi_Minh',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric',
+                          });
+                        })()}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingNote(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 overflow-y-auto">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-[6px] p-2.5">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase mb-0.5 flex items-center gap-1">
+                      <Route className="w-3 h-3" /> Chiến dịch / Chuyến đi
+                    </div>
+                    <div className="font-semibold text-[#0f3b7d]">
+                      {viewingNote.trip_name || 'Chuyến đi'}
+                    </div>
+                    {viewingNote.campaign_name && (
+                      <div className="text-[11px] text-slate-500 mt-0.5">{viewingNote.campaign_name}</div>
+                    )}
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-[6px] p-2.5">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase mb-0.5 flex items-center gap-1">
+                      <User className="w-3 h-3" /> Người ghi chú
+                    </div>
+                    <div className="font-semibold text-slate-800">
+                      {viewingNote.author_name || 'Cán bộ tuyển sinh'}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                    Nội dung ghi chú
+                  </div>
+                  <div className="p-3.5 bg-slate-50/70 border border-slate-200 rounded-[6px] text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words">
+                    {viewingNote.content}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-5 py-3 bg-slate-50/80 border-t border-slate-100 flex items-center justify-end gap-2">
+                {canManageNote(viewingNote) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = viewingNote;
+                      setViewingNote(null);
+                      handleOpenEditModal(target);
+                    }}
+                    className="px-4 py-2 text-xs font-bold text-[#0f3b7d] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-[6px] transition cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Chỉnh sửa</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setViewingNote(null)}
+                  className="px-4 py-2 text-xs font-bold bg-[#0f3b7d] hover:bg-[#0c2f64] text-white rounded-[6px] transition cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
+          </div>
         </Portal>
       )}
     </div>

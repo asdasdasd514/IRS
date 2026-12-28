@@ -178,17 +178,18 @@ async def _ensure_trip_not_completed(trip_id: str) -> None:
         )
 
 
-async def _ensure_waypoint_belongs_to_trip(trip_id: str, waypoint_id: str) -> None:
+async def _ensure_waypoint_belongs_to_trip(trip_id: str, waypoint_id: str):
     from app.core.database import get_database
     db = get_database()
-    wp = await db.campaign_waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}}, {"trip_id": 1})
+    wp = await db.campaign_waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}}, {"trip_id": 1, "is_visited": 1})
     if not wp:
-        wp = await db.waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}}, {"trip_id": 1})
+        wp = await db.waypoints.find_one({"id": waypoint_id, "is_deleted": {"$ne": True}}, {"trip_id": 1, "is_visited": 1})
     if wp and wp.get("trip_id") and wp.get("trip_id") != trip_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Điểm dừng không thuộc chuyến đi này."
         )
+    return wp
 
 
 # === Waypoint Endpoints ===
@@ -218,7 +219,15 @@ async def update_waypoint(
     current_user: dict = Depends(get_current_user)
 ):
     await _ensure_trip_not_completed(trip_id)
-    await _ensure_waypoint_belongs_to_trip(trip_id, waypoint_id)
+    wp = await _ensure_waypoint_belongs_to_trip(trip_id, waypoint_id)
+    if wp and wp.get("is_visited"):
+        # Không cho sửa / đổi địa điểm của điểm dừng đã check-in (trừ trường hợp hoàn tác is_visited=False riêng)
+        payload = waypoint_data.model_dump(exclude_unset=True)
+        if not (set(payload.keys()) == {"is_visited"} and payload.get("is_visited") is False):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Không thể chỉnh sửa hoặc đổi địa điểm của điểm dừng đã check-in."
+            )
     waypoint = await trip_service.update_waypoint(waypoint_id, waypoint_data, actor_user=current_user)
     if not waypoint:
         raise HTTPException(
@@ -236,7 +245,12 @@ async def delete_waypoint(
     current_user: dict = Depends(get_current_user)
 ):
     await _ensure_trip_not_completed(trip_id)
-    await _ensure_waypoint_belongs_to_trip(trip_id, waypoint_id)
+    wp = await _ensure_waypoint_belongs_to_trip(trip_id, waypoint_id)
+    if wp and wp.get("is_visited"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Không thể xóa điểm dừng đã check-in."
+        )
     success = await trip_service.delete_waypoint(waypoint_id, actor_user=current_user)
     if not success:
         raise HTTPException(

@@ -1191,6 +1191,7 @@ export function AdminLocationsPage() {
       {/* Modal Chi tiết & Lịch sử trường học (WaypointInfoModal) */}
       {selectedSchoolForDetail && (
         <WaypointInfoModal
+          contextMode="school"
           waypoint={{
             id: selectedSchoolForDetail.id || selectedSchoolForDetail._id,
             school_id: selectedSchoolForDetail.id || selectedSchoolForDetail._id,

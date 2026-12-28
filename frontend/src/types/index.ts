@@ -252,21 +252,33 @@ export interface VisitLogFormData {
 export interface Ticket {
   id: string;
   waypoint_id: string;
+  school_id?: string;
+  trip_id?: string;
+  trip_name?: string;
+  campaign_id?: string;
+  campaign_name?: string;
+  is_current_waypoint?: boolean;
+  is_current_campaign?: boolean;
   visit_number: number;
   tickets_collected: number;
   collection_date: string;
   student_name?: string;
   phone?: string;
+  birth_date?: string;
+  email?: string;
   grade?: string;
   interested_majors?: string[];
   source?: string;
   answers?: Record<string, any>;
   notes?: string;
+  collected_by_staff_id?: string;
+  collected_by_staff_name?: string;
+  collected_by_username?: string;
   created_at: string;
 }
 
 export interface TicketFormData {
-  visit_number: number;
+  visit_number?: number;
   tickets_collected: number;
   student_name?: string;
   phone?: string;

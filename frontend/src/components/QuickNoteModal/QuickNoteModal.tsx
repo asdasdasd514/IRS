@@ -61,8 +61,16 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
   const [tripNotes, setTripNotes] = useState<FieldNote[]>([]);
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
 
-  // Lấy tên cán bộ từ auth user nếu có
+  // Lấy tên cán bộ trực tiếp từ tài khoản đang đăng nhập (reactive theo phiên)
   useEffect(() => {
+    if (user?.full_name) {
+      setAuthorName(user.full_name);
+      return;
+    }
+    if (user?.username) {
+      setAuthorName(user.username);
+      return;
+    }
     try {
       const storedUser = localStorage.getItem('user');
       if (storedUser) {
@@ -73,7 +81,7 @@ export const QuickNoteModal: React.FC<QuickNoteModalProps> = ({
     } catch {
       // ignore
     }
-  }, []);
+  }, [user?.full_name, user?.username]);
 
   // Tự động set điểm dừng đang chọn
   useEffect(() => {
