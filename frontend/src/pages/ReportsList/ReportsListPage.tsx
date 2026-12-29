@@ -521,17 +521,27 @@ export const ReportsListPage: React.FC = () => {
       ) : (
         <div className="space-y-4">
           {campaignGroups.map((group) => {
-            const open = isExpanded(group.campaignId);
+            const isSingleRound = group.reports.length === 1;
+            const singleReport = isSingleRound ? group.reports[0] : null;
+            const open = !isSingleRound && isExpanded(group.campaignId);
+            const isDownloadingAction =
+              isSingleRound && singleReport
+                ? downloadingId === singleReport.id
+                : downloadingCampId === group.campaignId;
 
             return (
               <div
                 key={group.campaignId}
                 className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden transition-all duration-200"
               >
-                {/* ================= KHỐI CHA: CHIẾN DỊCH TUYỂN SINH ================= */}
+                {/* ================= KHỐI CHA: CHIẾN DỊCH TUYỂN SINH (hoặc thẻ phẳng nếu chỉ 1 đợt) ================= */}
                 <div
-                  onClick={() => toggleExpand(group.campaignId)}
-                  className="p-3.5 sm:p-5 bg-white border-b border-slate-100 cursor-pointer hover:bg-slate-50/70 transition flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4"
+                  onClick={() =>
+                    isSingleRound && singleReport
+                      ? navigate(`/reports/${singleReport.id}`)
+                      : toggleExpand(group.campaignId)
+                  }
+                  className={`p-3.5 sm:p-5 bg-white ${open ? 'border-b border-slate-100' : ''} cursor-pointer hover:bg-slate-50/70 transition flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4`}
                 >
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
                     <div className="hidden sm:flex w-11 h-11 rounded-xl bg-gradient-to-br from-blue-50 via-sky-50 to-indigo-100/90 border border-blue-200/80 text-[#0f3b7d] items-center justify-center shrink-0 shadow-xs">
@@ -599,28 +609,46 @@ export const ReportsListPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Nút hành động Cấp Cha */}
+                  {/* Nút hành động Cấp Cha (hoặc trực tiếp cho báo cáo 1 đợt) */}
                   <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full lg:w-auto pt-0.5 lg:pt-0" onClick={(e) => e.stopPropagation()}>
-                    {/* NÚT 1: XEM BÁO CÁO TỔNG HỢP */}
+                    {/* NÚT 1: XEM BÁO CÁO */}
                     <button
                       type="button"
-                      onClick={() => navigate(`/reports/summary/${group.campaignId}`)}
+                      onClick={() =>
+                        navigate(
+                          isSingleRound && singleReport
+                            ? `/reports/${singleReport.id}`
+                            : `/reports/summary/${group.campaignId}`
+                        )
+                      }
                       className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-blue-50 hover:bg-blue-100 active:scale-[0.99] text-[#0f3b7d] border border-blue-200 rounded-lg text-xs font-bold transition cursor-pointer"
-                      title="Xem báo cáo tổng hợp kết quả của toàn bộ các đợt"
+                      title={
+                        isSingleRound
+                          ? 'Xem báo cáo chuyến đi'
+                          : 'Xem báo cáo tổng hợp kết quả của toàn bộ các đợt'
+                      }
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
                       <span>Xem</span>
                     </button>
 
-                    {/* NÚT 2: EXPORT EXCEL / MỞ GOOGLE SHEETS TỔNG HỢP */}
+                    {/* NÚT 2: EXPORT EXCEL / MỞ GOOGLE SHEETS */}
                     <button
                       type="button"
-                      onClick={(e) => handleDownloadCampaignSummaryExcel(e, group.campaignId)}
-                      disabled={downloadingCampId === group.campaignId}
+                      onClick={(e) =>
+                        isSingleRound && singleReport
+                          ? handleDownloadRoundExcel(e, singleReport.id)
+                          : handleDownloadCampaignSummaryExcel(e, group.campaignId)
+                      }
+                      disabled={isDownloadingAction}
                       className="flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-60"
-                      title={googleConnected ? 'Mở Google Sheets tổng hợp' : 'Tải nhanh file Excel tổng hợp 2 bảng (.xlsx)'}
+                      title={
+                        isSingleRound
+                          ? (googleConnected ? 'Mở Google Sheets báo cáo chuyến đi' : 'Tải file Excel báo cáo chuyến đi (.xlsx)')
+                          : (googleConnected ? 'Mở Google Sheets tổng hợp' : 'Tải nhanh file Excel tổng hợp nhiều đợt (.xlsx)')
+                      }
                     >
-                      {downloadingCampId === group.campaignId ? (
+                      {isDownloadingAction ? (
                         <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                       ) : (
                         <Download className="w-3.5 h-3.5" />
@@ -628,20 +656,22 @@ export const ReportsListPage: React.FC = () => {
                       <span>{googleConnected ? 'Mở Google Sheets' : 'Xuất Excel'}</span>
                     </button>
 
-                    {/* Nút mở rộng/thu gọn */}
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(group.campaignId)}
-                      className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-[5px] transition cursor-pointer"
-                      title={open ? 'Thu gọn danh sách đợt con' : 'Xem các đợt con'}
-                    >
-                      {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                    </button>
+                    {/* Nút mở rộng/thu gọn (chỉ hiện khi có từ 2 đợt báo cáo trở lên) */}
+                    {!isSingleRound && (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(group.campaignId)}
+                        className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-[5px] transition cursor-pointer"
+                        title={open ? 'Thu gọn danh sách đợt con' : 'Xem các đợt con'}
+                      >
+                        {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* ================= KHỐI CON: CÁC ĐỢT CỦA CHIẾN DỊCH ================= */}
-                {open && (
+                {/* ================= KHỐI CON: CÁC ĐỢT CỦA CHIẾN DỊCH (chỉ khi >= 2 đợt) ================= */}
+                {!isSingleRound && open && (
                   <div className="divide-y divide-slate-100 bg-slate-50/50">
                     {group.reports.map((report: any, idx: number) => {
                       const roundLabel = report.round_name || `Đợt ${idx + 1}`;

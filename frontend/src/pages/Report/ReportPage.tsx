@@ -63,6 +63,21 @@ export const ReportPage: React.FC = () => {
     }
   }, [currentReport, campaignId, viewMode]);
 
+  // Phương án A: Chiến dịch chỉ có đúng 1 đợt đã có báo cáo -> tự động mở thẳng báo cáo đợt đó
+  useEffect(() => {
+    if (!campaignSummary) return;
+    const completed = (campaignSummary.rounds_data || []).filter((r: any) => Boolean(r?.report_id));
+    if (completed.length === 1) {
+      const onlyReportId = completed[0].report_id;
+      if (currentReportId !== onlyReportId) {
+        setCurrentReportId(onlyReportId);
+      }
+      if (viewMode !== 'round') {
+        setViewMode('round');
+      }
+    }
+  }, [campaignSummary, currentReportId, viewMode]);
+
   const renderStaffTicketStatsSection = (stats: any[] | undefined, heading: string) => {
     if (!Array.isArray(stats) || stats.length === 0) return null;
     const totalStaffTickets = stats.reduce((acc, item) => acc + (Number(item?.total_tickets) || 0), 0);
@@ -352,43 +367,67 @@ export const ReportPage: React.FC = () => {
     return s || e || 'Chưa thiết lập';
   };
 
+  // Danh sách các đợt có trong chiến dịch (chỉ coi là nhiều đợt khi >= 2 đợt đã có báo cáo)
+  const roundsList = campaignSummary?.rounds_data || [];
+  const completedRounds = roundsList.filter((r: any) => Boolean(r?.report_id));
+  const isMultiRound = completedRounds.length >= 2;
+
   // Xuất file Excel hoặc Google Sheets thích ứng với chế độ đang xem
   const handleExportExcel = async () => {
     const prePopup = googleConnected ? openGoogleSheetPopup() : null;
     try {
       setDownloading(true);
-      let roundReports: any[] = [];
-      if (viewMode === 'summary' && campaignSummary) {
+      const exportAsSummary = viewMode === 'summary' && isMultiRound && Boolean(campaignSummary);
+
+      if (exportAsSummary && campaignSummary) {
         const rounds = campaignSummary.rounds_data || [];
-        roundReports = await Promise.all(
+        const roundReports = await Promise.all(
           rounds.map((r: any) =>
             r?.report_id ? reportApi.getReport(r.report_id).catch(() => null) : Promise.resolve(null)
           )
         );
-      }
-
-      if (googleConnected) {
-        if (viewMode === 'summary' && campaignSummary) {
+        if (googleConnected) {
           await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(campaignSummary, roundReports), prePopup);
-        } else if (currentReport) {
-          await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(currentReport), prePopup);
-        } else if (prePopup && !prePopup.closed) {
-          prePopup.close();
+          setDownloading(false);
+          return;
         }
-        setDownloading(false);
+        await exportCampaignSummaryToExcel(campaignSummary, roundReports);
+        setTimeout(() => setDownloading(false), 800);
         return;
       }
 
-      if (viewMode === 'summary') {
-        if (campaignSummary) {
-          await exportCampaignSummaryToExcel(campaignSummary, roundReports);
-        }
-      } else {
-        if (currentReport) {
-          await exportReportToExcel(currentReport);
-        }
+      // Ưu tiên xuất đúng 1 đợt nếu đang xem đơn lẻ hoặc chiến dịch chỉ có 1 báo cáo
+      let targetRoundReport = currentReport;
+      if (!targetRoundReport && completedRounds.length === 1 && completedRounds[0]?.report_id) {
+        targetRoundReport = await reportApi.getReport(completedRounds[0].report_id).catch(() => undefined);
       }
-      setTimeout(() => setDownloading(false), 800);
+
+      if (targetRoundReport) {
+        if (googleConnected) {
+          await exportAndOpenGoogleSheet(buildReportGoogleSheetPayload(targetRoundReport), prePopup);
+          setDownloading(false);
+          return;
+        }
+        await exportReportToExcel(targetRoundReport);
+        setTimeout(() => setDownloading(false), 800);
+        return;
+      }
+
+      if (viewMode === 'summary' && campaignSummary) {
+        if (googleConnected) {
+          await exportAndOpenGoogleSheet(buildCampaignSummaryGoogleSheetPayload(campaignSummary, []), prePopup);
+          setDownloading(false);
+          return;
+        }
+        await exportCampaignSummaryToExcel(campaignSummary, []);
+        setTimeout(() => setDownloading(false), 800);
+        return;
+      }
+
+      if (prePopup && !prePopup.closed) {
+        prePopup.close();
+      }
+      setDownloading(false);
     } catch (err) {
       if (prePopup && !prePopup.closed) prePopup.close();
       console.error('Failed to export:', err);
@@ -396,7 +435,10 @@ export const ReportPage: React.FC = () => {
     }
   };
 
-  const isLoading = (viewMode === 'summary' && isLoadingSummary) || (viewMode === 'round' && isLoadingReport);
+  const isLoading =
+    (viewMode === 'summary' && isLoadingSummary) ||
+    (viewMode === 'round' && isLoadingReport) ||
+    (Boolean(campaignId) && completedRounds.length === 1 && (isLoadingReport || !currentReportId));
 
   if (isLoading) {
     return (
@@ -408,9 +450,6 @@ export const ReportPage: React.FC = () => {
       </div>
     );
   }
-
-  // Danh sách các đợt có trong chiến dịch để render trong Dropdown Menu
-  const roundsList = campaignSummary?.rounds_data || [];
 
   return (
     <div className="space-y-4 sm:space-y-6 animate-fade-in pb-12">
@@ -424,9 +463,9 @@ export const ReportPage: React.FC = () => {
           <span>Danh sách</span>
         </button>
 
-        {/* DROPDOWN MENU: CHUYỂN ĐỔI CHẾ ĐỘ XEM BÁO CÁO */}
+        {/* DROPDOWN MENU: CHỈ HIỂN THỊ KHI CHIẾN DỊCH CÓ TỪ 2 ĐỢT BÁO CÁO TRỞ LÊN */}
         <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-md min-w-0">
-          {targetCampaignId ? (
+          {targetCampaignId && isMultiRound ? (
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 min-w-0 w-full">
               <span className="hidden sm:flex text-xs font-bold text-slate-600 whitespace-nowrap items-center gap-1.5 shrink-0">
                 <Layers className="w-3.5 h-3.5 text-[#0f3b7d]" />
@@ -447,7 +486,7 @@ export const ReportPage: React.FC = () => {
                   className="w-full pl-3 pr-8 py-2 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-[5px] text-xs font-bold text-slate-800 shadow-2xs focus:outline-none focus:border-[#0f3b7d] focus:ring-1 focus:ring-[#0f3b7d] transition appearance-none cursor-pointer"
                 >
                   <option value="summary">
-                    📊 Báo Cáo Tổng Hợp Toàn Chiến Dịch ({roundsList.length} đợt)
+                    📊 Báo Cáo Tổng Hợp Toàn Chiến Dịch ({completedRounds.length} đợt)
                   </option>
                   {roundsList.length > 0 && (
                     <optgroup label="─── Từng Đợt Riêng Lẻ ───">
@@ -469,7 +508,7 @@ export const ReportPage: React.FC = () => {
           ) : (
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-slate-900 truncate">
-                {currentReport?.trip_name || 'Báo Cáo Tuyển Sinh Thực Địa'}
+                {currentReport?.trip_name || campaignSummary?.campaign_name || 'Báo Cáo Tuyển Sinh Thực Địa'}
               </h2>
             </div>
           )}
@@ -824,7 +863,7 @@ export const ReportPage: React.FC = () => {
                         {sch.total_tickets}
                       </td>
                       <td className="py-2.5 px-3 text-slate-700">{sch.contact_person}</td>
-                      <td className="py-2.5 px-3 text-slate-600 max-w-xs">{sch.notes}</td>
+                      <td className="py-2.5 px-3 text-slate-600 max-w-xs">{sch.notes || '—'}</td>
                     </tr>
                   ))}
                   {/* Hàng Tổng Cộng Căn Gióng Chuẩn Cột */}
@@ -854,6 +893,40 @@ export const ReportPage: React.FC = () => {
           {renderRegisteredStudentsSection(
             campaignSummary.registered_students || [],
             '6. Danh Sách Học Sinh Đăng Ký'
+          )}
+
+          {/* 7. GHI CHÚ THỰC ĐỊA TOÀN CHIẾN DỊCH (Chỉ hiển thị nếu có ghi chú) */}
+          {Array.isArray(campaignSummary.field_notes) && campaignSummary.field_notes.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-extrabold text-slate-800 uppercase tracking-wide">
+                  7. Ghi Chú Thực Địa Toàn Chiến Dịch
+                </h2>
+                <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap shrink-0">
+                  ({campaignSummary.field_notes.length} ghi chú)
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-[5px] bg-slate-50/40">
+                {campaignSummary.field_notes.map((fn: any, idx: number) => (
+                  <div key={fn.id || idx} className="p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-bold text-slate-900">
+                        {fn.round_name && (
+                          <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-blue-50 text-[#0f3b7d] border border-blue-200 text-[10px] font-bold">
+                            {fn.round_name}
+                          </span>
+                        )}
+                        {fn.school_name || 'Điểm trường'} • <span className="text-[#0f3b7d]">{fn.category || 'Ghi chú thực địa'}</span>
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        {[fn.author_name, fn.created_at ? formatDateTime(fn.created_at) : ''].filter(Boolean).join(' • ')}
+                      </span>
+                    </div>
+                    <p className="text-slate-700 leading-relaxed">{fn.content}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -1140,7 +1213,7 @@ export const ReportPage: React.FC = () => {
             <div className="py-16 text-center bg-white rounded-[5px] border border-slate-200/80 p-6">
               <p className="text-slate-700 font-bold mb-2">Chưa chọn đợt báo cáo nào</p>
               <p className="text-xs text-slate-500 mb-4">Vui lòng chọn một đợt trên menu hoặc chuyển sang Báo cáo tổng hợp.</p>
-              {campaignSummary ? (
+              {campaignSummary && isMultiRound ? (
                 <button
                   type="button"
                   onClick={() => setViewMode('summary')}

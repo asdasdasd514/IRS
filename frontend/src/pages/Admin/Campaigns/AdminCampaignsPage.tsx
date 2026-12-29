@@ -2537,7 +2537,7 @@ export function AdminCampaignsPage() {
                             type="button"
                             onClick={() => navigate(`/reports/summary/${camp.campaign_id || camp.id}`)}
                             className="text-xs font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 py-1 px-2 rounded-[5px] hover:bg-emerald-50 transition cursor-pointer"
-                            title="Xem báo cáo tổng hợp của chiến dịch"
+                            title="Xem báo cáo chiến dịch"
                           >
                             <FileSpreadsheet className="w-3.5 h-3.5" />
                             <span>Báo cáo</span>
@@ -2776,7 +2776,7 @@ export function AdminCampaignsPage() {
                                   type="button"
                                   onClick={() => navigate(`/reports/summary/${camp.campaign_id || camp.id}`)}
                                   className="py-1.5 px-2.5 rounded-[5px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
-                                  title="Xem báo cáo tổng hợp của chiến dịch"
+                                  title="Xem báo cáo chiến dịch"
                                 >
                                   <FileSpreadsheet className="w-3.5 h-3.5" />
                                   <span>Báo cáo</span>
@@ -5368,10 +5368,10 @@ export function AdminCampaignsPage() {
                       navigate(`/reports/summary/${targetCampId}`);
                     }}
                     className="px-3.5 py-2 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-                    title="Xem báo cáo tổng hợp của chiến dịch"
+                    title="Xem báo cáo chiến dịch"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Báo cáo tổng hợp</span>
+                    <span>Báo cáo</span>
                   </button>
                 )}
 

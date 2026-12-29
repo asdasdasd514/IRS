@@ -614,6 +614,26 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
     rows.push([1, 'Chưa có dữ liệu trường học', '', 0, '', '']);
   }
 
+  const campaignFieldNotes = Array.isArray(summary.field_notes) ? summary.field_notes : [];
+  if (campaignFieldNotes.length > 0) {
+    rows.push([]);
+    sectionRows.push(rows.length);
+    rows.push(['4. GHI CHÚ THỰC ĐỊA TOÀN CHIẾN DỊCH']);
+    headerRows.push(rows.length);
+    rows.push(['STT', 'Đợt', 'Điểm trường', 'Phân loại', 'Nội dung ghi chú', 'Người ghi / Thời gian']);
+    campaignFieldNotes.forEach((fn: any, idx: number) => {
+      const metaParts = [fn.author_name, fn.created_at ? formatDateTime(fn.created_at) : ''].filter(Boolean);
+      rows.push([
+        idx + 1,
+        fn.round_name || '',
+        fn.school_name || '',
+        fn.category || 'Ghi chú thực địa',
+        fn.content || '',
+        metaParts.join(' • '),
+      ]);
+    });
+  }
+
   const sheets: GoogleSheetTabSpec[] = [
     {
       title: 'Tổng hợp',
@@ -675,10 +695,25 @@ export const exportReportToExcel = async (report: any) => {
   XLSX.writeFile(wb, `Bao_cao_${safeTitle}_${nowStr}.xlsx`);
 };
 
+const _getSingleCompletedRoundReport = (summary: any, roundReports: any[] = []): any | null => {
+  const validReports = (roundReports || []).filter(Boolean);
+  const completedCount = (summary?.rounds_data || []).filter((r: any) => Boolean(r?.report_id)).length;
+  if (validReports.length === 1 && completedCount <= 1) {
+    return validReports[0];
+  }
+  return null;
+};
+
 /**
  * Xuất file Excel Báo Cáo Tổng Hợp Toàn Chiến Dịch (đồng bộ hoàn toàn với Google Sheets & trang Báo cáo)
+ * Nếu chiến dịch chỉ có 1 đợt đã lập báo cáo (Phương án A), xuất thẳng theo mẫu báo cáo chuyến đi đơn lẻ.
  */
 export const exportCampaignSummaryToExcel = async (summary: any, roundReports: any[] = []) => {
+  const singleReport = _getSingleCompletedRoundReport(summary, roundReports);
+  if (singleReport) {
+    return exportReportToExcel(singleReport);
+  }
+
   const XLSX = await loadXlsxStyle();
   const wb = XLSX.utils.book_new();
   const tabs = _buildCampaignSummaryTabs(summary, roundReports);
@@ -768,6 +803,11 @@ export const buildReportGoogleSheetPayload = (report: any) => {
 };
 
 export const buildCampaignSummaryGoogleSheetPayload = (summary: any, roundReports: any[] = []) => {
+  const singleReport = _getSingleCompletedRoundReport(summary, roundReports);
+  if (singleReport) {
+    return buildReportGoogleSheetPayload(singleReport);
+  }
+
   const cName = summary.campaign_name || 'Chiến dịch tuyển sinh';
   const dateLabel = summary.start_date ? formatDate(summary.start_date) : formatDate(new Date());
 

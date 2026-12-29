@@ -588,6 +588,7 @@ async def _fetch_trip_field_notes(db, trip_id: str) -> list:
                     seen_nids.add(nid)
                 notes_list.append({
                     "id": nid,
+                    "school_id": sch.get("id"),
                     "school_name": fn.get("school_name") or sch_name,
                     "category": fn.get("category") or "Ghi chú thực địa",
                     "content": fn.get("content") or "",
@@ -604,6 +605,7 @@ async def _fetch_trip_field_notes(db, trip_id: str) -> list:
             continue
         notes_list.append({
             "id": nid,
+            "school_id": fn.get("school_id"),
             "school_name": fn.get("school_name") or "Điểm trường thực địa",
             "category": fn.get("category") or "Ghi chú thực địa",
             "content": fn.get("content") or "",
@@ -1240,11 +1242,109 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
     rounds_data = []
     schools_map = {}
     all_schools_for_staff_stats = []
+    campaign_field_notes = []
+    seen_campaign_note_ids = set()
+    latest_note_by_school_id = {}
+    latest_note_by_school_name = {}
+
+    # Tải hàng loạt campaign_waypoints của tất cả đợt để tránh truy vấn N+1
+    cws_by_trip = {}
+    if trip_ids:
+        all_trip_cws = await db.campaign_waypoints.find(
+            {"trip_id": {"$in": trip_ids}, "is_deleted": {"$ne": True}}
+        ).to_list(length=1000)
+        for cw in all_trip_cws:
+            tid_key = cw.get("trip_id")
+            if tid_key:
+                cws_by_trip.setdefault(tid_key, []).append(cw)
+
+    # Gom toàn bộ school_id/code/name để bổ sung Ban Giám Hiệu / Người liên hệ từ db.schools
+    lookup_ids = set()
+    lookup_names = set()
+    for t in trips:
+        for coll in (cws_by_trip.get(t["id"]) or t.get("waypoints") or t.get("destinations") or []):
+            if not isinstance(coll, dict):
+                continue
+            if coll.get("school_id"):
+                lookup_ids.add(coll["school_id"])
+            if coll.get("id"):
+                lookup_ids.add(coll["id"])
+            if coll.get("name"):
+                lookup_names.add(coll["name"])
+
+    school_doc_by_id = {}
+    school_doc_by_name = {}
+    school_or = []
+    if lookup_ids:
+        id_list = list(lookup_ids)
+        school_or.extend([{"id": {"$in": id_list}}, {"code": {"$in": id_list}}])
+    if lookup_names:
+        school_or.append({"name": {"$in": list(lookup_names)}})
+    if school_or:
+        school_docs = await db.schools.find(
+            {"$or": school_or, "is_deleted": {"$ne": True}},
+            {
+                "id": 1,
+                "code": 1,
+                "name": 1,
+                "school_board": 1,
+                "principal_name": 1,
+                "principal_phone": 1,
+                "vice_principal_name": 1,
+                "vice_principal_phone": 1,
+                "representative_name": 1,
+                "contact_name": 1,
+                "phone": 1,
+            },
+        ).to_list(length=500)
+        for sd in school_docs:
+            if sd.get("id"):
+                school_doc_by_id[sd["id"]] = sd
+            if sd.get("code"):
+                school_doc_by_id[sd["code"]] = sd
+            if sd.get("name"):
+                school_doc_by_name[str(sd["name"]).strip().lower()] = sd
+
+    def _serialize_note_dt(val):
+        if isinstance(val, datetime):
+            dt_v = val if val.tzinfo else val.replace(tzinfo=timezone.utc)
+            return dt_v.isoformat()
+        return str(val or "")
 
     for idx, trip in enumerate(trips, 1):
         r_name = f"Đợt {idx}"
         trip_code = trip.get("trip_code") or trip.get("id")
         t_id = trip["id"]
+        t_name = trip.get("name") or f"Chuyến đi {r_name}"
+
+        # Gom ghi chú thực địa của đợt này
+        trip_notes = await _fetch_trip_field_notes(db, t_id)
+        for fn in trip_notes:
+            nid = fn.get("id")
+            if nid and nid in seen_campaign_note_ids:
+                continue
+            if nid:
+                seen_campaign_note_ids.add(nid)
+            fn_item = {
+                "id": nid,
+                "trip_id": t_id,
+                "trip_name": t_name,
+                "round_name": r_name,
+                "school_id": fn.get("school_id"),
+                "school_name": fn.get("school_name") or "",
+                "category": fn.get("category") or "Ghi chú thực địa",
+                "content": fn.get("content") or "",
+                "author_name": fn.get("author_name") or "",
+                "created_at": _serialize_note_dt(fn.get("created_at")),
+            }
+            campaign_field_notes.append(fn_item)
+            fn_content = str(fn_item["content"] or "").strip()
+            if fn_content:
+                if fn_item["school_id"]:
+                    latest_note_by_school_id[fn_item["school_id"]] = fn_content
+                fn_sch_name_norm = str(fn_item["school_name"] or "").strip().lower()
+                if fn_sch_name_norm:
+                    latest_note_by_school_name[fn_sch_name_norm] = fn_content
         
         leader = "Chưa phân công"
         if trip.get("team", {}).get("leader_name"):
@@ -1254,9 +1354,8 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         elif camp and camp.get("team", {}).get("leader_name"):
             leader = camp["team"]["leader_name"]
 
-        # Truy vấn waypoints thực tế từ campaign_waypoints để có tickets
-        cw_cursor = db.campaign_waypoints.find({"trip_id": t_id, "is_deleted": {"$ne": True}})
-        trip_cws = await cw_cursor.to_list(length=200)
+        # Waypoints thực tế từ campaign_waypoints đã tải hàng loạt để có tickets
+        trip_cws = cws_by_trip.get(t_id, [])
 
         trip_enriched_copy = dict(trip)
         if trip_cws:
@@ -1281,7 +1380,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
             "round_name": r_name,
             "trip_id": t_id,
             "trip_code": trip_code,
-            "trip_name": trip.get("name") or f"Chuyến đi {r_name}",
+            "trip_name": t_name,
             "date": t_date,
             "leader_name": leader,
             "schools_count": len(visited_schools),
@@ -1295,15 +1394,51 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
             all_schools_for_staff_stats.append(s)
             s_key = s.get("school_id") or s.get("id") or s.get("name")
             s_name = s.get("name") or "Trường học"
+            s_name_norm = str(s_name).strip().lower()
+            sd = (
+                school_doc_by_id.get(s.get("school_id"))
+                or school_doc_by_id.get(s.get("id"))
+                or school_doc_by_name.get(s_name_norm)
+            )
+            latest_real_note = (
+                latest_note_by_school_id.get(s.get("school_id"))
+                or latest_note_by_school_id.get(sd.get("id") if sd else None)
+                or latest_note_by_school_name.get(s_name_norm)
+                or ""
+            )
+
             if s_key not in schools_map:
+                board = (sd.get("school_board") if sd and isinstance(sd.get("school_board"), dict) else {})
+                p_name = s.get("principal_name") or (sd.get("principal_name") if sd else "") or board.get("principal_name") or ""
+                p_phone = s.get("principal_phone") or (sd.get("principal_phone") if sd else "") or board.get("principal_phone") or ""
+                vp_name = s.get("vice_principal_name") or (sd.get("vice_principal_name") if sd else "") or board.get("vice_principal_name") or ""
+                vp_phone = s.get("vice_principal_phone") or (sd.get("vice_principal_phone") if sd else "") or board.get("vice_principal_phone") or ""
+                rep_name = s.get("representative_name") or (sd.get("representative_name") if sd else "") or board.get("representative_name") or ""
+
                 contacts = []
-                if s.get("principal_name"):
-                    contacts.append(f"HT: {s.get('principal_name')}" + (f" ({s.get('principal_phone')})" if s.get('principal_phone') else ""))
-                if s.get("vice_principal_name"):
-                    contacts.append(f"Phó HT: {s.get('vice_principal_name')}" + (f" ({s.get('vice_principal_phone')})" if s.get('vice_principal_phone') else ""))
-                if s.get("representative_name"):
-                    contacts.append(f"Đại diện: {s.get('representative_name')}")
-                contact_str = "; ".join(contacts) if contacts else (s.get("contact_name") or s.get("phone") or "Chưa cập nhật")
+                if p_name:
+                    p_txt = f"HT: {p_name}"
+                    if p_phone and p_phone not in str(p_name):
+                        p_txt += f" ({p_phone})"
+                    contacts.append(p_txt)
+                if vp_name:
+                    vp_txt = f"Phó HT: {vp_name}"
+                    if vp_phone and vp_phone not in str(vp_name):
+                        vp_txt += f" ({vp_phone})"
+                    contacts.append(vp_txt)
+                if rep_name:
+                    contacts.append(f"Đại diện: {rep_name}")
+                contact_str = (
+                    "; ".join(contacts)
+                    if contacts
+                    else (
+                        s.get("contact_name")
+                        or (sd.get("contact_name") if sd else "")
+                        or s.get("phone")
+                        or (sd.get("phone") if sd else "")
+                        or "Chưa cập nhật"
+                    )
+                )
 
                 schools_map[s_key] = {
                     "school_id": s_key,
@@ -1313,7 +1448,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
                     "total_visits": 0,
                     "total_tickets": 0,
                     "contact_person": contact_str,
-                    "notes": s.get("notes") or "Điểm trường mục tiêu"
+                    "notes": latest_real_note or s.get("notes") or ""
                 }
 
             pt_tickets = get_point_tickets(s)
@@ -1323,10 +1458,16 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
                     schools_map[s_key]["visited_rounds"].append(r_name)
                 schools_map[s_key]["total_visits"] += 1
                 schools_map[s_key]["total_tickets"] += pt_tickets
-                if s.get("notes"):
+                if latest_real_note:
+                    schools_map[s_key]["notes"] = latest_real_note
+                elif s.get("notes"):
                     schools_map[s_key]["notes"] = s.get("notes")
             elif pt_tickets > 0:
                 schools_map[s_key]["total_tickets"] += pt_tickets
+            elif latest_real_note:
+                schools_map[s_key]["notes"] = latest_real_note
+
+    campaign_field_notes.sort(key=lambda x: str(x.get("created_at") or ""))
 
     # Gộp phiếu cấp chiến dịch (campaigns.tickets) vào tổng hợp để đồng nhất hoàn toàn với báo cáo đợt
     camp_level_tickets = [
@@ -1523,6 +1664,7 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
         "rounds_data": rounds_data,
         "schools_data": schools_list,
         "staff_ticket_stats": staff_ticket_stats,
+        "field_notes": campaign_field_notes,
         "trips": [{"id": t["id"], "trip_code": t.get("trip_code", t["id"]), "name": t.get("name"), "report_id": trip_report_map.get(t["id"])} for t in trips],
         "created_at": summary_created_at.isoformat()
     }
