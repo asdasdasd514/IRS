@@ -429,7 +429,14 @@ async def get_visit_logs(
                 t = await db.campaigns.find_one({"id": t_id})
             if t:
                 t_code = t.get("trip_code") or t.get("name")
-                t_name = t.get("name")
+                t_name = (t.get("trip_name") or t.get("name") or "").strip() or None
+                if (not t_name or t_name == t_code) and t.get("campaign_id"):
+                    camp_doc = await db.campaigns.find_one(
+                        {"$or": [{"id": t["campaign_id"]}, {"_id": t["campaign_id"]}]},
+                        {"name": 1},
+                    )
+                    if camp_doc and camp_doc.get("name"):
+                        t_name = str(camp_doc["name"]).strip()
                 team = t.get("team") or {}
                 leader_name = team.get("leader_name") if isinstance(team, dict) else getattr(team, "leader_name", None)
                 raw_members = team.get("members", []) if isinstance(team, dict) else getattr(team, "members", [])
@@ -499,12 +506,7 @@ async def get_visit_logs(
                 vn_dt = v_dt.astimezone(timezone(timedelta(hours=7))) if v_dt.tzinfo else (v_dt + timedelta(hours=7))
                 time_str = vn_dt.strftime("%H:%M ngày %d/%m/%Y")
 
-                trip_desc = f" trong chuyến đi {t_code}" if t_code else (f" trong chuyến đi {t_name}" if t_name else "")
-                
-                if time_str:
-                    content = f"Đoàn đã tới trường lúc {time_str}{trip_desc}"
-                else:
-                    content = f"Đoàn đã tới trường và check-in làm việc{trip_desc}"
+                content = f"Đã check-in lúc {time_str}" if time_str else "Đã check-in"
 
                 active_logs.append({
                     "id": auto_id,

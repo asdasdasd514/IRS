@@ -17,6 +17,7 @@ import {
 } from '../../utils/reportExcelExporter';
 import { useGoogleConnected, exportAndOpenGoogleSheet, openGoogleSheetPopup } from '../../utils/googleSheetsExport';
 import { formatDate, formatDateTime } from '../../utils/formatters';
+import { computeSingleWaypointTickets } from '../../utils/ticketCounts';
 import { MobileAccordionList } from '../../components/MobileAccordionList/MobileAccordionList';
 
 export const ReportPage: React.FC = () => {
@@ -232,7 +233,7 @@ export const ReportPage: React.FC = () => {
 
         {safeList.length === 0 ? (
           <div className="p-4 text-center text-xs text-slate-400 bg-slate-50/60 border border-dashed border-slate-200 rounded-[5px]">
-            Chưa có học sinh đăng ký chi tiết (tên, SĐT) trong phạm vi báo cáo này.
+            Chưa có học sinh điền form (tên, SĐT) trong phạm vi báo cáo này.
           </div>
         ) : (
           <>
@@ -646,7 +647,7 @@ export const ReportPage: React.FC = () => {
 
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 sm:p-4 text-center">
                 <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-0.5 sm:mb-1 truncate">
-                  Học Sinh Đăng Ký
+                  Học Sinh Điền Form
                 </span>
                 <p className="text-base sm:text-2xl font-black text-teal-700">
                   {campaignSummary.total_registered_students ?? (campaignSummary.registered_students?.length || 0)}{' '}
@@ -889,18 +890,22 @@ export const ReportPage: React.FC = () => {
             '5. Tổng Thu Từng Người'
           )}
 
-          {/* BẢNG 4: DANH SÁCH HỌC SINH ĐĂNG KÝ (chỉ phiếu rõ ràng tên, SĐT thuộc chiến dịch này) */}
+          {/* BẢNG 4: DANH SÁCH HỌC SINH (chỉ phiếu rõ ràng tên, SĐT thuộc chiến dịch này) */}
           {renderRegisteredStudentsSection(
             campaignSummary.registered_students || [],
-            '6. Danh Sách Học Sinh Đăng Ký'
+            Array.isArray(campaignSummary.staff_ticket_stats) && campaignSummary.staff_ticket_stats.length > 0
+              ? '6. Danh Sách Học Sinh'
+              : '5. Danh Sách Học Sinh'
           )}
 
-          {/* 7. GHI CHÚ THỰC ĐỊA TOÀN CHIẾN DỊCH (Chỉ hiển thị nếu có ghi chú) */}
+          {/* GHI CHÚ THỰC ĐỊA TOÀN CHIẾN DỊCH (Chỉ hiển thị nếu có ghi chú) */}
           {Array.isArray(campaignSummary.field_notes) && campaignSummary.field_notes.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-extrabold text-slate-800 uppercase tracking-wide">
-                  7. Ghi Chú Thực Địa Toàn Chiến Dịch
+                  {Array.isArray(campaignSummary.staff_ticket_stats) && campaignSummary.staff_ticket_stats.length > 0
+                    ? '7. Ghi Chú Thực Địa Toàn Chiến Dịch'
+                    : '6. Ghi Chú Thực Địa Toàn Chiến Dịch'}
                 </h2>
                 <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap shrink-0">
                   ({campaignSummary.field_notes.length} ghi chú)
@@ -1044,7 +1049,7 @@ export const ReportPage: React.FC = () => {
                       <span className="text-base sm:text-lg">🎓</span>
                     </div>
                     <div className="min-w-0">
-                      <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase block truncate">Học sinh đăng ký</span>
+                      <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase block truncate">Học sinh điền form</span>
                       <p className="text-base sm:text-xl font-black text-emerald-700">
                         {roundRegisteredStudents.length} <span className="text-[11px] sm:text-xs font-medium text-slate-500">học sinh</span>
                       </p>
@@ -1056,6 +1061,18 @@ export const ReportPage: React.FC = () => {
               })()}
 
               {/* 3. Bảng Kết Quả Thực Địa Các Điểm Trường Căn Gióng Chuẩn Cột */}
+              {(() => {
+                const countSchoolFormStudents = (sch: any) =>
+                  (Array.isArray(sch?.tickets) ? sch.tickets : []).filter(
+                    (t: any) =>
+                      t &&
+                      !t.is_deleted &&
+                      t.source !== 'MANUAL_COUNT' &&
+                      ((t.student_name && String(t.student_name).trim()) || (t.phone && String(t.phone).trim()))
+                  ).length;
+                const totalRoundFormStudents = extractRegisteredStudentsFromSchools(currentReport.schools_data || []).length;
+
+                return (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wide min-w-0">
@@ -1078,9 +1095,7 @@ export const ReportPage: React.FC = () => {
                     const ticketsCount =
                       sch.tickets_collected != null
                         ? sch.tickets_collected
-                        : activeTickets.length > 0
-                          ? (activeTickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || activeTickets.length)
-                          : 0;
+                        : computeSingleWaypointTickets(activeTickets);
                     const visitedTime = sch.visited_at
                       ? formatDateTime(sch.visited_at)
                       : sch.is_visited
@@ -1097,15 +1112,23 @@ export const ReportPage: React.FC = () => {
                     };
                   }}
                   renderDetails={(sch: any) => (
-                    <div>
-                      <span className="text-slate-500">Địa chỉ:</span> {sch.address || 'Chưa có'}
+                    <div className="space-y-1">
+                      <div>
+                        <span className="text-slate-500">Địa chỉ:</span> {sch.address || 'Chưa có'}
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Học sinh điền form:</span>{' '}
+                        <strong className="text-emerald-700">{countSchoolFormStudents(sch)} học sinh</strong>
+                      </div>
                     </div>
                   )}
                   footer={
                     currentReport.schools_data && currentReport.schools_data.length > 0 ? (
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span>TỔNG CỘNG ({currentReport.schools_data.length} trường)</span>
-                        <span className="text-purple-700">{currentReport.total_tickets} phiếu</span>
+                        <span className="text-purple-700">
+                          {currentReport.total_tickets} phiếu • <span className="text-emerald-700">{totalRoundFormStudents} HS</span>
+                        </span>
                       </div>
                     ) : undefined
                   }
@@ -1119,6 +1142,7 @@ export const ReportPage: React.FC = () => {
                         <th className="py-2.5 px-3 max-w-xs">Địa Chỉ</th>
                         <th className="py-2.5 px-3 w-36">Thời Gian Ghé</th>
                         <th className="py-2.5 px-3 text-center w-28">Số Phiếu Thu</th>
+                        <th className="py-2.5 px-3 text-center w-28">HS Điền Form</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -1130,9 +1154,8 @@ export const ReportPage: React.FC = () => {
                           const ticketsCount =
                             sch.tickets_collected != null
                               ? sch.tickets_collected
-                              : activeTickets.length > 0
-                                ? (activeTickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || activeTickets.length)
-                                : 0;
+                              : computeSingleWaypointTickets(activeTickets);
+                          const formCount = countSchoolFormStudents(sch);
                           const visitedTime = sch.visited_at
                             ? formatDateTime(sch.visited_at)
                             : (sch.is_visited ? 'Đã hoàn tất' : 'Chưa tiếp cận');
@@ -1144,12 +1167,13 @@ export const ReportPage: React.FC = () => {
                               <td className="py-2.5 px-3 text-slate-600 max-w-xs">{sch.address || 'Chưa có'}</td>
                               <td className="py-2.5 px-3 text-slate-700">{visitedTime}</td>
                               <td className="py-2.5 px-3 text-center font-black text-purple-700 text-sm">{ticketsCount}</td>
+                              <td className="py-2.5 px-3 text-center font-bold text-emerald-700 text-sm">{formCount}</td>
                             </tr>
                           );
                         })
                       ) : (
                         <tr>
-                          <td colSpan={5} className="py-6 text-center text-slate-400">Chưa có thông tin điểm trường</td>
+                          <td colSpan={6} className="py-6 text-center text-slate-400">Chưa có thông tin điểm trường</td>
                         </tr>
                       )}
                       {/* Dòng tổng cộng căn gióng chuẩn cột */}
@@ -1161,12 +1185,17 @@ export const ReportPage: React.FC = () => {
                           <td className="py-2.5 px-3 text-center text-xs text-purple-700 font-black text-sm">
                             {currentReport.total_tickets} phiếu
                           </td>
+                          <td className="py-2.5 px-3 text-center text-xs text-emerald-700 font-black text-sm">
+                            {totalRoundFormStudents} HS
+                          </td>
                         </tr>
                       )}
                     </tbody>
                   </table>
                 </div>
               </div>
+                );
+              })()}
 
               {/* 4. TỔNG THU TỪNG NGƯỜI */}
               {renderStaffTicketStatsSection(
@@ -1174,12 +1203,12 @@ export const ReportPage: React.FC = () => {
                 '4. Tổng Thu Từng Người'
               )}
 
-              {/* 5. DANH SÁCH HỌC SINH ĐĂNG KÝ (chỉ phiếu rõ ràng tên, SĐT của đúng chuyến đi này) */}
+              {/* 5. DANH SÁCH HỌC SINH (chỉ phiếu rõ ràng tên, SĐT của đúng chuyến đi này) */}
               {renderRegisteredStudentsSection(
                 extractRegisteredStudentsFromSchools(currentReport.schools_data || []),
                 Array.isArray(currentReport.staff_ticket_stats) && currentReport.staff_ticket_stats.length > 0
-                  ? '5. Danh Sách Học Sinh Đăng Ký'
-                  : '4. Danh Sách Học Sinh Đăng Ký'
+                  ? '5. Danh Sách Học Sinh'
+                  : '4. Danh Sách Học Sinh'
               )}
 
               {/* 6. GHI CHÚ THỰC ĐỊA TRONG CHUYẾN ĐI (Chỉ hiển thị nếu có ghi chú tạo trong chuyến đi) */}

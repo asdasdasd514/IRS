@@ -312,7 +312,7 @@ export const AdminVisitsPage: React.FC = () => {
               className="border-0 rounded-none"
               renderSummary={(visit: any) => ({
                 title: visit.school_name || 'Điểm trường',
-                subtitle: `${formatDateTime(visit.visit_date) || 'Chưa có'} • ${visit.trip_code || visit.trip_name || 'Chuyến đi'}`,
+                subtitle: `${formatDateTime(visit.visit_date) || 'Chưa có'} • ${visit.trip_name || visit.campaign_name || 'Chuyến đi'}`,
               })}
               renderDetails={(visit: any) => {
                 const staffStr = getStaffSummary(visit);
@@ -402,11 +402,11 @@ export const AdminVisitsPage: React.FC = () => {
                     </td>
 
                     <td className="py-3 px-3">
-                      <span className="font-bold text-xs text-[#0f3b7d] block flex items-center gap-1">
+                      <span className="font-bold text-xs text-[#0f3b7d] flex items-center gap-1">
                         <Navigation className="w-3 h-3 text-[#0f3b7d] shrink-0" />
-                        <span>{visit.trip_code || visit.trip_name || 'Chuyến đi'}</span>
+                        <span className="truncate">{visit.trip_name || visit.campaign_name || 'Chuyến đi'}</span>
                       </span>
-                      {visit.campaign_name && (
+                      {visit.campaign_name && visit.campaign_name !== visit.trip_name && (
                         <span className="text-[10px] text-slate-400 block truncate mt-0.5">
                           {visit.campaign_name}
                         </span>
@@ -520,7 +520,12 @@ export const AdminVisitsPage: React.FC = () => {
                   </div>
                   <div className="bg-slate-50/80 p-2.5 rounded-[5px] border border-slate-100">
                     <span className="text-slate-400 font-bold block text-[10px] uppercase mb-0.5">Chuyến đi / Đợt</span>
-                    <span className="text-[#0f3b7d] font-bold">{selectedVisitDetail.trip_name || selectedVisitDetail.trip_code || 'Chuyến đi'}</span>
+                    <span className="text-[#0f3b7d] font-bold block">{selectedVisitDetail.trip_name || selectedVisitDetail.trip_code || 'Chuyến đi'}</span>
+                    {selectedVisitDetail.trip_code && selectedVisitDetail.trip_code !== selectedVisitDetail.trip_name && (
+                      <code className="inline-block mt-1 px-1.5 py-0.5 rounded bg-blue-50 text-[#0f3b7d] border border-blue-200 text-[10px] font-semibold">
+                        Mã chuyến: {selectedVisitDetail.trip_code}
+                      </code>
+                    )}
                   </div>
                   <div className="sm:col-span-2 bg-slate-50/80 p-2.5 rounded-[5px] border border-slate-100">
                     <span className="text-slate-400 font-bold block text-[10px] uppercase mb-1">Đoàn công tác</span>

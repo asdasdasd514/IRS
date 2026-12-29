@@ -11,6 +11,7 @@ import { tripApi, ticketApi, reportApi } from '../../services/api';
 import { useAppStore } from '../../store/useAppStore';
 import { useWatchPosition } from '../../hooks';
 import { calculateDistance, formatDistance, buildGoogleMapsDirectionsUrl, getGoogleMapsPlaceUrl } from '../../utils';
+import { computeSingleWaypointTickets } from '../../utils/ticketCounts';
 import type { Waypoint } from '../../types';
 
 export const TripMapPage: React.FC = () => {
@@ -329,11 +330,7 @@ export const TripMapPage: React.FC = () => {
       if (w.tickets_count !== undefined) {
         ticketMap[w.id] = w.tickets_count;
       } else if (Array.isArray(w.tickets) && w.tickets.length > 0) {
-        const sumCollected = w.tickets.reduce(
-          (sum: number, t: any) => sum + (t.tickets_collected || 0),
-          0
-        );
-        ticketMap[w.id] = sumCollected > 0 ? sumCollected : w.tickets.length;
+        ticketMap[w.id] = computeSingleWaypointTickets(w.tickets);
       } else if (w.visited_at) {
         missingVisitedIds.push(w.id);
       }
@@ -349,10 +346,8 @@ export const TripMapPage: React.FC = () => {
         const ticketPromises = missingVisitedIds.map(async (waypointId) => {
           try {
             const tickets = await ticketApi.getAll(waypointId);
-            const totalTickets = tickets.reduce(
-              (sum, ticket: any) => sum + (ticket.tickets_collected || (ticket.student_name ? 1 : 0) || 0),
-              0
-            );
+            const scopedTickets = tickets.filter((t: any) => t.is_current_waypoint !== false);
+            const totalTickets = computeSingleWaypointTickets(scopedTickets);
             return { waypointId, count: totalTickets };
           } catch {
             return { waypointId, count: 0 };

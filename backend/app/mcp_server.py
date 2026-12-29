@@ -664,8 +664,9 @@ async def get_trip_status(trip_id: str) -> Dict[str, Any]:
                 "created_at": vl.get("created_at").isoformat() if isinstance(vl.get("created_at"), datetime) else vl.get("created_at"),
                 "images": [u for u in imgs if u],
             })
+        from app.services.school_counter_service import compute_waypoint_ticket_total
         active_tks = [t for t in (w.get("tickets") or []) if not t.get("is_deleted")]
-        total_tks = sum(_ticket_count_value(t) for t in active_tks)
+        total_tks = compute_waypoint_ticket_total(active_tks)
         manual_tks = sum(_ticket_count_value(t) for t in active_tks if t.get("source") == "MANUAL_COUNT")
         reg_students = sum(1 for t in active_tks if _is_registered_student_ticket(t))
         loc_type = w.get("location_type") or school_loc_map.get(str(w.get("school_id") or ""), "school")
@@ -1036,7 +1037,7 @@ async def add_survey_record(
     email: str = "",
     source: str = "mcp_ai",
 ) -> Dict[str, Any]:
-    """Thêm mới một phiếu học sinh đăng ký vào điểm trường (waypoint_id). Nếu source='PAPER_SCAN' sẽ tự khấu trừ 1 ở MANUAL_COUNT (Cách 1) để không cộng trùng tổng phiếu."""
+    """Thêm mới một phiếu học sinh điền form / scan vào điểm trường (waypoint_id). Không trừ ngược vào MANUAL_COUNT; tổng phiếu tự tính theo max(phiếu nhập, HS điền form)."""
     if not student_name.strip() or not phone.strip():
         return {"error": "Cần nhập họ tên học sinh và số điện thoại."}
     db = get_database()
@@ -1080,37 +1081,15 @@ async def add_survey_record(
         "collection_date": now,
         "created_at": now,
     }
-    deducted_manual = 0
-    if resolved_source.upper() == "PAPER_SCAN":
-        updated_tickets = []
-        for t in (wp_doc.get("tickets") or []):
-            if deducted_manual == 0 and not t.get("is_deleted") and t.get("source") == "MANUAL_COUNT":
-                cur_val = _ticket_count_value(t)
-                if cur_val > 0:
-                    t_copy = dict(t)
-                    t_copy["tickets_collected"] = cur_val - 1
-                    t_copy["updated_at"] = now
-                    if cur_val - 1 <= 0:
-                        t_copy["is_deleted"] = True
-                    updated_tickets.append(t_copy)
-                    deducted_manual = 1
-                    continue
-            updated_tickets.append(t)
-        updated_tickets.append(ticket)
-        await db.campaign_waypoints.update_one(
-            {"id": waypoint_id, "is_deleted": {"$ne": True}},
-            {"$set": {"tickets": updated_tickets, "updated_at": now}},
-        )
-    else:
-        await db.campaign_waypoints.update_one(
-            {"id": waypoint_id, "is_deleted": {"$ne": True}},
-            {"$push": {"tickets": ticket}, "$set": {"updated_at": now}},
-        )
+    await db.campaign_waypoints.update_one(
+        {"id": waypoint_id, "is_deleted": {"$ne": True}},
+        {"$push": {"tickets": ticket}, "$set": {"updated_at": now}},
+    )
 
-    if wp_doc.get("school_id") and deducted_manual == 0:
+    if wp_doc.get("school_id"):
         try:
-            from app.services.school_counter_service import increment_school_tickets
-            await increment_school_tickets(db, wp_doc["school_id"], 1)
+            from app.services.school_counter_service import sync_single_school_tickets
+            await sync_single_school_tickets(db, wp_doc["school_id"])
         except Exception:
             pass
     return {
@@ -1118,7 +1097,6 @@ async def add_survey_record(
         "waypoint_id": waypoint_id,
         "ticket_id": ticket["id"],
         "student_name": ticket["student_name"],
-        "deducted_manual": deducted_manual,
     }
 
 
@@ -1315,11 +1293,10 @@ async def get_daily_summary(date: str = "") -> Dict[str, Any]:
         tid = t.get("id")
         twps = wps_by_trip.get(tid, [])
         visited = sum(1 for w in twps if w.get("is_visited"))
+        from app.services.school_counter_service import compute_waypoint_ticket_total
         tickets_cnt = sum(
-            _ticket_count_value(tk)
+            compute_waypoint_ticket_total(w.get("tickets") or [])
             for w in twps
-            for tk in (w.get("tickets") or [])
-            if not tk.get("is_deleted")
         )
         reg_students_cnt = sum(
             1
@@ -1506,6 +1483,7 @@ async def list_visit_history(school_id: str = "", limit: int = 30) -> Dict[str, 
                     url = img.get("cloudinary_url") or (f"/uploads/{img.get('file_path')}" if img.get("file_path") else None)
                     if url:
                         imgs.append(url)
+        from app.services.school_counter_service import compute_waypoint_ticket_total
         active_tks = [t for t in (w.get("tickets") or []) if not t.get("is_deleted")]
         items.append({
             "waypoint_id": w.get("id"),
@@ -1517,7 +1495,7 @@ async def list_visit_history(school_id: str = "", limit: int = 30) -> Dict[str, 
             "lng": w.get("lng"),
             "visited_at": w.get("visited_at").isoformat() if isinstance(w.get("visited_at"), datetime) else w.get("visited_at"),
             "assigned_staff": w.get("assigned_staff") or [],
-            "tickets_count": sum(_ticket_count_value(t) for t in active_tks),
+            "tickets_count": compute_waypoint_ticket_total(active_tks),
             "registered_students_count": sum(1 for t in active_tks if _is_registered_student_ticket(t)),
             "images": imgs,
         })

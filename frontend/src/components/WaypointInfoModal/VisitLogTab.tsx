@@ -84,12 +84,17 @@ export const VisitLogTab: React.FC<VisitLogTabProps> = ({ logs, isLoading, readO
                   </span>
                 </span>
 
-                {(log.trip_code || log.trip_name) && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-xs font-semibold">
-                    <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Chuyến: <strong>{log.trip_code || log.trip_name}</strong></span>
-                  </span>
-                )}
+                {(() => {
+                  const rawTripLabel = (log.trip_name || '').trim();
+                  const cleanTripLabel = rawTripLabel.replace(/^Chuyến(?:\s+đi)?\s*:\s*/i, '').trim();
+                  if (!cleanTripLabel) return null;
+                  return (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-xs font-semibold">
+                      <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Chuyến: <strong>{cleanTripLabel}</strong></span>
+                    </span>
+                  );
+                })()}
               </div>
 
               {/* Trưởng đoàn & Thành viên đoàn (Tuyệt đối KHÔNG có tài xế) */}

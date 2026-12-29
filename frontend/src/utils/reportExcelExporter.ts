@@ -1,6 +1,7 @@
 import type * as XLSXType from 'xlsx-js-style';
 import type { GoogleSheetTabSpec } from './googleSheetsExport';
 import { formatDate, formatDateTime } from './formatters';
+import { computeSingleWaypointTickets } from './ticketCounts';
 
 const loadXlsxStyle = async (): Promise<typeof XLSXType> => {
   const mod: any = await import('xlsx-js-style');
@@ -300,7 +301,7 @@ const _buildSingleReportTab = (
   rows.push(['Số trường mục tiêu', totalSchools, 'Trường']);
   rows.push(['Số trường đã tiếp cận thành công', schoolsVisited, 'Trường']);
   rows.push(['Tổng số phiếu tuyển sinh thu được', totalTickets, 'Phiếu']);
-  rows.push(['Số học sinh đăng ký chi tiết', registeredStudentsCount, 'Học sinh']);
+  rows.push(['Số học sinh điền form', registeredStudentsCount, 'Học sinh']);
   rows.push([]);
 
   sectionRows.push(rows.length);
@@ -312,7 +313,7 @@ const _buildSingleReportTab = (
     'Tên trường học',
     'Thời gian ghé',
     'Số phiếu thu',
-    'Ghi chú / Đánh giá thực địa',
+    'HS điền form',
   ]);
 
   const studentRows: any[][] = [];
@@ -325,47 +326,43 @@ const _buildSingleReportTab = (
       const ticketsCount =
         s.tickets_collected != null
           ? s.tickets_collected
-          : activeTickets.length > 0
-            ? (activeTickets.reduce((acc: number, t: any) => acc + (t.tickets_collected || 0), 0) || activeTickets.length)
-            : 0;
+          : computeSingleWaypointTickets(activeTickets);
+      const schoolFormTickets = (s.tickets || []).filter(
+        (t: any) =>
+          t &&
+          !t.is_deleted &&
+          t.source !== 'MANUAL_COUNT' &&
+          ((t.student_name && String(t.student_name).trim()) || (t.phone && String(t.phone).trim()))
+      );
       const visitedTime = s.visited_at
         ? formatDateTime(s.visited_at)
         : s.is_visited
           ? 'Đã hoàn tất'
           : 'Chưa tiếp cận';
 
-      const notes = s.notes || s.contact_process || '';
+      rows.push([idx + 1, s.name || '', visitedTime, ticketsCount, schoolFormTickets.length]);
 
-      rows.push([idx + 1, s.name || '', visitedTime, ticketsCount, notes]);
-
-      (s.tickets || []).forEach((t: any) => {
-        const isRegisteredStudent =
-          t &&
-          !t.is_deleted &&
-          t.source !== 'MANUAL_COUNT' &&
-          ((t.student_name && String(t.student_name).trim()) || (t.phone && String(t.phone).trim()));
-        if (isRegisteredStudent) {
-          studentRows.push([
-            studentRows.length + 1,
-            t.student_name || 'Khuyết danh',
-            t.phone || '',
-            t.birth_date || '',
-            t.email || '',
-            t.grade || '',
-            Array.isArray(t.interested_majors) ? t.interested_majors.join(', ') : (t.interested_majors || ''),
-            t.collected_by_staff_name || 'Chưa gắn CTV',
-            t.source || 'QR_ONLINE',
-            s.name || '',
-            tabTitle,
-            t.created_at ? formatDateTime(t.created_at) : '',
-          ]);
-        }
+      schoolFormTickets.forEach((t: any) => {
+        studentRows.push([
+          studentRows.length + 1,
+          t.student_name || 'Khuyết danh',
+          t.phone || '',
+          t.birth_date || '',
+          t.email || '',
+          t.grade || '',
+          Array.isArray(t.interested_majors) ? t.interested_majors.join(', ') : (t.interested_majors || ''),
+          t.collected_by_staff_name || 'Học sinh điền form',
+          t.source || 'QR_ONLINE',
+          s.name || '',
+          tabTitle,
+          t.created_at ? formatDateTime(t.created_at) : '',
+        ]);
       });
     });
 
     const table3DataEndIdx = rows.length;
     totalRows.push(rows.length);
-    rows.push(['TỔNG', `${schools.length} trường`, '', totalTickets, '']);
+    rows.push(['TỔNG', `${schools.length} trường`, '', totalTickets, registeredStudentsCount]);
 
     const fieldNotes = Array.isArray(report.field_notes) ? report.field_notes : [];
     if (fieldNotes.length > 0) {
@@ -412,7 +409,7 @@ const _buildSingleReportTab = (
     };
   }
 
-  rows.push([1, 'Chưa có thông tin điểm trường', '', 0, '']);
+  rows.push([1, 'Chưa có thông tin điểm trường', '', 0, 0]);
   return {
     tab: {
       title: tabTitle,
@@ -429,7 +426,7 @@ const _buildSingleReportTab = (
 };
 
 const _buildStudentSurveyTab = (studentRows: any[][]): GoogleSheetTabSpec => {
-  const banner = 'DANH SÁCH KHẢO SÁT HỌC SINH ĐÃ THU';
+  const banner = 'DANH SÁCH HỌC SINH';
   const stuHeader = [
     'STT',
     'Họ và tên',
@@ -447,7 +444,7 @@ const _buildStudentSurveyTab = (studentRows: any[][]): GoogleSheetTabSpec => {
   const dataRows =
     studentRows.length > 0
       ? studentRows
-      : [['', 'Chưa có phiếu khảo sát học sinh nào trong báo cáo này', '', '', '', '', '', '', '', '', '', '']];
+      : [['', 'Chưa có học sinh điền form trong báo cáo này', '', '', '', '', '', '', '', '', '', '']];
   const rows: any[][] = [
     [banner],
     [],
@@ -495,7 +492,7 @@ const _buildStudentSurveyTab = (studentRows: any[][]): GoogleSheetTabSpec => {
   }
 
   return {
-    title: 'Danh sách khảo sát học sinh',
+    title: 'Danh sách học sinh',
     banner_title: banner,
     rows,
     header_row_indices: headerIndices,
@@ -548,9 +545,13 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
       ? `${formatDate(summary.start_date)} - ${summary.end_date ? formatDate(summary.end_date) : ''}`
       : '2026',
   ]);
+  const totalFormStudents =
+    summary.total_registered_students ??
+    (Array.isArray(summary.registered_students) ? summary.registered_students.length : 0);
   rows.push(['Quy mô thực hiện:', `${totalRounds} đợt công tác`]);
   rows.push(['Số trường mục tiêu:', `${totalSchools} trường`]);
   rows.push(['Tổng số phiếu tích lũy:', `${totalTickets} phiếu`]);
+  rows.push(['Số học sinh điền form:', `${totalFormStudents} học sinh`]);
   rows.push([]);
 
   sectionRows.push(rows.length);
@@ -674,6 +675,25 @@ const _buildCampaignSummaryTabs = (summary: any, roundReports: any[] = []): Goog
       allStudentRows.push([allStudentRows.length + 1, ...sr.slice(1)]);
     });
   });
+
+  if (allStudentRows.length === 0 && Array.isArray(summary.registered_students) && summary.registered_students.length > 0) {
+    summary.registered_students.forEach((st: any) => {
+      allStudentRows.push([
+        allStudentRows.length + 1,
+        st.student_name || 'Khuyết danh',
+        st.phone || '',
+        st.birth_date || '',
+        st.email || '',
+        st.grade || '',
+        Array.isArray(st.interested_majors) ? st.interested_majors.join(', ') : (st.interested_majors || ''),
+        st.collected_by_staff_name || 'Học sinh điền form',
+        st.source || 'QR_ONLINE',
+        st.school_name || '',
+        'Toàn chiến dịch',
+        st.created_at ? formatDateTime(st.created_at) : '',
+      ]);
+    });
+  }
 
   sheets.push(_buildStudentSurveyTab(allStudentRows));
 

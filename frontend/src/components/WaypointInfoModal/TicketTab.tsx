@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { Ticket } from '../../types';
 import { ticketApi } from '../../services/api';
+import { computeGroupedTicketTotal, computeSingleWaypointTickets } from '../../utils/ticketCounts';
 import {
   Trash2,
   User,
@@ -120,7 +121,7 @@ export const TicketTab: React.FC<TicketTabProps> = ({
     currentCampaignTotalTickets,
     campaignBreakdown,
   } = useMemo(() => {
-    const allTotalTks = tickets.reduce((sum, t) => sum + Math.max(0, Number(t.tickets_collected || 1)), 0);
+    const allTotalTks = computeGroupedTicketTotal(tickets);
     const allStudentList = tickets.filter(isRegisteredStudentTicket);
     const allTotalStudents = allStudentList.length;
 
@@ -134,24 +135,22 @@ export const TicketTab: React.FC<TicketTabProps> = ({
         ? tickets.filter((t) => t.is_current_campaign || t.is_current_waypoint !== false)
         : tickets;
 
-    const currentTotalTks = currentWpTickets.reduce(
-      (sum, t) => sum + Math.max(0, Number(t.tickets_collected || 1)),
-      0
-    );
-    const currentCampTotalTks = currentCampTickets.reduce(
-      (sum, t) => sum + Math.max(0, Number(t.tickets_collected || 1)),
-      0
-    );
+    const currentTotalTks =
+      contextMode === 'trip'
+        ? computeSingleWaypointTickets(currentWpTickets)
+        : computeGroupedTicketTotal(currentWpTickets);
+    const currentCampTotalTks = computeGroupedTicketTotal(currentCampTickets);
 
     const manualList = currentWpTickets.filter((t) => !isRegisteredStudentTicket(t));
     const studentList = currentWpTickets.filter(isRegisteredStudentTicket);
 
-    // Gom tổng số phiếu & học sinh đăng ký theo từng chiến dịch (cho chế độ xem Địa điểm & so sánh nhiều chiến dịch)
+    // Gom tổng số phiếu & học sinh điền form theo từng chiến dịch (cho chế độ xem Địa điểm & so sánh nhiều chiến dịch)
     const campMap = new Map<
       string,
       {
         campaign_id: string;
         campaign_name: string;
+        raw_tickets: Ticket[];
         total_tickets: number;
         total_students: number;
         is_current: boolean;
@@ -163,11 +162,12 @@ export const TicketTab: React.FC<TicketTabProps> = ({
       const existing = campMap.get(cKey) || {
         campaign_id: cKey,
         campaign_name: cName,
+        raw_tickets: [],
         total_tickets: 0,
         total_students: 0,
         is_current: false,
       };
-      existing.total_tickets += Math.max(0, Number(t.tickets_collected || 1));
+      existing.raw_tickets.push(t);
       if (isRegisteredStudentTicket(t)) {
         existing.total_students += 1;
       }
@@ -175,6 +175,10 @@ export const TicketTab: React.FC<TicketTabProps> = ({
         existing.is_current = true;
       }
       campMap.set(cKey, existing);
+    });
+
+    campMap.forEach((entry) => {
+      entry.total_tickets = computeGroupedTicketTotal(entry.raw_tickets);
     });
 
     const breakdown = Array.from(campMap.values()).sort((a, b) => {
@@ -240,7 +244,7 @@ export const TicketTab: React.FC<TicketTabProps> = ({
 
         <div className="bg-gradient-to-br from-emerald-50 to-slate-50 p-3.5 sm:p-4 rounded-[5px] border border-emerald-100/80">
           <p className="text-[11px] sm:text-xs font-semibold text-emerald-700 uppercase tracking-wider mb-1">
-            Học sinh đăng ký
+            Học sinh điền form
           </p>
           <div className="flex items-baseline gap-1.5">
             <span className="text-2xl sm:text-3xl font-black text-emerald-800">{displayTotalStudents}</span>
@@ -291,7 +295,7 @@ export const TicketTab: React.FC<TicketTabProps> = ({
                     {c.total_tickets} phiếu
                   </span>
                   <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-100">
-                    {c.total_students} HS đăng ký
+                    {c.total_students} HS điền form
                   </span>
                 </div>
               </div>
@@ -374,7 +378,7 @@ export const TicketTab: React.FC<TicketTabProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                    Phiếu giấy đã nhập:
+                    Tổng phiếu đã nhập:
                   </span>
                   <span className="px-2 py-0.5 rounded bg-[#0f3b7d] text-white font-extrabold text-[11px]">
                     {manualTotalCount} phiếu
@@ -432,29 +436,29 @@ export const TicketTab: React.FC<TicketTabProps> = ({
         </div>
       )}
 
-      {/* 5. DANH SÁCH HỌC SINH ĐĂNG KÝ (Chỉ phiếu có đầy đủ thông tin học sinh: tên / SĐT từ QR, Scan, Google Form) */}
+      {/* 5. DANH SÁCH HỌC SINH (Chỉ phiếu có đầy đủ thông tin học sinh: tên / SĐT từ QR, Scan, Google Form) */}
       {scopedStudentTickets.length === 0 ? (
         scopedTickets.length === 0 ? (
           <div className="text-center py-12 bg-slate-50/60 rounded-[5px] border border-dashed border-slate-200">
             <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
             <p className="text-sm font-bold text-slate-700">Chưa có phiếu thu thập nào</p>
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-              Bấm &ldquo;Thêm phiếu khảo sát&rdquo; để nhập số lượng phiếu giấy, hoặc quét mã QR / scan phiếu để ghi nhận danh sách học sinh đăng ký.
+              Bấm &ldquo;Thêm phiếu khảo sát&rdquo; để nhập tổng số phiếu thu được, hoặc quét mã QR / scan phiếu để ghi nhận danh sách học sinh.
             </p>
           </div>
         ) : (
           <div className="text-center py-8 bg-slate-50/60 rounded-[5px] border border-dashed border-slate-200">
             <FileText className="w-8 h-8 text-slate-300 mx-auto mb-1.5" />
-            <p className="text-xs font-bold text-slate-600">Chưa có học sinh đăng ký chi tiết (tên, SĐT)</p>
+            <p className="text-xs font-bold text-slate-600">Chưa có học sinh điền form (tên, SĐT)</p>
             <p className="text-[11px] text-slate-400 mt-0.5 max-w-sm mx-auto">
-              Danh sách học sinh đăng ký sẽ hiển thị tại đây khi học sinh quét QR hoặc cán bộ scan/tải phiếu lên mục Khảo sát.
+              Danh sách học sinh sẽ hiển thị tại đây khi học sinh quét QR hoặc cán bộ scan/tải phiếu lên mục Khảo sát.
             </p>
           </div>
         )
       ) : (
         <div className="space-y-2.5">
           <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-            Danh sách học sinh đăng ký ({scopedStudentTickets.length} học sinh)
+            Danh sách học sinh ({scopedStudentTickets.length} học sinh)
           </div>
           {scopedStudentTickets.map((ticket, index) => {
             const studentDisplayName =

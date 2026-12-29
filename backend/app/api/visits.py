@@ -228,8 +228,7 @@ async def _gather_all_visits(db) -> List[Dict[str, Any]]:
                     vn_dt = v_date_dt.astimezone(timezone(timedelta(hours=7)))
                     time_display = vn_dt.strftime("%H:%M ngày %d/%m/%Y")
 
-                trip_desc = f" ({t_info.get('trip_code')})" if t_info.get('trip_code') else ""
-                content = f"Đã check-in thực địa lúc {time_display}{trip_desc}." if time_display else "Đã check-in thực địa tại điểm trường."
+                content = f"Đã check-in lúc {time_display}" if time_display else "Đã check-in"
 
                 all_visits.append({
                     "id": auto_id,
@@ -566,7 +565,7 @@ async def export_visits_excel(
             idx,
             time_str,
             v.get("school_name") or "Điểm trường",
-            v.get("trip_code") or v.get("trip_name") or "Chuyến đi",
+            v.get("trip_name") or v.get("campaign_name") or "Chuyến đi",
             doan,
             loai,
             len(v.get("images", [])),

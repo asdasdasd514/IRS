@@ -17,7 +17,11 @@ from app.schemas import (
 )
 from app.services.routing_service import routing_service
 from app.core.cache import api_response_cache
-from app.services.school_counter_service import increment_school_visit, decrement_school_visit
+from app.services.school_counter_service import (
+    increment_school_visit,
+    decrement_school_visit,
+    compute_waypoint_ticket_total,
+)
 from app.services.log_service import log_trip_activity
 import logging
 
@@ -284,23 +288,14 @@ class TripService:
                 w["school"] = school_map[sid]
                 if school_map[sid].get("location_type"):
                     w["location_type"] = school_map[sid].get("location_type")
-            # Tính sẵn tổng số phiếu thu thập của waypoint để frontend có dữ liệu tức thì
-            w["tickets_count"] = sum(
-                t.get("tickets_collected", 0)
-                for t in w.get("tickets", [])
-                if not t.get("is_deleted")
-            )
+            # Tính sẵn tổng số phiếu thu thập của waypoint theo quy tắc max(phiếu nhập, HS điền form)
+            w["tickets_count"] = compute_waypoint_ticket_total(w.get("tickets", []))
 
         trip.pop("_id", None)
         trip["waypoints"] = waypoints
         trip["total_waypoints"] = len(waypoints)
         trip["visited_count"] = sum(1 for w in waypoints if w.get("is_visited"))
-        trip["total_tickets"] = sum(
-            t.get("tickets_collected", 0)
-            for w in waypoints
-            for t in w.get("tickets", [])
-            if not t.get("is_deleted")
-        )
+        trip["total_tickets"] = sum(w.get("tickets_count", 0) for w in waypoints)
 
         # Đính kèm mốc thời gian chiến dịch gốc để Frontend kiểm tra hạn tạo đợt mới
         camp_id = trip.get("campaign_id")
@@ -367,10 +362,8 @@ class TripService:
             trip["school_visited_count"] = sum(1 for w in wps if w.get("type") == WaypointType.SCHOOL.value and w.get("is_visited"))
 
             trip["total_tickets"] = sum(
-                t.get("tickets_collected", 0)
+                compute_waypoint_ticket_total(w.get("tickets", []))
                 for w in wps
-                for t in w.get("tickets", [])
-                if not t.get("is_deleted")
             )
 
         return trips

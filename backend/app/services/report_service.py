@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 
 from app.core.database import get_database
 from app.schemas import WaypointType
+from app.services.school_counter_service import compute_waypoint_ticket_total
 
 logger = logging.getLogger(__name__)
 
@@ -93,12 +94,7 @@ def extract_trip_points(trip: dict):
 def get_point_tickets(p: dict) -> int:
     t_list = p.get("tickets") or []
     if t_list:
-        valid_tickets = [t for t in t_list if not t.get("is_deleted")]
-        collected_sum = sum(int(t.get("tickets_collected", 0)) for t in valid_tickets)
-        if collected_sum > 0:
-            return collected_sum
-        if len(valid_tickets) > 0:
-            return len(valid_tickets)
+        return compute_waypoint_ticket_total(t_list)
     try:
         if p.get("tickets_collected") is not None:
             return int(p["tickets_collected"])
@@ -114,12 +110,12 @@ def is_point_visited(p: dict) -> bool:
 
 
 def aggregate_staff_ticket_stats(schools_list: List[dict]) -> List[dict]:
-    """Tổng hợp số phiếu thu được theo từng tài khoản Staff (không phân biệt trùng/hợp lệ)."""
+    """Tổng hợp số phiếu thu chi tiết theo từng CTV / học sinh điền form (loại trừ MANUAL_COUNT nhập tổng đoàn)."""
     stats_map: Dict[str, Dict[str, Any]] = {}
     for school in schools_list or []:
         school_name = school.get("name") or "Điểm trường"
         for t in school.get("tickets") or []:
-            if t.get("is_deleted"):
+            if t.get("is_deleted") or t.get("source") == "MANUAL_COUNT":
                 continue
             raw_count = t.get("tickets_collected")
             count = int(raw_count) if raw_count is not None else 1
@@ -130,7 +126,7 @@ def aggregate_staff_ticket_stats(schools_list: List[dict]) -> List[dict]:
             staff_name = str(t.get("collected_by_staff_name") or "").strip()
             username = str(t.get("collected_by_username") or "").strip()
             if staff_id == "__unassigned__":
-                staff_name = "Học sinh quét"
+                staff_name = "Học sinh điền form"
             elif not staff_name:
                 staff_name = username or staff_id
 
@@ -675,7 +671,7 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
         if tickets_count == 0 and cw_match:
             tickets_count = get_point_tickets(cw_match)
         if tickets_count == 0 and s_tickets:
-            tickets_count = sum(int(t.get("tickets_collected", 0)) for t in s_tickets if not t.get("is_deleted"))
+            tickets_count = compute_waypoint_ticket_total(s_tickets)
 
         # 1. Truy vấn thông tin trường trong db.schools để lấy tổng số lần ghé thăm lịch sử
         school_doc = None
@@ -713,6 +709,8 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
 
         # Lần ghé thăm trong chuyến đi hiện tại (nếu đã ghé)
         if is_v:
+            v_time_label = to_vietnam_time(s_visited_at) if s_visited_at else ""
+            default_checkin_note = f"Đã check-in lúc {v_time_label}" if v_time_label else "Đã check-in"
             visit_history.append({
                 "trip_id": trip_id,
                 "trip_name": trip.get("name") or "Chuyến đi này",
@@ -720,7 +718,7 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
                 "date": s_visited_at or now,
                 "staff": s.get("our_contact_person") or (trip.get("assigned_staff", [{}])[0].get("name") if trip.get("assigned_staff") else None),
                 "tickets": tickets_count,
-                "notes": s.get("notes") or s.get("contact_process") or "Đã hoàn thành check-in thực địa",
+                "notes": s.get("notes") or s.get("contact_process") or default_checkin_note,
                 "is_current": True
             })
 
@@ -818,7 +816,7 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
                 )
                 if matched_cs is not None:
                     matched_cs["tickets"].append(ct)
-                    matched_cs["tickets_collected"] = matched_cs.get("tickets_collected", 0) + max(1, int(ct.get("tickets_collected", 1) or 1))
+                    matched_cs["tickets_collected"] = compute_waypoint_ticket_total(matched_cs["tickets"])
                 else:
                     unmatched_camp_tickets.append(ct)
             if unmatched_camp_tickets:
@@ -832,7 +830,7 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
                     "total_visits": 0,
                     "visit_history": [],
                     "tickets": unmatched_camp_tickets,
-                    "tickets_collected": sum(max(1, int(t.get("tickets_collected", 1) or 1)) for t in unmatched_camp_tickets),
+                    "tickets_collected": compute_waypoint_ticket_total(unmatched_camp_tickets),
                     "visit_logs": [],
                     "notes": "Phiếu thu ở cấp chiến dịch (không gắn điểm trường cụ thể)",
                 })
@@ -952,11 +950,7 @@ async def generate_trip_report(trip_id: str, created_at: Optional[datetime] = No
 
 
 def _count_active_tickets(tickets: list) -> int:
-    total = 0
-    for t in (tickets or []):
-        if isinstance(t, dict) and not t.get("is_deleted"):
-            total += max(1, int(t.get("tickets_collected", 1) or 1))
-    return total
+    return compute_waypoint_ticket_total(tickets)
 
 
 def _sync_report_schools_live(
@@ -1483,11 +1477,10 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
             if isinstance(t, dict) and t.get("id")
         }
         unmatched_sum_tks = []
-        matched_camp_tk_total = 0
+        matched_by_key: Dict[str, list] = {}
         for ct in camp_level_tickets:
             if ct.get("id") and str(ct.get("id")) in seen_sum_tids:
                 continue
-            ct_val = max(1, int(ct.get("tickets_collected", 1) or 1))
             ct_sid = str(ct.get("school_id") or "")
             ct_wid = str(ct.get("waypoint_id") or "")
             matched_key = None
@@ -1496,14 +1489,27 @@ async def get_campaign_summary_report(campaign_id: str) -> dict:
             elif ct_wid and ct_wid in schools_map:
                 matched_key = ct_wid
             if matched_key:
-                schools_map[matched_key]["total_tickets"] += ct_val
-                matched_camp_tk_total += ct_val
+                matched_by_key.setdefault(matched_key, []).append(ct)
                 all_schools_for_staff_stats.append({
                     "name": schools_map[matched_key].get("name") or "Điểm trường",
                     "tickets": [ct],
                 })
             else:
                 unmatched_sum_tks.append(ct)
+        matched_camp_tk_total = 0
+        for m_key, extra_cts in matched_by_key.items():
+            # Ghép phiếu cấp chiến dịch vào đúng trường và tính phần chênh theo max(manual, detail)
+            base_tks = []
+            for s_src in all_schools_for_staff_stats:
+                s_src_key = s_src.get("school_id") or s_src.get("id") or s_src.get("name")
+                if s_src_key == m_key:
+                    base_tks.extend(s_src.get("tickets") or [])
+            before_cnt = compute_waypoint_ticket_total(base_tks)
+            after_cnt = compute_waypoint_ticket_total(base_tks + extra_cts)
+            diff = max(0, after_cnt - before_cnt)
+            if diff > 0:
+                schools_map[m_key]["total_tickets"] += diff
+                matched_camp_tk_total += diff
         if matched_camp_tk_total > 0:
             if rounds_data:
                 rounds_data[-1]["tickets_collected"] += matched_camp_tk_total

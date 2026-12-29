@@ -12,6 +12,130 @@ from app.core.database import get_database
 logger = logging.getLogger(__name__)
 
 
+def compute_waypoint_ticket_total(tickets) -> int:
+    """
+    Tính tổng số phiếu thực tế tại 1 điểm dừng (waypoint):
+      total = max(tổng phiếu nhập tay MANUAL_COUNT, tổng phiếu học sinh điền form / scan)
+    - Không cộng chồng học sinh điền form (QR_ONLINE, PAPER_SCAN, GOOGLE_FORM...) lên tổng phiếu đã nhập.
+    - Không trừ ngược vào MANUAL_COUNT (giữ nguyên số tổng người dùng nhập).
+    - Nếu chưa nhập tổng (0) hoặc số học sinh điền form/scan vượt mốc đã nhập -> lấy số lớn hơn.
+    """
+    manual_total = 0
+    detail_total = 0
+    for t in (tickets or []):
+        if not isinstance(t, dict) or t.get("is_deleted"):
+            continue
+        raw = t.get("tickets_collected")
+        if t.get("source") == "MANUAL_COUNT":
+            try:
+                val = int(raw) if raw is not None else 0
+            except (ValueError, TypeError):
+                val = 0
+            manual_total += max(0, val)
+        else:
+            try:
+                val = int(raw) if raw is not None else 1
+            except (ValueError, TypeError):
+                val = 1
+            detail_total += max(1, val)
+    return max(manual_total, detail_total)
+
+
+def _compute_school_points_ticket_total(all_points: list, extra_camp_tickets: list) -> int:
+    """Tính tổng phiếu tích lũy của 1 trường qua nhiều điểm dừng / chiến dịch (mỗi điểm dừng áp dụng max(manual, detail))."""
+    seen_point_ids = set()
+    seen_ticket_ids = set()
+    wp_buckets = {}
+    camp_to_wp = {}
+
+    for pt in (all_points or []):
+        pt_id = pt.get("id") or str(pt.get("_id") or "")
+        if pt_id and pt_id in seen_point_ids:
+            continue
+        if pt_id:
+            seen_point_ids.add(pt_id)
+        pt_active = []
+        for t in (pt.get("tickets") or []):
+            if not isinstance(t, dict) or t.get("is_deleted"):
+                continue
+            tid = t.get("id")
+            if tid and tid in seen_ticket_ids:
+                continue
+            if tid:
+                seen_ticket_ids.add(tid)
+            pt_active.append(t)
+        bucket_key = pt_id or f"pt-{len(wp_buckets)}"
+        wp_buckets[bucket_key] = pt_active
+        cid = pt.get("campaign_id")
+        if cid:
+            camp_to_wp[str(cid)] = bucket_key
+
+    orphan_by_camp = {}
+    for t in (extra_camp_tickets or []):
+        if not isinstance(t, dict) or t.get("is_deleted"):
+            continue
+        tid = t.get("id")
+        if tid and tid in seen_ticket_ids:
+            continue
+        if tid:
+            seen_ticket_ids.add(tid)
+        t_wid = str(t.get("waypoint_id") or "")
+        t_cid = str(t.get("campaign_id") or "")
+        if t_wid and t_wid in wp_buckets:
+            wp_buckets[t_wid].append(t)
+        elif t_cid and t_cid in camp_to_wp:
+            wp_buckets[camp_to_wp[t_cid]].append(t)
+        else:
+            orphan_by_camp.setdefault(t_cid or "orphan", []).append(t)
+
+    total = sum(compute_waypoint_ticket_total(tks) for tks in wp_buckets.values())
+    total += sum(compute_waypoint_ticket_total(tks) for tks in orphan_by_camp.values())
+    return total
+
+
+async def sync_single_school_tickets(db, school_id: str) -> int:
+    """Tính lại và cập nhật chính xác `total_tickets` cho 1 trường học theo quy tắc max(phiếu nhập, HS điền form) từng điểm dừng."""
+    if not school_id:
+        return 0
+    school_doc = await db.schools.find_one(
+        {"$or": [{"id": school_id}, {"code": school_id}], "is_deleted": {"$ne": True}},
+        {"_id": 1, "id": 1, "code": 1},
+    )
+    if not school_doc:
+        return 0
+
+    sid = school_doc.get("id") or str(school_doc.get("_id"))
+    scode = school_doc.get("code")
+    match_or = [{"school_id": sid}]
+    if scode and scode != sid:
+        match_or.append({"school_id": scode})
+
+    query = {"$or": match_or, "is_deleted": {"$ne": True}}
+    cw_items = await db.campaign_waypoints.find(query, {"id": 1, "campaign_id": 1, "tickets": 1}).to_list(length=1000)
+    w_items = await db.waypoints.find(query, {"id": 1, "campaign_id": 1, "tickets": 1}).to_list(length=1000)
+
+    extra_camp_tickets = []
+    camp_match_ids = [x for x in (sid, scode) if x]
+    if camp_match_ids:
+        async for camp in db.campaigns.find(
+            {"is_deleted": {"$ne": True}, "tickets.school_id": {"$in": camp_match_ids}},
+            {"id": 1, "tickets": 1},
+        ):
+            for t in (camp.get("tickets") or []):
+                if isinstance(t, dict) and not t.get("is_deleted") and t.get("school_id") in camp_match_ids:
+                    t_copy = dict(t)
+                    if not t_copy.get("campaign_id"):
+                        t_copy["campaign_id"] = camp.get("id")
+                    extra_camp_tickets.append(t_copy)
+
+    total_tickets = _compute_school_points_ticket_total(cw_items + w_items, extra_camp_tickets)
+    await db.schools.update_one(
+        {"_id": school_doc["_id"]},
+        {"$set": {"total_tickets": total_tickets, "updated_at": datetime.now(timezone.utc)}},
+    )
+    return total_tickets
+
+
 async def increment_school_visit(db, school_id: str, visited_time: datetime = None):
     """Tăng biến đếm tổng số lần ghé thăm cho trường học (O(1) Atomic)"""
     if not school_id:
@@ -47,36 +171,17 @@ async def decrement_school_visit(db, school_id: str):
 
 
 async def increment_school_tickets(db, school_id: str, tickets_count: int):
-    """Tăng biến đếm tổng số phiếu tuyển sinh thu thập được (O(1) Atomic)"""
-    if not school_id or tickets_count <= 0:
+    """Đồng bộ chính xác tổng số phiếu của trường theo quy tắc max(phiếu nhập, HS điền form) từng điểm dừng."""
+    if not school_id:
         return
-    now = datetime.now(timezone.utc)
-    await db.schools.update_one(
-        {"$or": [{"id": school_id}, {"code": school_id}], "is_deleted": {"$ne": True}},
-        {
-            "$inc": {"total_tickets": tickets_count},
-            "$set": {"updated_at": now}
-        }
-    )
+    await sync_single_school_tickets(db, school_id)
 
 
 async def decrement_school_tickets(db, school_id: str, tickets_count: int):
-    """Giảm biến đếm khi xóa phiếu thu"""
-    if not school_id or tickets_count <= 0:
+    """Đồng bộ chính xác tổng số phiếu của trường sau khi xóa/sửa phiếu."""
+    if not school_id:
         return
-    now = datetime.now(timezone.utc)
-    await db.schools.update_one(
-        {"$or": [{"id": school_id}, {"code": school_id}], "is_deleted": {"$ne": True}},
-        {
-            "$inc": {"total_tickets": -tickets_count},
-            "$set": {"updated_at": now}
-        }
-    )
-    # Đảm bảo không âm
-    await db.schools.update_one(
-        {"$or": [{"id": school_id}, {"code": school_id}], "total_tickets": {"$lt": 0}},
-        {"$set": {"total_tickets": 0}}
-    )
+    await sync_single_school_tickets(db, school_id)
 
 
 async def sync_all_school_counters():
@@ -139,11 +244,9 @@ async def sync_all_school_counters():
         all_points = cw_items + w_items
 
         total_visits = 0
-        total_tickets = 0
         last_visited_at = None
 
         seen_point_ids = set()
-        seen_ticket_ids = set()
         for pt in all_points:
             pt_id = pt.get("id")
             if pt_id in seen_point_ids:
@@ -165,34 +268,24 @@ async def sync_all_school_counters():
                 if l_dt and (not last_visited_at or l_dt > last_visited_at):
                     last_visited_at = l_dt
 
-            tickets = [t for t in pt.get("tickets", []) if not t.get("is_deleted")]
-            for t in tickets:
-                tid = t.get("id")
-                if tid and tid in seen_ticket_ids:
+            for t in pt.get("tickets", []):
+                if not isinstance(t, dict) or t.get("is_deleted"):
                     continue
-                if tid:
-                    seen_ticket_ids.add(tid)
-                total_tickets += int(t.get("tickets_collected", 0))
                 t_dt = _to_utc_dt(t.get("collection_date") or t.get("created_at"))
                 if t_dt and (not last_visited_at or t_dt > last_visited_at):
                     last_visited_at = t_dt
 
-        # Cộng thêm phiếu nằm ở campaigns.tickets của trường này
         extra_camp_tickets = []
         if school_id and school_id in campaign_tickets_by_school:
             extra_camp_tickets.extend(campaign_tickets_by_school[school_id])
         if school_code and school_code != school_id and school_code in campaign_tickets_by_school:
             extra_camp_tickets.extend(campaign_tickets_by_school[school_code])
         for t in extra_camp_tickets:
-            tid = t.get("id")
-            if tid and tid in seen_ticket_ids:
-                continue
-            if tid:
-                seen_ticket_ids.add(tid)
-            total_tickets += int(t.get("tickets_collected", 1))
             t_dt = _to_utc_dt(t.get("collection_date") or t.get("created_at"))
             if t_dt and (not last_visited_at or t_dt > last_visited_at):
                 last_visited_at = t_dt
+
+        total_tickets = _compute_school_points_ticket_total(all_points, extra_camp_tickets)
 
         await db.schools.update_one(
             {"_id": s["_id"]},

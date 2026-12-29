@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Waypoint } from '../../types';
 import { waypointDetailApi, visitLogApi, ticketApi } from '../../services/api';
 import { getGoogleMapsPlaceUrl } from '../../utils/navigation';
+import { computeGroupedTicketTotal, computeSingleWaypointTickets } from '../../utils/ticketCounts';
 import { DetailTab } from './DetailTab';
 import { VisitLogTab } from './VisitLogTab';
 import { TicketTab } from './TicketTab';
@@ -90,7 +91,9 @@ export const WaypointInfoModal: React.FC<WaypointInfoModalProps> = ({
       contextMode === 'trip'
         ? tickets.filter((t) => t.is_current_waypoint !== false)
         : tickets;
-    return scoped.reduce((sum, t) => sum + Math.max(0, Number(t.tickets_collected || 1)), 0);
+    return contextMode === 'trip'
+      ? computeSingleWaypointTickets(scoped)
+      : computeGroupedTicketTotal(scoped);
   }, [tickets, contextMode]);
 
   useEffect(() => {

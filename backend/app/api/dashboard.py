@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from app.core.database import get_database
 from app.services.auth_service import get_current_user
+from app.services.school_counter_service import compute_waypoint_ticket_total
 
 router = APIRouter(prefix="/dashboard", tags=["Admissions Dashboard"])
 
@@ -117,9 +118,18 @@ async def get_dashboard_stats(
         visited_schools_count = len(visited_school_ids)
 
         # 4. Trích xuất Phiếu khảo sát thực tế (Tickets) từ cả waypoints & campaigns.tickets
+        # Tính tổng phiếu theo từng điểm dừng: max(phiếu nhập MANUAL_COUNT, số HS điền form/scan)
         extracted_tickets: List[Dict[str, Any]] = []
         seen_dash_ticket_ids = set()
+        wp_ticket_buckets: Dict[str, List[Dict[str, Any]]] = {}
+        school_camp_to_bucket: Dict[str, str] = {}
         for wp in waypoints:
+            wp_key = str(wp.get("id") or wp.get("_id") or f"wp-{len(wp_ticket_buckets)}")
+            bucket = wp_ticket_buckets.setdefault(wp_key, [])
+            sid_w = str(wp.get("school_id") or "")
+            cid_w = str(wp.get("campaign_id") or "")
+            if sid_w and cid_w:
+                school_camp_to_bucket[f"{cid_w}::{sid_w}"] = wp_key
             t_list = wp.get("tickets")
             if isinstance(t_list, list):
                 for t in t_list:
@@ -130,7 +140,9 @@ async def get_dashboard_stats(
                         if tid:
                             seen_dash_ticket_ids.add(tid)
                         extracted_tickets.append(t)
+                        bucket.append(t)
         for c in campaigns:
+            c_id_str = str(c.get("id") or c.get("_id") or "")
             c_tickets = c.get("tickets")
             if isinstance(c_tickets, list):
                 for t in c_tickets:
@@ -141,8 +153,19 @@ async def get_dashboard_stats(
                         if tid:
                             seen_dash_ticket_ids.add(tid)
                         extracted_tickets.append(t)
+                        t_wid = str(t.get("waypoint_id") or "")
+                        t_sid = str(t.get("school_id") or "")
+                        if t_wid and t_wid in wp_ticket_buckets:
+                            wp_ticket_buckets[t_wid].append(t)
+                        elif t_sid and c_id_str and f"{c_id_str}::{t_sid}" in school_camp_to_bucket:
+                            wp_ticket_buckets[school_camp_to_bucket[f"{c_id_str}::{t_sid}"]].append(t)
+                        else:
+                            orphan_key = f"camp-{c_id_str or 'general'}-{t_sid or 'orphan'}"
+                            wp_ticket_buckets.setdefault(orphan_key, []).append(t)
 
-        extracted_tickets_total = sum(max(1, int(t.get("tickets_collected") or 1)) for t in extracted_tickets)
+        extracted_tickets_total = sum(
+            compute_waypoint_ticket_total(b_tks) for b_tks in wp_ticket_buckets.values()
+        )
         if clean_cid:
             total_surveys_count = extracted_tickets_total
         else:
@@ -230,12 +253,13 @@ async def get_dashboard_stats(
         p_mode = (trend_period or "day").strip().lower()
         if p_mode not in ("day", "month", "year"):
             p_mode = "day"
-        if extracted_tickets:
+        if wp_ticket_buckets:
             from datetime import timedelta as _td
             vn_tz = timezone(_td(hours=7))
             period_counts: Dict[str, int] = {}
-            for t in extracted_tickets:
-                raw_d = t.get("created_at") or t.get("submitted_at") or t.get("date")
+
+            def _ticket_period_key(tk: Dict[str, Any]) -> str:
+                raw_d = tk.get("created_at") or tk.get("collection_date") or tk.get("submitted_at") or tk.get("date")
                 dt_vn: Optional[datetime] = None
                 if isinstance(raw_d, datetime):
                     dt_obj = raw_d if raw_d.tzinfo else raw_d.replace(tzinfo=timezone.utc)
@@ -253,14 +277,26 @@ async def get_dashboard_stats(
                                 dt_vn = None
                 if dt_vn is None:
                     dt_vn = datetime.now(vn_tz)
-
                 if p_mode == "year":
-                    p_key = dt_vn.strftime("%Y")
-                elif p_mode == "month":
-                    p_key = dt_vn.strftime("%Y-%m")
+                    return dt_vn.strftime("%Y")
+                if p_mode == "month":
+                    return dt_vn.strftime("%Y-%m")
+                return dt_vn.strftime("%Y-%m-%d")
+
+            for b_tks in wp_ticket_buckets.values():
+                if not b_tks:
+                    continue
+                manual_tks = [t for t in b_tks if t.get("source") == "MANUAL_COUNT"]
+                detail_tks = [t for t in b_tks if t.get("source") != "MANUAL_COUNT"]
+                manual_sum = sum(max(0, int(t.get("tickets_collected") or 0)) for t in manual_tks)
+                detail_sum = sum(max(1, int(t.get("tickets_collected") or 1)) for t in detail_tks)
+                if manual_sum >= detail_sum and manual_sum > 0:
+                    p_key = _ticket_period_key(manual_tks[0])
+                    period_counts[p_key] = period_counts.get(p_key, 0) + manual_sum
                 else:
-                    p_key = dt_vn.strftime("%Y-%m-%d")
-                period_counts[p_key] = period_counts.get(p_key, 0) + max(1, int(t.get("tickets_collected") or 1))
+                    for t in detail_tks:
+                        p_key = _ticket_period_key(t)
+                        period_counts[p_key] = period_counts.get(p_key, 0) + max(1, int(t.get("tickets_collected") or 1))
 
             limit_n = 7 if p_mode == "day" else (12 if p_mode == "month" else 5)
             cum_total = 0
