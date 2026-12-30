@@ -610,52 +610,86 @@ export const PublicSurveyPage: React.FC = () => {
                     q.title.toLowerCase().includes('major') ||
                     q.id.toLowerCase().includes('major');
                   const allOpts = q.options || [];
-                  const qSearch = majorSearch.trim().toLowerCase();
+                  const foldVn = (str: string) =>
+                    str
+                      .replace(/đ/g, 'd')
+                      .replace(/Đ/g, 'D')
+                      .normalize('NFD')
+                      .replace(/[\u0300-\u036f]/g, '')
+                      .toLowerCase()
+                      .trim();
+                  const qSearch = foldVn(majorSearch);
+                  const matchesMajor = (opt: string) => {
+                    const folded = foldVn(opt);
+                    if (folded.includes(qSearch)) return true;
+                    const initials = folded
+                      .split(/[^a-z0-9]+/)
+                      .filter(Boolean)
+                      .map((w) => w[0])
+                      .join('');
+                    return initials.includes(qSearch);
+                  };
                   const visibleOpts =
                     isMajorQ && qSearch
-                      ? allOpts.filter((o) => o.toLowerCase().includes(qSearch))
+                      ? allOpts.filter(matchesMajor)
                       : allOpts;
+                  const selectedList: string[] = Array.isArray(currentVal) ? currentVal : [];
                   const isOtherOn = !!otherMajorEnabled[q.id];
+                  const shouldScroll = isMajorQ && allOpts.length > 8;
 
                   return (
                     <div className="space-y-2">
                       {isMajorQ && allOpts.length > 6 && (
-                        <input
-                          type="text"
-                          value={majorSearch}
-                          onChange={(e) => setMajorSearch(e.target.value)}
-                          placeholder="Tìm nhanh tên ngành..."
-                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-[5px] text-xs text-slate-800 focus:outline-none focus:border-[#0f3b7d]"
-                        />
+                        <div className="space-y-1.5">
+                          <input
+                            type="text"
+                            value={majorSearch}
+                            onChange={(e) => setMajorSearch(e.target.value)}
+                            placeholder="Tìm nhanh tên ngành (vd: CNTT, Dược, Ô tô, Luật...)"
+                            className="w-full px-3 py-2 bg-white border border-slate-300 rounded-[5px] text-xs text-slate-800 focus:outline-none focus:border-[#0f3b7d]"
+                          />
+                          {selectedList.length > 0 && (
+                            <div className="text-[11px] font-semibold text-[#0f3b7d]">
+                              Đã chọn {selectedList.length} ngành
+                            </div>
+                          )}
+                        </div>
                       )}
 
-                      {visibleOpts.map((opt, optIdx) => {
-                        const selectedList: string[] = Array.isArray(currentVal) ? currentVal : [];
-                        const isChecked = selectedList.includes(opt);
-                        return (
-                          <button
-                            key={optIdx}
-                            type="button"
-                            onClick={() => handleToggleCheckboxOption(q.id, opt)}
-                            className={`w-full text-left p-3 rounded-[5px] border text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
-                              isChecked
-                                ? 'bg-blue-50/80 border-[#0f3b7d] text-[#0f3b7d] shadow-2xs'
-                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            <span className="leading-snug">{opt}</span>
-                            <span
-                              className={`w-4 h-4 rounded-[3px] flex items-center justify-center text-[10px] shrink-0 border ml-2 ${
+                      <div className={shouldScroll ? 'max-h-[300px] overflow-y-auto pr-1 space-y-2' : 'space-y-2'}>
+                        {visibleOpts.map((opt, optIdx) => {
+                          const isChecked = selectedList.includes(opt);
+                          return (
+                            <button
+                              key={optIdx}
+                              type="button"
+                              onClick={() => handleToggleCheckboxOption(q.id, opt)}
+                              className={`w-full text-left p-3 rounded-[5px] border text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
                                 isChecked
-                                  ? 'bg-[#0f3b7d] border-[#0f3b7d] text-white'
-                                  : 'border-slate-300 bg-white'
+                                  ? 'bg-blue-50/80 border-[#0f3b7d] text-[#0f3b7d] shadow-2xs'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                               }`}
                             >
-                              {isChecked && <Check className="w-3 h-3 text-white stroke-[3]" />}
-                            </span>
-                          </button>
-                        );
-                      })}
+                              <span className="leading-snug">{opt}</span>
+                              <span
+                                className={`w-4 h-4 rounded-[3px] flex items-center justify-center text-[10px] shrink-0 border ml-2 ${
+                                  isChecked
+                                    ? 'bg-[#0f3b7d] border-[#0f3b7d] text-white'
+                                    : 'border-slate-300 bg-white'
+                                }`}
+                              >
+                                {isChecked && <Check className="w-3 h-3 text-white stroke-[3]" />}
+                              </span>
+                            </button>
+                          );
+                        })}
+
+                        {isMajorQ && qSearch && visibleOpts.length === 0 && (
+                          <div className="py-3 px-3 text-center text-xs text-slate-500 bg-slate-50 rounded-[5px] border border-dashed border-slate-200">
+                            Không tìm thấy ngành phù hợp — bạn có thể chọn &quot;Ngành khác&quot; bên dưới.
+                          </div>
+                        )}
+                      </div>
 
                       {isMajorQ && (
                         <div className="space-y-2 pt-0.5">

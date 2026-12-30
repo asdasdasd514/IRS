@@ -46,14 +46,22 @@ interface CampaignSurveyModalProps {
 }
 
 const DEFAULT_MAJORS_LIST = [
-  'Công nghệ thông tin & Trí tuệ nhân tạo (AI)',
-  'Kỹ thuật phần mềm & Thiết kế vi mạch',
-  'Quản trị kinh doanh & Digital Marketing',
-  'Tài chính - Ngân hàng & Công nghệ tài chính (FinTech)',
-  'Ngôn ngữ Anh & Tiếng Anh thương mại',
-  'Truyền thông đa phương tiện & Quan hệ công chúng',
-  'Logistics & Quản lý chuỗi cung ứng',
-  'Y khoa & Dược học & Điều dưỡng',
+  'Công nghệ thông tin',
+  'Trí tuệ nhân tạo (AI)',
+  'An toàn thông tin',
+  'Truyền thông đa phương tiện',
+  'Quản trị kinh doanh',
+  'Marketing',
+  'Thương mại điện tử',
+  'Logistics và Quản lý chuỗi cung ứng',
+  'Kế toán',
+  'Tài chính - Ngân hàng',
+  'Luật kinh tế',
+  'Dược học',
+  'Ngôn ngữ Anh',
+  'Ngôn ngữ Trung Quốc',
+  'Đông phương học (Nhật Bản học / Hàn Quốc học)',
+  'Công nghệ kỹ thuật ô tô',
 ];
 
 export function CampaignSurveyModal({

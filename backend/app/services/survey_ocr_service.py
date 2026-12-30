@@ -42,7 +42,7 @@ def _normalize_grade(raw: Any) -> str:
 
 
 def _build_extraction_prompt(majors_list: List[str], image_count: int = 1) -> str:
-    majors_hint = ", ".join(majors_list) if majors_list else "Công nghệ thông tin, Quản trị kinh doanh, Kế toán - Tài chính, Ngôn ngữ Anh"
+    majors_hint = ", ".join(majors_list) if majors_list else "Công nghệ thông tin, Quản trị kinh doanh, Kế toán, Tài chính - Ngân hàng, Dược học, Ngôn ngữ Anh, Công nghệ kỹ thuật ô tô"
     multi_img_rule = ""
     if image_count > 1:
         multi_img_rule = (

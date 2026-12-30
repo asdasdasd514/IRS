@@ -625,13 +625,21 @@ class ReportListResponse(BaseModel):
 
 DEFAULT_MAJORS_LIST = [
     "Công nghệ thông tin",
-    "Kỹ thuật phần mềm",
+    "Trí tuệ nhân tạo (AI)",
+    "An toàn thông tin",
+    "Truyền thông đa phương tiện",
     "Quản trị kinh doanh",
     "Marketing",
-    "Thiết kế đồ họa",
+    "Thương mại điện tử",
+    "Logistics và Quản lý chuỗi cung ứng",
+    "Kế toán",
+    "Tài chính - Ngân hàng",
+    "Luật kinh tế",
+    "Dược học",
     "Ngôn ngữ Anh",
-    "Kế toán - Tài chính",
-    "Logistics & Quản lý chuỗi cung ứng"
+    "Ngôn ngữ Trung Quốc",
+    "Đông phương học (Nhật Bản học / Hàn Quốc học)",
+    "Công nghệ kỹ thuật ô tô",
 ]
 
 
