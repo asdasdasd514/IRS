@@ -82,7 +82,7 @@ export const NAV_GROUPS: NavGroupConfig[] = [
         label: 'Địa điểm',
         path: '/admin/locations',
         icon: Building2,
-        roles: ['admin'],
+        roles: ['admin', 'staff'],
       },
       {
         id: 'accounts',

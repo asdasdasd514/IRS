@@ -1,7 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { LayoutGrid, X, LogOut } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { NAV_GROUPS, BOTTOM_NAV_ITEMS, MAIN_NAV_ITEMS } from './sidebarNavConfig';
+import { NAV_GROUPS, BOTTOM_NAV_ITEMS, MAIN_NAV_ITEMS, type NavItemConfig } from './sidebarNavConfig';
 
 interface MobileBottomNavProps {
   menuOpen: boolean;
@@ -45,24 +45,68 @@ export function MobileBottomNav({ menuOpen, onOpenMenu, onCloseMenu }: MobileBot
     if (sysGroup) {
       sysGroup.items = [...sysGroup.items, ...extraBottomItems];
     } else {
-      secondaryGroups.push({ id: 'extra', title: 'Khác', items: extraBottomItems });
+      secondaryGroups.push({ id: 'system', title: 'Hệ thống', items: extraBottomItems });
     }
   }
 
+  // Với Staff/CTV: nhóm Quản lý chỉ có 1 mục (Địa điểm) và Hệ thống chỉ có 1 mục (Cài đặt)
+  // -> Đưa cả 2 xuống hàng cuối chia đôi trái/phải chung 1 dòng cho gọn 2 hàng
+  const mgmtGroup = secondaryGroups.find((g) => g.id === 'management');
+  const sysGroup = secondaryGroups.find((g) => g.id === 'system');
+  const useCompactSplitRow = Boolean(
+    mgmtGroup &&
+      sysGroup &&
+      mgmtGroup.items.length === 1 &&
+      sysGroup.items.length === 1
+  );
+
+  const fullWidthGroups = useCompactSplitRow
+    ? secondaryGroups.filter((g) => g.id !== 'management' && g.id !== 'system')
+    : secondaryGroups;
+
+  const renderTile = (item: NavItemConfig) => {
+    const Icon = item.icon;
+    return (
+      <NavLink
+        key={item.id}
+        to={item.path}
+        onClick={onCloseMenu}
+        className={({ isActive }) =>
+          `relative flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl border text-center transition-all duration-150 active:scale-[0.97] ${
+            isActive
+              ? 'bg-blue-50 border-blue-200 text-[#0f3b7d]'
+              : 'bg-slate-50/70 border-slate-200/70 text-slate-700 hover:bg-slate-100'
+          }`
+        }
+      >
+        {item.path === '/admin/zalo' && zaloUnreadCount > 0 && (
+          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 min-w-[18px] rounded-full bg-red-500 text-white text-[10px] font-bold leading-none">
+            {zaloUnreadCount > 99 ? '99+' : zaloUnreadCount}
+          </span>
+        )}
+        <Icon className="w-5 h-5 shrink-0" />
+        <span className="text-[11px] font-semibold leading-tight line-clamp-2">
+          {item.label}
+        </span>
+      </NavLink>
+    );
+  };
+
   return (
     <>
-      {/* Backdrop cho Bottom Sheet "Thêm" */}
-      {menuOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs lg:hidden"
-          onClick={onCloseMenu}
-        />
-      )}
-
-      {/* Bottom Sheet chứa các mục phụ (dạng lưới icon gọn gàng) */}
+      {/* Backdrop mờ dần êm ái cho Bottom Sheet "Thêm" */}
       <div
-        className={`fixed inset-x-0 bottom-0 z-50 lg:hidden bg-white rounded-t-2xl border-t border-slate-200 shadow-2xl transition-transform duration-300 ease-out max-h-[82vh] flex flex-col ${
-          menuOpen ? 'translate-y-0' : 'translate-y-full pointer-events-none'
+        className={`fixed inset-0 z-40 bg-slate-900/45 backdrop-blur-[2px] lg:hidden transition-opacity duration-300 ease-out ${
+          menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+        onClick={onCloseMenu}
+        aria-hidden={!menuOpen}
+      />
+
+      {/* Bottom Sheet màu trắng trượt mở mượt mà */}
+      <div
+        className={`fixed inset-x-0 bottom-0 z-50 lg:hidden bg-white rounded-t-2xl border-t border-slate-200 shadow-2xl will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] max-h-[82vh] flex flex-col ${
+          menuOpen ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
         }`}
       >
         <div className="flex justify-center pt-2.5 pb-1 shrink-0">
@@ -82,42 +126,34 @@ export function MobileBottomNav({ menuOpen, onOpenMenu, onCloseMenu }: MobileBot
         </div>
 
         <div className="p-4 pb-6 overflow-y-auto space-y-4">
-          {secondaryGroups.map((group) => (
+          {fullWidthGroups.map((group) => (
             <div key={group.id} className="space-y-2">
               <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
                 {group.title}
               </div>
               <div className="grid grid-cols-3 gap-2">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.id}
-                      to={item.path}
-                      onClick={onCloseMenu}
-                      className={({ isActive }) =>
-                        `relative flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl border text-center transition ${
-                          isActive
-                            ? 'bg-blue-50 border-blue-200 text-[#0f3b7d]'
-                            : 'bg-slate-50/70 border-slate-200/70 text-slate-700 hover:bg-slate-100'
-                        }`
-                      }
-                    >
-                      {item.path === '/admin/zalo' && zaloUnreadCount > 0 && (
-                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 min-w-[18px] rounded-full bg-red-500 text-white text-[10px] font-bold leading-none">
-                          {zaloUnreadCount > 99 ? '99+' : zaloUnreadCount}
-                        </span>
-                      )}
-                      <Icon className="w-5 h-5 shrink-0" />
-                      <span className="text-[11px] font-semibold leading-tight line-clamp-2">
-                        {item.label}
-                      </span>
-                    </NavLink>
-                  );
-                })}
+                {group.items.map((item) => renderTile(item))}
               </div>
             </div>
           ))}
+
+          {/* Hàng dưới cùng chia đôi cho Staff/CTV: Trái = Quản lý (Địa điểm), Phải = Hệ thống (Cài đặt) */}
+          {useCompactSplitRow && mgmtGroup && sysGroup && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
+                  {mgmtGroup.title}
+                </div>
+                {renderTile(mgmtGroup.items[0])}
+              </div>
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
+                  {sysGroup.title}
+                </div>
+                {renderTile(sysGroup.items[0])}
+              </div>
+            </div>
+          )}
 
           {/* Nút Đăng xuất ở cuối menu Thêm */}
           <div className="pt-2 border-t border-slate-100">
@@ -127,7 +163,7 @@ export function MobileBottomNav({ menuOpen, onOpenMenu, onCloseMenu }: MobileBot
                 onCloseMenu();
                 startSplitTransition(user?.username || 'admin', 'close');
               }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200/70 text-xs font-bold transition cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200/70 text-xs font-bold transition-all duration-150 active:scale-[0.98] cursor-pointer"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               <span>Đăng xuất</span>
@@ -153,7 +189,7 @@ export function MobileBottomNav({ menuOpen, onOpenMenu, onCloseMenu }: MobileBot
                 to={item.path}
                 onClick={onCloseMenu}
                 className={({ isActive }) =>
-                  `flex flex-col items-center justify-center gap-1 rounded-lg mx-0.5 my-1 transition ${
+                  `flex flex-col items-center justify-center gap-1 rounded-lg mx-0.5 my-1 transition-all duration-150 active:scale-95 ${
                     isActive
                       ? 'text-[#0f3b7d] bg-blue-50/80 font-bold'
                       : 'text-slate-500 hover:text-slate-800 font-medium'
@@ -171,7 +207,7 @@ export function MobileBottomNav({ menuOpen, onOpenMenu, onCloseMenu }: MobileBot
           <button
             type="button"
             onClick={menuOpen ? onCloseMenu : onOpenMenu}
-            className={`relative flex flex-col items-center justify-center gap-1 rounded-lg mx-0.5 my-1 transition cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-1 rounded-lg mx-0.5 my-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               isMoreActive
                 ? 'text-[#0f3b7d] bg-blue-50/80 font-bold'
                 : 'text-slate-500 hover:text-slate-800 font-medium'

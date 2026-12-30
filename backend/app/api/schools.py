@@ -370,7 +370,7 @@ async def get_school_media_library(
 async def delete_school_media_image(
     school_id: str,
     image_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_admin_user)
 ):
     """Xóa ảnh khỏi kho ảnh của trường học"""
     db = get_database()

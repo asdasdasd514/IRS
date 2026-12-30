@@ -299,14 +299,7 @@ function App() {
             </AdminOnlyRoute>
           }
         />
-        <Route
-          path="locations"
-          element={
-            <AdminOnlyRoute>
-              <AdminLocationsPage />
-            </AdminOnlyRoute>
-          }
-        />
+        <Route path="locations" element={<AdminLocationsPage />} />
         <Route path="locations/:schoolId" element={<Navigate to="/admin/locations" replace />} />
         <Route path="schools/:schoolId" element={<Navigate to="/admin/locations" replace />} />
         <Route

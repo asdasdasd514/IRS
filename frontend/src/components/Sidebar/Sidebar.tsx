@@ -1,57 +1,17 @@
-import { NavLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { ChevronDown } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { NAV_GROUPS, BOTTOM_NAV_ITEMS } from './sidebarNavConfig';
-import { BrandLogo } from '../BrandLogo/BrandLogo';
 
 interface SidebarProps {
   onCloseMobile?: () => void;
 }
 
-// Icon La Bàn Định Hướng Trắng Sáng với Kim Xoay 360 Độ Liên Tục
-function AnimatedCompass() {
-  return (
-    <div
-      className="relative flex items-center justify-center shrink-0 ml-auto"
-      style={{ width: '24px', height: '24px' }}
-      title="Đang kích hoạt"
-    >
-      <svg
-        style={{ width: '24px', height: '24px' }}
-        viewBox="0 0 28 28"
-        fill="none"
-        className="drop-shadow-[0_0_6px_rgba(255,255,255,0.65)]"
-      >
-        <circle
-          cx="14"
-          cy="14"
-          r="11.5"
-          stroke="#ffffff"
-          strokeWidth="2"
-          strokeOpacity="0.95"
-        />
-      </svg>
-
-      <div
-        className="absolute inset-0 flex items-center justify-center animate-compass-spin"
-        style={{ transformOrigin: 'center center' }}
-      >
-        <svg
-          style={{ width: '18px', height: '18px' }}
-          viewBox="0 0 28 28"
-          fill="none"
-          className="drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]"
-        >
-          <polygon points="14,3.5 17.5,14 14,11.5 10.5,14" fill="#ffffff" />
-          <polygon points="14,24.5 17.5,14 14,16.5 10.5,14" fill="#bae6fd" />
-          <circle cx="14" cy="14" r="2.6" fill="#ffffff" stroke="#0f3b7d" strokeWidth="1" />
-        </svg>
-      </div>
-    </div>
-  );
-}
-
 export function Sidebar({ onCloseMobile }: SidebarProps) {
   const { user, sidebarCollapsed, toggleSidebar, zaloUnreadCount } = useAppStore();
+  const location = useLocation();
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   const isCollapsed = Boolean(sidebarCollapsed && !onCloseMobile);
   const userRole = user?.role || (user?.is_admin ? 'admin' : 'staff');
@@ -65,135 +25,242 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
     item.roles.includes(userRole)
   );
 
+  // Tự động mở nhóm chứa trang đang truy cập nếu nhóm đó đang bị thu gọn
+  useEffect(() => {
+    const activeGroup = NAV_GROUPS.find((group) =>
+      group.items.some(
+        (item) =>
+          location.pathname === item.path ||
+          location.pathname.startsWith(`${item.path}/`)
+      )
+    );
+    if (activeGroup) {
+      setCollapsedGroups((prev) =>
+        prev[activeGroup.id] ? { ...prev, [activeGroup.id]: false } : prev
+      );
+    }
+  }, [location.pathname]);
+
+  const toggleGroup = (groupId: string) => {
+    setCollapsedGroups((prev) => ({
+      ...prev,
+      [groupId]: !prev[groupId],
+    }));
+  };
+
   return (
     <aside
       className={`${
         isCollapsed ? 'w-20' : 'w-64'
-      } bg-gradient-to-b from-[#0f3b7d] via-[#0d336d] to-[#0a2858] text-blue-100 h-screen flex flex-col border-r border-white/10 select-none shrink-0 transition-all duration-300 ease-in-out shadow-lg z-20 relative`}
+      } bg-white text-slate-700 h-screen flex flex-col border-r border-slate-200/90 select-none shrink-0 transition-[width] duration-300 ease-in-out shadow-[2px_0_12px_rgba(15,23,42,0.03)] z-20 relative`}
     >
-      {/* Brand Header */}
+      {/* Brand Header (gọn 1 dòng, nền pha xanh nhẹ) */}
       {isCollapsed ? (
-        <div className="pt-5 pb-4 px-2 flex flex-col items-center justify-center border-b border-white/10">
+        <div className="pt-4 pb-3.5 px-2 flex flex-col items-center justify-center border-b border-slate-100 bg-gradient-to-b from-[#f8fbff] to-white shrink-0">
           <div
             role="button"
             onClick={toggleSidebar}
-            className="cursor-pointer hover:scale-105 transition active:scale-95"
+            className="cursor-pointer group/logo relative flex items-center justify-center p-1 rounded-xl hover:bg-blue-50/70 transition-all duration-200 active:scale-95"
             title="Bấm vào logo để mở rộng sidebar"
           >
-            <BrandLogo size="md" showText={false} variant="concept1" />
+            <img
+              src="/irs-logo.png"
+              alt="IRS Admissions Logo"
+              className="w-10 h-10 aspect-square object-contain rounded-xl transition-transform duration-300 group-hover/logo:scale-105 group-hover/logo:rotate-2 drop-shadow-2xs"
+              draggable={false}
+            />
           </div>
         </div>
       ) : (
-        <div className="px-5 pt-5 pb-4 flex items-center border-b border-white/10">
+        <div className="px-4 py-3.5 flex items-center border-b border-slate-100 bg-gradient-to-r from-[#f8fbff] to-white shrink-0">
           <div
             role="button"
             onClick={!onCloseMobile ? toggleSidebar : undefined}
-            className={`flex items-center min-w-0 select-none ${
-              !onCloseMobile ? 'cursor-pointer group' : ''
+            className={`flex items-center gap-2.5 min-w-0 w-full select-none group/logo ${
+              !onCloseMobile ? 'cursor-pointer' : ''
             }`}
             title={!onCloseMobile ? 'Bấm vào logo để thu gọn sidebar' : undefined}
           >
-            <BrandLogo size="md" showText={true} textColor="text-white" variant="concept1" />
+            <div className="w-9 h-9 rounded-xl bg-white border border-blue-100 shadow-2xs flex items-center justify-center shrink-0 overflow-hidden transition-transform duration-300 group-hover/logo:scale-105 group-hover/logo:rotate-2">
+              <img
+                src="/irs-logo.png"
+                alt="IRS Admissions Logo"
+                className="w-8 h-8 object-contain"
+                draggable={false}
+              />
+            </div>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="text-[15px] font-black tracking-tight text-[#0f3b7d] truncate">
+                IRS Admissions
+              </div>
+              <div className="text-[10.5px] font-medium text-slate-400 truncate mt-0.5">
+                Tuyển sinh Đại học Lạc Hồng
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {/* Main Navigation Container */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
-        {/* Navigation scroll area */}
         <nav
           className={`h-full ${
-            isCollapsed ? 'px-2 py-3' : 'px-3 py-3'
-          } space-y-4 overflow-y-auto overflow-x-hidden`}
+            isCollapsed ? 'px-2.5 py-3 space-y-2' : 'px-3 py-3 space-y-3'
+          } overflow-y-auto overflow-x-hidden`}
         >
-          {filteredNavGroups.map((group, gIdx) => (
-            <div key={group.id} className="space-y-1">
-              {isCollapsed ? (
-                gIdx > 0 && <div className="my-2 border-t border-white/10 mx-2" title={group.title} />
-              ) : (
-                <div className="px-3.5 pt-1 pb-1 text-[10px] font-bold text-sky-200/80 uppercase tracking-wider">
-                  {group.title}
-                </div>
-              )}
-              <div className="space-y-1">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.id}
-                      to={item.path}
-                      onClick={onCloseMobile}
-                      title={isCollapsed ? `${group.title}: ${item.label}` : undefined}
-                      className={({ isActive }) =>
-                        `flex items-center ${
-                          isCollapsed
-                            ? 'justify-center p-2.5 rounded-lg'
-                            : 'gap-3 px-3.5 py-2.5 rounded-lg text-xs'
-                        } transition-colors duration-150 group relative border ${
-                          isActive
-                            ? 'bg-white/20 border-white/30 text-white font-bold shadow-sm'
-                            : 'border-transparent text-white/90 hover:text-white hover:bg-white/10 font-medium'
-                        }`
-                      }
-                    >
-                      {({ isActive }) => (
-                        <>
-                          {/* Thanh nhấn xanh biển sáng gọn ở mép trái */}
-                          {isActive && (
-                            <span
-                              className={`absolute ${
-                                isCollapsed ? '-left-2' : '-left-3'
-                              } inset-y-1.5 w-1 bg-sky-300 rounded-r-full z-30 transition-all duration-200`}
+          {filteredNavGroups.map((group, gIdx) => {
+            const isGroupCollapsed = Boolean(collapsedGroups[group.id]);
+
+            if (isCollapsed) {
+              return (
+                <div key={group.id} className="space-y-1">
+                  {gIdx > 0 && (
+                    <div
+                      className="my-2 border-t border-slate-100 mx-2"
+                      title={group.title}
+                    />
+                  )}
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const showZaloDot =
+                      item.path === '/admin/zalo' && zaloUnreadCount > 0;
+                    return (
+                      <NavLink
+                        key={item.id}
+                        to={item.path}
+                        onClick={onCloseMobile}
+                        title={`${group.title}: ${item.label}`}
+                        className={({ isActive }) =>
+                          `relative flex items-center justify-center p-2.5 rounded-lg transition-all duration-150 active:scale-95 group ${
+                            isActive
+                              ? 'bg-[#eff6ff] text-[#2563eb] ring-1 ring-blue-200/70 shadow-2xs'
+                              : 'text-slate-500 hover:bg-slate-50 hover:text-[#0f3b7d]'
+                          }`
+                        }
+                      >
+                        {({ isActive }) => (
+                          <>
+                            <Icon
+                              className={`w-[18px] h-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105 ${
+                                isActive
+                                  ? 'text-[#2563eb]'
+                                  : 'text-slate-400 group-hover:text-[#2563eb]'
+                              }`}
                             />
-                          )}
+                            {(showZaloDot || item.badge) && (
+                              <span
+                                className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-white ${
+                                  showZaloDot
+                                    ? 'bg-red-500 animate-pulse'
+                                    : 'bg-blue-500'
+                                }`}
+                              />
+                            )}
+                          </>
+                        )}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              );
+            }
 
-                          <Icon
-                            className={`w-4.5 h-4.5 shrink-0 transition-colors duration-150 ${
-                              isActive
-                                ? 'text-white'
-                                : 'text-white/85 group-hover:text-white'
-                            }`}
-                          />
+            return (
+              <div key={group.id}>
+                {/* Tiêu đề nhóm có thể bấm thu gọn/mở rộng mượt */}
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10.5px] font-bold text-slate-400 hover:text-[#0f3b7d] uppercase tracking-wider rounded-md transition-colors duration-150 cursor-pointer group/hdr"
+                  aria-expanded={!isGroupCollapsed}
+                >
+                  <span>{group.title}</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 group-hover/hdr:text-[#0f3b7d] transition-transform duration-200 ease-out ${
+                      isGroupCollapsed ? '-rotate-90' : 'rotate-0'
+                    }`}
+                  />
+                </button>
 
-                          {!isCollapsed && (
-                            <>
-                              <span className="flex-1 text-[13px] truncate">
-                                {item.label}
-                              </span>
+                {/* Danh sách mục con có đường kẻ dọc mảnh + chuyển động trượt êm */}
+                <div
+                  className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                    isGroupCollapsed
+                      ? 'grid-rows-[0fr] opacity-0'
+                      : 'grid-rows-[1fr] opacity-100'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div className="mt-0.5 ml-3 pl-2.5 border-l border-slate-200/90 space-y-0.5 py-0.5">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const showZaloUnread =
+                          item.path === '/admin/zalo' && zaloUnreadCount > 0;
+                        return (
+                          <NavLink
+                            key={item.id}
+                            to={item.path}
+                            onClick={onCloseMobile}
+                            className={({ isActive }) =>
+                              `relative flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13px] transition-all duration-150 active:scale-[0.98] group ${
+                                isActive
+                                  ? 'bg-[#eff6ff] text-[#0f3b7d] font-bold'
+                                  : 'text-slate-600 hover:bg-slate-50/90 hover:text-[#0f3b7d] font-medium'
+                              }`
+                            }
+                          >
+                            {({ isActive }) => (
+                              <>
+                                {/* Thanh nhấn xanh dương nổi trên đường kẻ dọc của nhóm */}
+                                <span
+                                  className={`absolute -left-[11.5px] inset-y-1.5 w-[2.5px] rounded-full bg-[#2563eb] transition-all duration-200 ${
+                                    isActive
+                                      ? 'opacity-100 scale-y-100'
+                                      : 'opacity-0 scale-y-50'
+                                  }`}
+                                />
 
-                              {item.path === '/admin/zalo' && zaloUnreadCount > 0 ? (
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-500 text-white font-bold shrink-0 shadow-xs">
-                                  {zaloUnreadCount > 99 ? '99+' : zaloUnreadCount}
-                                </span>
-                              ) : item.badge ? (
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-400/25 text-white border border-sky-300/40 font-semibold shrink-0">
-                                  {item.badge}
-                                </span>
-                              ) : isActive ? (
-                                <AnimatedCompass />
-                              ) : null}
-                            </>
-                          )}
+                                <div className="flex items-center gap-2.5 flex-1 min-w-0 transition-transform duration-150 group-hover:translate-x-0.5">
+                                  <Icon
+                                    className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
+                                      isActive
+                                        ? 'text-[#2563eb]'
+                                        : 'text-slate-400 group-hover:text-[#2563eb]'
+                                    }`}
+                                  />
+                                  <span className="flex-1 truncate">
+                                    {item.label}
+                                  </span>
+                                </div>
 
-                          {isCollapsed && ((item.path === '/admin/zalo' && zaloUnreadCount > 0) || item.badge) && (
-                            <span className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[#0f3b7d] ${
-                              item.path === '/admin/zalo' && zaloUnreadCount > 0 ? 'bg-red-500' : 'bg-sky-300'
-                            }`} />
-                          )}
-                        </>
-                      )}
-                    </NavLink>
-                  );
-                })}
+                                {showZaloUnread ? (
+                                  <span className="text-[10px] px-1.5 py-0.5 min-w-[18px] text-center rounded-full bg-red-500 text-white font-bold shrink-0 shadow-2xs animate-pulse leading-none">
+                                    {zaloUnreadCount > 99
+                                      ? '99+'
+                                      : zaloUnreadCount}
+                                  </span>
+                                ) : item.badge ? (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-50 text-[#2563eb] border border-blue-200 font-semibold shrink-0 leading-none">
+                                    {item.badge}
+                                  </span>
+                                ) : null}
+                              </>
+                            )}
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
       </div>
 
-      {/* Bottom Section */}
+      {/* Bottom Section (Cài đặt) */}
       <div
-        className={`p-3 border-t border-white/10 space-y-1.5 shrink-0 relative ${
+        className={`p-2.5 border-t border-slate-100 space-y-1 shrink-0 bg-white ${
           isCollapsed ? 'flex flex-col items-center' : ''
         }`}
       >
@@ -206,43 +273,34 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
               onClick={onCloseMobile}
               title={isCollapsed ? item.label : undefined}
               className={({ isActive }) =>
-                `flex items-center ${
+                `relative flex items-center ${
                   isCollapsed
                     ? 'justify-center p-2.5 rounded-lg w-full'
-                    : 'gap-3 px-3.5 py-2.5 rounded-lg text-xs'
-                } transition-colors duration-150 group relative border ${
+                    : 'gap-2.5 px-3 py-2 rounded-md text-[13px]'
+                } transition-all duration-150 active:scale-[0.98] group ${
                   isActive
-                    ? 'bg-white/20 border-white/30 text-white font-bold shadow-sm'
-                    : 'border-transparent text-white/90 hover:text-white hover:bg-white/10 font-medium'
+                    ? 'bg-[#eff6ff] text-[#0f3b7d] font-bold'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-[#0f3b7d] font-medium'
                 }`
               }
             >
               {({ isActive }) => (
-                <>
-                  {isActive && (
-                    <span
-                      className={`absolute ${
-                        isCollapsed ? '-left-2' : '-left-3'
-                      } inset-y-1.5 w-1 bg-sky-300 rounded-r-full z-30 transition-all duration-200`}
-                    />
-                  )}
-
+                <div
+                  className={`flex items-center ${
+                    isCollapsed ? 'justify-center' : 'gap-2.5 flex-1 min-w-0 transition-transform duration-150 group-hover:translate-x-0.5'
+                  }`}
+                >
                   <Icon
-                    className={`w-4.5 h-4.5 shrink-0 transition-colors duration-150 ${
+                    className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
                       isActive
-                        ? 'text-white'
-                        : 'text-white/85 group-hover:text-white'
+                        ? 'text-[#2563eb]'
+                        : 'text-slate-400 group-hover:text-[#2563eb]'
                     }`}
                   />
                   {!isCollapsed && (
-                    <>
-                      <span className="flex-1 text-[13px] truncate">
-                        {item.label}
-                      </span>
-                      {isActive && <AnimatedCompass />}
-                    </>
+                    <span className="flex-1 truncate">{item.label}</span>
                   )}
-                </>
+                </div>
               )}
             </NavLink>
           );

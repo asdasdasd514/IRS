@@ -20,12 +20,15 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { schoolApi, mapsApi } from '../../../services/api';
+import { useAppStore } from '../../../store/useAppStore';
 import { getGoogleMapsPlaceUrl } from '../../../utils/navigation';
 import { WaypointInfoModal } from '../../../components/WaypointInfoModal/WaypointInfoModal';
 import { Portal } from '../../../components/common/Portal';
 import { MobileAccordionList } from '../../../components/MobileAccordionList/MobileAccordionList';
 
 export function AdminLocationsPage() {
+  const user = useAppStore((state) => state.user);
+  const isAdmin = Boolean(user?.role === 'admin' || user?.is_admin);
   const [schools, setSchools] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
@@ -206,6 +209,7 @@ export function AdminLocationsPage() {
   };
 
   const handleOpenCreateModal = () => {
+    if (!isAdmin) return;
     setEditingSchool(null);
     setFormData({
       location_type: 'school',
@@ -236,6 +240,7 @@ export function AdminLocationsPage() {
   };
 
   const handleOpenEditModal = (school: any) => {
+    if (!isAdmin) return;
     setEditingSchool(school);
     setFormData({
       location_type: getLocationType(school),
@@ -260,6 +265,7 @@ export function AdminLocationsPage() {
 
   const handleSaveSchool = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdmin) return;
     if (!formData.name.trim()) {
       alert('Vui lòng nhập tên trường học.');
       return;
@@ -329,6 +335,7 @@ export function AdminLocationsPage() {
   };
 
   const handleDeleteSchool = async (school: any) => {
+    if (!isAdmin) return;
     if (!window.confirm(`Bạn có chắc muốn xóa trường "${school.name}" khỏi danh mục?`)) {
       return;
     }
@@ -378,8 +385,8 @@ export function AdminLocationsPage() {
           </div>
           <div className="min-w-0">
             <h1 className="text-[15px] sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
-              <span className="sm:hidden">Quản lý Địa điểm</span>
-              <span className="hidden sm:inline">Quản Lý Địa Điểm & Trường Học</span>
+              <span className="sm:hidden">{isAdmin ? 'Quản lý Địa điểm' : 'Danh sách Địa điểm'}</span>
+              <span className="hidden sm:inline">{isAdmin ? 'Quản Lý Địa Điểm & Trường Học' : 'Danh Bạ Địa Điểm & Trường Học'}</span>
             </h1>
             <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
               Hồ sơ danh bạ trường mục tiêu, ban giám hiệu và tọa độ GPS lấy từ Google Maps.
@@ -387,13 +394,15 @@ export function AdminLocationsPage() {
           </div>
         </div>
 
-        <button
-          onClick={handleOpenCreateModal}
-          className="bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold py-2 px-3 sm:px-4 rounded-lg transition duration-200 flex items-center justify-center gap-1.5 text-xs sm:text-sm shadow-xs shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Thêm địa điểm</span>
-        </button>
+        {isAdmin && (
+          <button
+            onClick={handleOpenCreateModal}
+            className="bg-[#0f3b7d] hover:bg-[#0c2f64] text-white font-semibold py-2 px-3 sm:px-4 rounded-lg transition duration-200 flex items-center justify-center gap-1.5 text-xs sm:text-sm shadow-xs shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm địa điểm</span>
+          </button>
+        )}
       </div>
 
       {/* Success Notification */}
@@ -491,7 +500,9 @@ export function AdminLocationsPage() {
           <Building2 className="w-12 h-12 text-slate-300 mx-auto mb-3" />
           <p className="text-base font-bold text-slate-700">Chưa có trường học nào phù hợp</p>
           <p className="text-xs text-slate-400 mt-1">
-            Nhấn nút "Thêm trường học" để bổ sung trường mới cùng tọa độ Google Maps.
+            {isAdmin
+              ? 'Nhấn nút "Thêm địa điểm" để bổ sung trường mới cùng tọa độ Google Maps.'
+              : 'Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc phân loại.'}
           </p>
         </div>
       ) : viewMode === 'grid' ? (
@@ -532,30 +543,34 @@ export function AdminLocationsPage() {
                         setSelectedSchoolForDetail(s);
                       }}
                       title="Xem thông tin chi tiết & lịch sử trường"
-                      className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
+                      className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
                     >
                       <Eye className="w-4 h-4" />
                     </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenEditModal(s);
-                      }}
-                      title="Chỉnh sửa thông tin & tọa độ trường"
-                      className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteSchool(s);
-                      }}
-                      title="Xóa trường này"
-                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {isAdmin && (
+                      <>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenEditModal(s);
+                          }}
+                          title="Chỉnh sửa thông tin & tọa độ trường"
+                          className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteSchool(s);
+                          }}
+                          title="Xóa trường này"
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -682,28 +697,32 @@ export function AdminLocationsPage() {
                     )}
                   </div>
                 )}
-                <div className="grid grid-cols-3 gap-2 pt-0.5">
+                <div className={`grid ${isAdmin ? 'grid-cols-3' : 'grid-cols-1'} gap-2 pt-0.5`}>
                   <button
                     type="button"
                     onClick={() => setSelectedSchoolForDetail(s)}
                     className="py-2 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold text-center transition cursor-pointer"
                   >
-                    Xem nhanh
+                    {isAdmin ? 'Xem nhanh' : 'Xem chi tiết'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditModal(s)}
-                    className="py-2 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold text-center transition cursor-pointer"
-                  >
-                    Sửa
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteSchool(s)}
-                    className="py-2 px-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-bold text-center transition cursor-pointer"
-                  >
-                    Xóa
-                  </button>
+                  {isAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(s)}
+                        className="py-2 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold text-center transition cursor-pointer"
+                      >
+                        Sửa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSchool(s)}
+                        className="py-2 px-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-bold text-center transition cursor-pointer"
+                      >
+                        Xóa
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -803,24 +822,28 @@ export function AdminLocationsPage() {
                         <button
                           onClick={() => setSelectedSchoolForDetail(s)}
                           title="Xem thông tin chi tiết & lịch sử trường"
-                          className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
+                          className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => handleOpenEditModal(s)}
-                          title="Chỉnh sửa thông tin & tọa độ trường"
-                          className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteSchool(s)}
-                          title="Xóa trường này"
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {isAdmin && (
+                          <>
+                            <button
+                              onClick={() => handleOpenEditModal(s)}
+                              title="Chỉnh sửa thông tin & tọa độ trường"
+                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteSchool(s)}
+                              title="Xóa trường này"
+                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -885,8 +908,8 @@ export function AdminLocationsPage() {
         </div>
       )}
 
-      {/* Modal Thêm Trường Học Mới Với Google Maps Integration */}
-      {isModalOpen && (
+      {/* Modal Thêm Trường Học Mới Với Google Maps Integration (Chỉ Admin) */}
+      {isAdmin && isModalOpen && (
         <Portal>
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
             <div className="bg-white rounded-lg max-w-xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[90vh] overflow-y-auto animate-slide-up">
@@ -1192,6 +1215,7 @@ export function AdminLocationsPage() {
       {selectedSchoolForDetail && (
         <WaypointInfoModal
           contextMode="school"
+          readOnly={!isAdmin}
           waypoint={{
             id: selectedSchoolForDetail.id || selectedSchoolForDetail._id,
             school_id: selectedSchoolForDetail.id || selectedSchoolForDetail._id,
@@ -1215,13 +1239,17 @@ export function AdminLocationsPage() {
           }}
           isOpen={!!selectedSchoolForDetail}
           onClose={() => setSelectedSchoolForDetail(null)}
-          onEditSchool={(schoolId) => {
-            const found = schools.find((item) => (item.id || item._id) === schoolId) || selectedSchoolForDetail;
-            setSelectedSchoolForDetail(null);
-            if (found) {
-              handleOpenEditModal(found);
-            }
-          }}
+          onEditSchool={
+            isAdmin
+              ? (schoolId) => {
+                  const found = schools.find((item) => (item.id || item._id) === schoolId) || selectedSchoolForDetail;
+                  setSelectedSchoolForDetail(null);
+                  if (found) {
+                    handleOpenEditModal(found);
+                  }
+                }
+              : undefined
+          }
         />
       )}
     </div>
