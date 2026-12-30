@@ -340,11 +340,12 @@ def build_default_questions(majors=None, fields_enabled=None):
     if fields.get("grade", True):
         questions.append({
             "id": "grade",
-            "type": "radio",
-            "title": "Khối lớp hiện tại",
+            "type": "text",
+            "title": "Lớp hiện tại",
+            "placeholder": "Nhập lớp của bạn",
             "required": False,
             "is_core": False,
-            "options": ["Khối 12", "Khối 11", "Khối 10"]
+            "options": []
         })
     if len(majors_list) > 0:
         questions.append({

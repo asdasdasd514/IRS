@@ -110,10 +110,10 @@ export const PublicSurveyPage: React.FC = () => {
     if (config?.fields_enabled?.grade !== false) {
       fallback.push({
         id: 'grade',
-        type: 'radio',
-        title: 'Khối lớp hiện tại',
+        type: 'text',
+        title: 'Lớp hiện tại',
+        placeholder: 'Nhập lớp của bạn',
         required: false,
-        options: ['Khối 12', 'Khối 11', 'Khối 10'],
       });
     }
 

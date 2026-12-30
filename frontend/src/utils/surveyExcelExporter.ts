@@ -33,6 +33,8 @@ export const buildSurveyExportPayload = (
       kl.includes('tên học sinh') ||
       kl.includes('số điện thoại') ||
       kl.includes('khối lớp') ||
+      kl.includes('lớp hiện tại') ||
+      kl === 'lớp' ||
       kl.includes('ngành học') ||
       kl.includes('ghi chú')
     ) {
